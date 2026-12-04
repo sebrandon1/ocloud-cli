@@ -1,0 +1,15 @@
+# Values for `ocloud provision create -f`. templateParameters must satisfy
+# the ClusterTemplate's schema (`ocloud template schema <ns>/<name>`).
+# uuid is optional: see `ocloud provision create --help`.
+name: example-sno
+description: example SNO provisioned through O-Cloud Manager
+templateName: example-sno
+templateVersion: v4-22-1
+templateParameters:
+  nodeClusterName: example-sno
+  oCloudSiteId: example-site
+  policyTemplateParameters: {}
+  clusterInstanceParameters:
+    clusterName: example-sno
+    nodes:
+      - hostName: node1.example-sno.example.com
