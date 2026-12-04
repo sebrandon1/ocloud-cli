@@ -286,7 +286,7 @@ func TestProvisionClientErrors(t *testing.T) {
 	newClients = func(_, _, _ string) (*kube.Clients, error) { return nil, errors.New("no hub") }
 	t.Cleanup(func() { newClients = prev })
 	values := writeProvisionValues(t, provisionValuesYAML)
-	for _, args := range [][]string{{"create", "-f", values}, {"list"}, {"status"}} {
+	for _, args := range [][]string{{"create", "-f", values}, {"list"}, {"status"}, {"delete", testUUID, "--confirm"}, {"logs"}} {
 		if _, err := run(t, append([]string{"provision"}, args...)...); err == nil || !strings.Contains(err.Error(), "no hub") {
 			t.Errorf("%v: err = %v", args, err)
 		}

@@ -110,6 +110,7 @@ func pickFromList(list *unstructured.UnstructuredList, prefixes []string) *unstr
 
 func csvComponent(comp Component, csv *unstructured.Unstructured) Component {
 	comp.Found = true
+	comp.Namespace = csv.GetNamespace()
 	comp.Version, _, _ = unstructured.NestedString(csv.Object, "spec", "version")
 	if comp.Version == "" {
 		comp.Version = version.ParseMinor(csv.GetName())

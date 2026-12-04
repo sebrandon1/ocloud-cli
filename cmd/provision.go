@@ -26,6 +26,8 @@ func newProvisionCommand(opts *options) *cobra.Command {
 		newProvisionCreateCommand(opts),
 		newProvisionListCommand(opts),
 		newProvisionStatusCommand(opts),
+		newProvisionDeleteCommand(opts),
+		newProvisionLogsCommand(opts),
 	)
 	return cmd
 }

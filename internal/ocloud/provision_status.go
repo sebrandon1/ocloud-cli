@@ -232,9 +232,11 @@ func (g gatherer) nodes(pr *unstructured.Unstructured) []NodeStatus {
 		n := NodeStatus{
 			Name:     name,
 			Group:    str(&an, "spec", "groupName"),
-			BMH:      str(&an, "spec", "hwMgrNodeNs") + "/" + str(&an, "spec", "hwMgrNodeId"),
 			Hostname: hosts[name],
 			Phase:    phases[name],
+		}
+		if ns, id := str(&an, "spec", "hwMgrNodeNs"), str(&an, "spec", "hwMgrNodeId"); ns != "" && id != "" {
+			n.BMH = ns + "/" + id
 		}
 		if c := findCondition(&an, conditionProvisioned); c != nil {
 			n.Provisioned, _ = c["status"].(string)
