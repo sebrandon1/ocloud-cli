@@ -57,6 +57,10 @@ type Profile struct {
 
 	// O2 IMS API.
 	TokenAudience TokenAudience
+
+	// FirmwareCatalog reports whether the clcm.openshift.io FirmwareCatalog
+	// CRD exists in this release.
+	FirmwareCatalog bool
 }
 
 // Values that have not changed between releases. Code that is not yet
@@ -84,6 +88,7 @@ var Profiles = map[string]Profile{
 		ClusterVersionLabel:   clusterVersion,
 		TemplateIDLabel:       templateIDLabel,
 		TokenAudience:         AudienceDefault,
+		FirmwareCatalog:       false,
 	},
 	"5.1": {
 		Release:               "5.1",
@@ -96,6 +101,7 @@ var Profiles = map[string]Profile{
 		ClusterVersionLabel:   clusterVersion,
 		TemplateIDLabel:       templateIDLabel,
 		TokenAudience:         AudiencePerService,
+		FirmwareCatalog:       true,
 	},
 }
 

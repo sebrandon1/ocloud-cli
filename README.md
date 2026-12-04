@@ -367,6 +367,32 @@ conditions. The spec only ever holds Secret *names*, never content.
 `wait-ready` polls until the Inventory reports ready (the `*Available`
 conditions), printing reason changes as they happen.
 
+## hwprofile and firmware
+
+```sh
+ocloud hwprofile list
+ocloud hwprofile show example-sno
+ocloud hwprofile apply -f examples/hardwareprofile-4.22.yaml --dry-run
+ocloud hwprofile delete example-sno --confirm
+ocloud firmware catalog list      # 5.x only
+ocloud firmware catalog show dell-xr8620t
+```
+
+`hwprofile` manages BIOS settings and firmware:
+- `show` lists which ClusterTemplates' cluster-instance defaults and which
+  AllocatedNodes reference the profile
+- `apply` validates first (`spec.bios` present, firmware URLs absolute, no
+  duplicate firmware components, no catalog images combined with inline
+  firmware), then creates or updates
+- `delete` refuses while anything still uses it
+
+`examples/hardwareprofile-4.22.yaml` (inline firmware) and
+`examples/hardwareprofile-5.1.yaml` (FirmwareCatalog references) show both
+shapes; a test validates them.
+
+`firmware catalog` reads the `FirmwareCatalog` CRD, which exists only in
+O-Cloud Manager 5.x. On 4.22 the command says so and exits non-zero.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
