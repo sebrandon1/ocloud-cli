@@ -347,6 +347,26 @@ conditions. BMC addresses are printed with any embedded credentials removed.
 
 `provision status` uses the same readers for its Nodes section.
 
+## hub inventory
+
+```sh
+ocloud hub inventory show
+ocloud hub inventory set --dry-run --smo-url https://smo.example.com
+ocloud hub inventory set --oauth-client-secret smo-client --ca-bundle-configmap o2ims-custom-ca-certs
+ocloud hub inventory wait-ready
+```
+
+`show` prints the SMO registration (URL, OAuth URL and client secret name),
+ingress host, CA bundle, per-server settings, readiness and the status
+conditions. The spec only ever holds Secret *names*, never content.
+
+`set` patches only the fields given (`--smo-url`, `--oauth-client-secret`,
+`--ca-bundle-configmap`, `--ingress-host`) and prints each change first.
+`--dry-run` writes nothing.
+
+`wait-ready` polls until the Inventory reports ready (the `*Available`
+conditions), printing reason changes as they happen.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
