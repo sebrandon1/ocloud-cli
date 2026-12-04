@@ -330,6 +330,23 @@ with the cluster's own values before using the file with `--ca-file`. It is
 how a hub with a custom serving certificate is used without an
 insecure-TLS flag.
 
+## nar and node
+
+```sh
+ocloud nar list [--cluster NAME]
+ocloud nar show <request>
+ocloud node list [--nar <request>]
+ocloud node show <allocated-node>
+```
+
+`nar` shows each NodeAllocationRequest's cluster, site, Provisioned condition
+and the nodes it allocated (from `status.properties.nodeNames`, else its
+AllocatedNodes). `node` shows each AllocatedNode's group, the BareMetalHost
+behind it (`hwMgrNodeNs`/`hwMgrNodeId`), hostname, hardware profile and
+conditions. BMC addresses are printed with any embedded credentials removed.
+
+`provision status` uses the same readers for its Nodes section.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
