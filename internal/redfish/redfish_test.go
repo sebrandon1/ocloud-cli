@@ -154,3 +154,24 @@ func TestSetPowerError(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestIdentity(t *testing.T) {
+	a, err := Identity("idrac-virtualmedia+https://BMC.example.com/redfish/v1/Systems/System.Embedded.1/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Identity("redfish+https://bmc.example.com/redfish/v1/Systems/System.Embedded.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Errorf("identities differ: %q vs %q", a, b)
+	}
+	c, _ := Identity("redfish-virtualmedia+https://bmc.example.com/redfish/v1/Systems/other")
+	if c == a {
+		t.Error("different systems on one emulator must not match")
+	}
+	if _, err := Identity("not a url"); err == nil {
+		t.Error("expected an error")
+	}
+}

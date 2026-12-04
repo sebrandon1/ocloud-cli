@@ -2,9 +2,13 @@
 package kubetest
 
 import (
+	"fmt"
+	"strings"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 	fakediscovery "k8s.io/client-go/discovery/fake"
@@ -26,11 +30,34 @@ func Clients(typed []runtime.Object, dynamic ...runtime.Object) *kube.Clients {
 	return &kube.Clients{
 		Config:    &rest.Config{Host: "https://example.test:6443"},
 		Kube:      k,
-		Dyn:       dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kube.ListKinds(), dynamic...),
+		Dyn:       fakeDynamic(dynamic),
 		Discovery: dc,
 		Context:   "fake",
 		Namespace: "default",
 	}
+}
+
+// fakeDynamic seeds the fake dynamic client through the GVRs ocloud uses.
+// The default seeding guesses the resource from the kind, which is wrong
+// for irregular plurals such as HardwareData.
+func fakeDynamic(objects []runtime.Object) *dynfake.FakeDynamicClient {
+	listKinds := kube.ListKinds()
+	byKind := make(map[string]schema.GroupVersionResource, len(listKinds))
+	for gvr, listKind := range listKinds {
+		byKind[strings.TrimSuffix(listKind, "List")] = gvr
+	}
+	client := dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds)
+	for _, obj := range objects {
+		u, ok := obj.(*unstructured.Unstructured)
+		gvr, known := byKind[obj.GetObjectKind().GroupVersionKind().Kind]
+		if !ok || !known {
+			panic(fmt.Sprintf("kubetest: no GVR for %T %s", obj, obj.GetObjectKind().GroupVersionKind()))
+		}
+		if err := client.Tracker().Create(gvr, u, u.GetNamespace()); err != nil {
+			panic(fmt.Sprintf("kubetest: seeding %s %s: %v", gvr.Resource, u.GetName(), err))
+		}
+	}
+	return client
 }
 
 // Obj builds an unstructured object. ns may be empty.

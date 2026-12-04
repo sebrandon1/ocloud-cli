@@ -108,8 +108,15 @@ ocloud server import --from-clusterinstance cluster-a/my-cluster --pool example-
 preprovisioning network data Secret (when `network` is set) and the
 BareMetalHost, reporting `created`/`updated`/`unchanged` for each. The BMH is
 created with `online: false`; O-Cloud Manager drives power during
-provisioning. `server remove` refuses to delete a host that is provisioning,
+provisioning. It refuses a server whose BMC (same endpoint and Redfish
+system) already belongs to another BareMetalHost, typically a GitOps ZTP
+spoke that still owns the host: tear that down first. `server remove` refuses to delete a host that is provisioning,
 provisioned or deprovisioning — deprovision the cluster first.
+
+`server inspect-wait` waits for the host to reach `available`, then prints its
+HardwareData: CPU, RAM, disks (with their stable `/dev/disk/by-path` name, size
+and whether they are rotational) and NICs. Use the by-path name for
+`rootDeviceHints.deviceName` on hosts with more than one disk.
 
 `server import` copies the nodes of an existing ClusterInstance (BMC address,
 credentials, boot MAC and nmstate) into the target pool.

@@ -161,3 +161,15 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	}
 	return nil
 }
+
+// Identity reduces a BMC address to the endpoint and system it controls, so
+// two BareMetalHosts that drive the same machine compare equal even when
+// their driver prefixes differ. Shared emulators such as sushy-tools serve
+// many systems from one host, so the system path is part of the identity.
+func Identity(address string) (string, error) {
+	base, systemPath, err := normalize(address)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(base) + strings.TrimSuffix(systemPath, "/"), nil
+}

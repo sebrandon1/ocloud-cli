@@ -142,7 +142,13 @@ func newServerInspectWaitCommand(opts *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printServers(cmd, []ocloud.Server{server})
+			hw, err := ocloud.GetHardwareSummary(cmd.Context(), clients.Dyn, namespace, args[0])
+			if err != nil {
+				// The host is usable without the summary, so only warn.
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %v\n", err)
+				return printServers(cmd, []ocloud.Server{server})
+			}
+			return printInspected(cmd, server, hw)
 		},
 	}
 	cmd.Flags().StringVar(&namespace, "namespace", "", "namespace of the BareMetalHost (searched if empty)")
@@ -252,4 +258,37 @@ func printServers(cmd *cobra.Command, servers []ocloud.Server) error {
 		rows = append(rows, []string{"(none)", "-", "-", "-", "-", "-", "-", "-"})
 	}
 	return cliout.PrintTable(out, []string{"NAMESPACE", "NAME", "STATE", "ONLINE", "POWER", "POOL", "TYPE", "ERROR"}, rows)
+}
+
+// inspected is the structured output of `server inspect-wait`.
+type inspected struct {
+	Server   ocloud.Server          `json:"server" yaml:"server"`
+	Hardware ocloud.HardwareSummary `json:"hardware" yaml:"hardware"`
+}
+
+func printInspected(cmd *cobra.Command, server ocloud.Server, hw ocloud.HardwareSummary) error {
+	out := cmd.OutOrStdout()
+	switch outputFormat(cmd) {
+	case cliout.FormatJSON:
+		return cliout.PrintJSON(out, inspected{Server: server, Hardware: hw})
+	case cliout.FormatYAML:
+		return yamlx.Print(out, inspected{Server: server, Hardware: hw})
+	}
+	if err := printServers(cmd, []ocloud.Server{server}); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "\nCPU: %s, %d threads\nRAM: %d GiB\n\n", dash(hw.CPUModel), hw.CPUThreads, hw.RAMGiB)
+	disks := make([][]string, 0, len(hw.Disks))
+	for _, d := range hw.Disks {
+		disks = append(disks, []string{d.Name, dash(d.ByPath), strconv.FormatInt(d.SizeGiB, 10), strconv.FormatBool(d.Rotational), dash(d.Model)})
+	}
+	if err := cliout.PrintTable(out, []string{"DISK", "BY-PATH", "GIB", "ROTATIONAL", "MODEL"}, disks); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(out)
+	nics := make([][]string, 0, len(hw.NICs))
+	for _, n := range hw.NICs {
+		nics = append(nics, []string{n.Name, n.MAC, dash(n.IP)})
+	}
+	return cliout.PrintTable(out, []string{"NIC", "MAC", "IP"}, nics)
 }
