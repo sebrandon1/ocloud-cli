@@ -16,6 +16,7 @@ var (
 	GVRHardwareData    = schema.GroupVersionResource{Group: "metal3.io", Version: "v1alpha1", Resource: "hardwaredata"}
 	GVRClusterInstance = schema.GroupVersionResource{Group: "siteconfig.open-cluster-management.io", Version: "v1alpha1", Resource: "clusterinstances"}
 	GVRClusterTemplate = schema.GroupVersionResource{Group: "clcm.openshift.io", Version: "v1alpha1", Resource: "clustertemplates"}
+	GVRClusterImageSet = schema.GroupVersionResource{Group: "hive.openshift.io", Version: "v1", Resource: "clusterimagesets"}
 	GVRPods            = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	GVRClusterVersion  = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
 )
@@ -34,6 +35,7 @@ func ListKinds() map[schema.GroupVersionResource]string {
 		GVRHardwareData:    "HardwareDataList",
 		GVRClusterInstance: "ClusterInstanceList",
 		GVRClusterTemplate: "ClusterTemplateList",
+		GVRClusterImageSet: "ClusterImageSetList",
 		GVRPods:            "PodList",
 		GVRClusterVersion:  "ClusterVersionList",
 	}
