@@ -17,17 +17,21 @@ import (
 
 // componentSpec describes how to find one OLM-managed component.
 type componentSpec struct {
-	Key        string
-	Display    string
-	Namespace  string
-	Package    string // Subscription name
-	ListPrefix string // CSV name prefix
+	Key          string
+	Display      string
+	Namespace    string
+	Packages     []string // Subscription names, in preference order
+	ListPrefixes []string // CSV name prefixes, in preference order
 }
 
 var componentSpecs = []componentSpec{
-	{Key: "ocm", Display: "O-Cloud Manager", Namespace: "oran-o2ims", Package: "oran-o2ims", ListPrefix: "oran-o2ims."},
-	{Key: "acm", Display: "ACM", Namespace: "open-cluster-management", Package: "advanced-cluster-management", ListPrefix: "advanced-cluster-management."},
-	{Key: "mce", Display: "MCE", Namespace: "multicluster-engine", Package: "multicluster-engine", ListPrefix: "multicluster-engine."},
+	// The product ships as o-cloud-manager; upstream builds use oran-o2ims.
+	{Key: "ocm", Display: "O-Cloud Manager", Namespace: "oran-o2ims",
+		Packages: []string{"o-cloud-manager", "oran-o2ims"}, ListPrefixes: []string{"o-cloud-manager.", "oran-o2ims."}},
+	{Key: "acm", Display: "ACM", Namespace: "open-cluster-management",
+		Packages: []string{"advanced-cluster-management"}, ListPrefixes: []string{"advanced-cluster-management."}},
+	{Key: "mce", Display: "MCE", Namespace: "multicluster-engine",
+		Packages: []string{"multicluster-engine"}, ListPrefixes: []string{"multicluster-engine."}},
 }
 
 // findCSV looks the component up subscription-first, then by CSV name prefix
@@ -35,8 +39,8 @@ var componentSpecs = []componentSpec{
 func findCSV(ctx context.Context, dyn dynamic.Interface, spec componentSpec) (Component, error) {
 	comp := Component{Name: spec.Display, Namespace: spec.Namespace}
 
-	if spec.Package != "" {
-		sub, err := dyn.Resource(kube.GVRSubscription).Namespace(spec.Namespace).Get(ctx, spec.Package, metav1.GetOptions{})
+	for _, pkg := range spec.Packages {
+		sub, err := dyn.Resource(kube.GVRSubscription).Namespace(spec.Namespace).Get(ctx, pkg, metav1.GetOptions{})
 		if err == nil {
 			installed, _, _ := unstructured.NestedString(sub.Object, "status", "installedCSV")
 			if installed != "" {
@@ -46,11 +50,11 @@ func findCSV(ctx context.Context, dyn dynamic.Interface, spec componentSpec) (Co
 				}
 			}
 		} else if !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
-			return comp, fmt.Errorf("reading subscription %s/%s: %w", spec.Namespace, spec.Package, err)
+			return comp, fmt.Errorf("reading subscription %s/%s: %w", spec.Namespace, pkg, err)
 		}
 	}
 
-	csv, err := pickCSV(ctx, dyn, spec.Namespace, spec.ListPrefix)
+	csv, err := pickCSV(ctx, dyn, spec.Namespace, spec.ListPrefixes)
 	if err != nil || csv == nil {
 		// The install namespace may differ from the default; fall back to a
 		// cluster-wide search.
@@ -61,7 +65,7 @@ func findCSV(ctx context.Context, dyn dynamic.Interface, spec componentSpec) (Co
 			}
 			return comp, fmt.Errorf("listing CSVs cluster-wide: %w", allErr)
 		}
-		if fromAll := pickFromList(all, spec.ListPrefix); fromAll != nil {
+		if fromAll := pickFromList(all, spec.ListPrefixes); fromAll != nil {
 			csv = fromAll
 		}
 	}
@@ -72,21 +76,24 @@ func findCSV(ctx context.Context, dyn dynamic.Interface, spec componentSpec) (Co
 }
 
 // pickCSV lists CSVs in one namespace and selects the best prefix match.
-func pickCSV(ctx context.Context, dyn dynamic.Interface, namespace, prefix string) (*unstructured.Unstructured, error) {
+func pickCSV(ctx context.Context, dyn dynamic.Interface, namespace string, prefixes []string) (*unstructured.Unstructured, error) {
 	list, err := dyn.Resource(kube.GVRCSV).Namespace(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing CSVs in %s: %w", namespace, err)
 	}
-	return pickFromList(list, prefix), nil
+	return pickFromList(list, prefixes), nil
 }
 
-// pickFromList prefers a Succeeded CSV matching the prefix, then the
+// pickFromList prefers a Succeeded CSV matching any prefix, then the
 // lexically greatest matching name so the choice is deterministic.
-func pickFromList(list *unstructured.UnstructuredList, prefix string) *unstructured.Unstructured {
+func pickFromList(list *unstructured.UnstructuredList, prefixes []string) *unstructured.Unstructured {
 	var matches []unstructured.Unstructured
 	for _, item := range list.Items {
-		if strings.HasPrefix(item.GetName(), prefix) {
-			matches = append(matches, item)
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(item.GetName(), prefix) {
+				matches = append(matches, item)
+				break
+			}
 		}
 	}
 	if len(matches) == 0 {

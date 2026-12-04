@@ -176,3 +176,30 @@ func hasWarning(warnings []string, substr string) bool {
 	}
 	return false
 }
+
+func TestInventoryReadiness(t *testing.T) {
+	cond := func(typ, status, reason string) metav1.Condition {
+		return metav1.Condition{Type: typ, Status: metav1.ConditionStatus(status), Reason: reason}
+	}
+	cases := []struct {
+		name       string
+		conds      []metav1.Condition
+		wantReady  bool
+		wantReason string
+	}{
+		{"ready condition wins", []metav1.Condition{cond("Ready", "False", "Waiting"), cond("AlarmServerAvailable", "True", "")}, false, "Waiting"},
+		{"ready condition message fallback", []metav1.Condition{{Type: "Ready", Status: "True", Message: "all good"}}, true, "all good"},
+		{"all available", []metav1.Condition{cond("AlarmServerAvailable", "True", ""), cond("ResourceServerAvailable", "True", "")}, true, ""},
+		{"all available, no SMO", []metav1.Condition{cond("SmoRegistrationCompleted", "False", "SmoRegistrationSuccessful"), cond("ResourceServerAvailable", "True", "")}, true, "SMO not registered"},
+		{"one server down", []metav1.Condition{cond("ResourceServerAvailable", "True", ""), cond("ClusterServerAvailable", "False", "")}, false, "ClusterServerAvailable=False"},
+		{"no conditions", nil, false, "no availability conditions reported"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ready, reason := inventoryReadiness(tc.conds)
+			if ready != tc.wantReady || reason != tc.wantReason {
+				t.Errorf("got (%v, %q), want (%v, %q)", ready, reason, tc.wantReady, tc.wantReason)
+			}
+		})
+	}
+}

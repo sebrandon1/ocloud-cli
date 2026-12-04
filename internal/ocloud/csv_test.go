@@ -2,6 +2,7 @@ package ocloud
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -143,5 +144,107 @@ func TestDetectOCMUnverifiedProfile(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "not been verified") {
 		t.Errorf("warnings = %v", warnings)
+	}
+}
+
+func TestDetectOCMDownstreamPackage(t *testing.T) {
+	// The product installs as o-cloud-manager, not oran-o2ims.
+	c := kubetest.Clients(nil,
+		subObj("oran-o2ims", "o-cloud-manager", "o-cloud-manager.v4.22.3"),
+		csvObj("oran-o2ims", "o-cloud-manager.v4.22.3", "4.22.3", "Succeeded"))
+
+	comp, warnings := DetectOCM(context.Background(), c.Dyn)
+	if !comp.Found || comp.Version != "4.22.3" || comp.Profile != "4.22" {
+		t.Errorf("component = %+v", comp)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v", warnings)
+	}
+}
+
+func TestDetectOCMDownstreamPrefixWithoutSubscription(t *testing.T) {
+	c := kubetest.Clients(nil,
+		csvObj("oran-o2ims", "o-cloud-manager.v4.22.3", "4.22.3", "Succeeded"))
+
+	comp, _ := DetectOCM(context.Background(), c.Dyn)
+	if !comp.Found || comp.Profile != "4.22" {
+		t.Errorf("component = %+v", comp)
+	}
+}
+
+func TestDetectOCMUpstreamSubscriptionFallback(t *testing.T) {
+	// No o-cloud-manager subscription; the upstream oran-o2ims one is used.
+	c := kubetest.Clients(nil,
+		subObj("oran-o2ims", "oran-o2ims", "oran-o2ims.v4.22.0"),
+		csvObj("oran-o2ims", "oran-o2ims.v4.22.0", "", "Succeeded"))
+
+	comp, _ := DetectOCM(context.Background(), c.Dyn)
+	// spec.version is empty, so the version comes from the CSV name.
+	if !comp.Found || comp.Version != "4.22" || comp.Profile != "4.22" {
+		t.Errorf("component = %+v", comp)
+	}
+}
+
+func TestDetectOCMSubscriptionError(t *testing.T) {
+	c := kubetest.Clients(nil)
+	fakeDyn, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client type")
+	}
+	fakeDyn.PrependReactor("get", "subscriptions", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewInternalError(errors.New("boom"))
+	})
+
+	comp, warnings := DetectOCM(context.Background(), c.Dyn)
+	if comp.Found || len(warnings) != 1 || !strings.Contains(warnings[0], "reading subscription oran-o2ims/o-cloud-manager") {
+		t.Errorf("comp = %+v, warnings = %v", comp, warnings)
+	}
+}
+
+func TestFindCSVClusterWideListError(t *testing.T) {
+	c := kubetest.Clients(nil)
+	fakeDyn, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client type")
+	}
+	fakeDyn.PrependReactor("list", "clusterserviceversions", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetNamespace() == "" {
+			return true, nil, apierrors.NewInternalError(errors.New("boom"))
+		}
+		return false, nil, nil
+	})
+
+	_, err := findCSV(context.Background(), c.Dyn, componentSpecs[0])
+	if err == nil || !strings.Contains(err.Error(), "listing CSVs cluster-wide") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDetectOCMNoSucceededCSV(t *testing.T) {
+	// Without a Succeeded CSV the lexically greatest name is reported.
+	c := kubetest.Clients(nil,
+		csvObj("oran-o2ims", "o-cloud-manager.v4.22.2", "4.22.2", "Replacing"),
+		csvObj("oran-o2ims", "o-cloud-manager.v4.22.3", "4.22.3", "Installing"))
+
+	comp, _ := DetectOCM(context.Background(), c.Dyn)
+	if comp.Version != "4.22.3" || comp.Phase != "Installing" {
+		t.Errorf("component = %+v", comp)
+	}
+}
+
+func TestDetectOCMUnversionedCSV(t *testing.T) {
+	// A development build with no version: found, no profile, no warning.
+	c := kubetest.Clients(nil, csvObj("oran-o2ims", "oran-o2ims.dev", "", "Succeeded"))
+
+	comp, warnings := DetectOCM(context.Background(), c.Dyn)
+	if !comp.Found || comp.Version != "" || comp.Profile != "" || len(warnings) != 0 {
+		t.Errorf("comp = %+v, warnings = %v", comp, warnings)
+	}
+}
+
+func TestDetectOCMNotInstalled(t *testing.T) {
+	comp, warnings := DetectOCM(context.Background(), kubetest.Clients(nil).Dyn)
+	if comp.Found || len(warnings) != 1 || !strings.Contains(warnings[0], "no cluster service version") {
+		t.Errorf("comp = %+v, warnings = %v", comp, warnings)
 	}
 }
