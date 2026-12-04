@@ -18,16 +18,17 @@ import (
 	"github.com/sebrandon1/go-toolbox/yamlx"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 	"github.com/sebrandon1/ocloud-cli/internal/redfish"
 )
 
 const (
 	bmhAPIVersion = "metal3.io/v1alpha1"
 
-	labelResourcePool = "resources.clcm.openshift.io/resourcePoolName"
+	labelResourcePool = version.LabelResourcePool
 	labelServerID     = "resourceselector.clcm.openshift.io/server-id"
 	labelServerType   = "resourceselector.clcm.openshift.io/server-type"
-	labelBootIface    = "interfacelabel.clcm.openshift.io/boot-interface"
+	labelBootIface    = version.LabelBootInterface
 	annoDescription   = "resourceinfo.clcm.openshift.io/description"
 	annoManageHost    = "bmac.agent-install.openshift.io/allow-provisioned-host-management"
 )

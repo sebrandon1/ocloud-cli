@@ -132,3 +132,16 @@ func TestDetectOCMUnknownProfile(t *testing.T) {
 		t.Errorf("warnings = %v", warnings)
 	}
 }
+
+func TestDetectOCMUnverifiedProfile(t *testing.T) {
+	c := kubetest.Clients(nil,
+		csvObj("oran-o2ims", "oran-o2ims.v5.1.0", "5.1.0", "Succeeded"))
+
+	comp, warnings := DetectOCM(context.Background(), c.Dyn)
+	if comp.Profile != "5.1" {
+		t.Errorf("Profile = %q, want 5.1", comp.Profile)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "not been verified") {
+		t.Errorf("warnings = %v", warnings)
+	}
+}
