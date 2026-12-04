@@ -52,6 +52,7 @@ through ProvisioningRequests.`,
 		newInfraCommand(opts),
 		newServerCommand(opts),
 		newTemplateCommand(opts),
+		newProvisionCommand(opts),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
 	return root

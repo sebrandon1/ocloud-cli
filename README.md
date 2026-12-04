@@ -196,6 +196,38 @@ on, then (with `--wait`) waits for the `ClusterTemplateValidated` condition:
 `--skip-image-check` skips the registry. `bump` copies the template and its
 defaults ConfigMaps to a new version, since validated defaults are immutable.
 
+## provision
+
+Create and follow ProvisioningRequests:
+
+```sh
+ocloud provision create -f examples/provision-values.yaml --dry-run
+ocloud provision create -f examples/provision-values.yaml
+ocloud provision list
+ocloud provision status                 # the only request on the hub
+ocloud provision status <uuid> --watch  # until fulfilled
+```
+
+`create` requires the ClusterTemplate to be validated and checks
+`templateParameters` against its `templateParameterSchema` locally. The
+request name is a UUID. It comes from `uuid` in the values file, or the
+existing request for the same cluster, or `.ocloud/state.yaml` next to the
+values file, or it is newly generated and saved there. Re-running `create`
+is safe, and a request whose spec differs from the file is refused.
+
+`status` shows on one screen:
+- the phase and every condition
+- each allocated node with its BareMetalHost and hostname
+- the NodeAllocationRequest and ClusterInstance conditions
+- the AgentClusterInstall state and percentage
+- the Agents (found by label in the pool namespace)
+- the ManagedCluster's availability and its `templateId` label
+
+`--watch` prints a line whenever progress changes. It exits 0 once the
+request is fulfilled. O-Cloud Manager retries a failed request by itself once
+the cause is fixed, for example a missing `ztp-<namespace>`, so `--watch`
+exits 1 only after the request has stayed failed for `--grace` (default 15m).
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
