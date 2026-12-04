@@ -1,0 +1,12 @@
+{{- /* release-4.22: a top-level nodes list, merged with the request by index. */ -}}
+{{- define "nodes" }}    nodes:
+{{- range .Nodes }}
+      - role: {{ .Role }}
+{{- template "nodeBody" $ }}
+{{- end }}
+{{- end }}
+{{- define "schemaNodes" }}          nodes:
+            type: array
+            items:
+{{- include "nodeSchema" . }}
+{{- end }}

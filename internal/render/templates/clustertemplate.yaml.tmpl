@@ -1,0 +1,203 @@
+{{- /*
+ClusterTemplate set for O-Cloud Manager, adapted from oran-o2ims
+docs/samples/git-setup/clustertemplates. The release-specific node layout
+lives in templates/<release>/nodes.tmpl.
+*/ -}}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ json .V.Namespace }}
+---
+# The operator writes the per-cluster policy ConfigMap (<cluster>-pg) here
+# even when no policies use it; provisioning fails without this namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ json .PolicyNamespace }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pull-secret
+  namespace: {{ json .V.Namespace }}
+type: kubernetes.io/dockerconfigjson
+data:
+  .dockerconfigjson: {{ json (b64 .V.PullSecret) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ json .ClusterInstanceDefaults }}
+  namespace: {{ json .V.Namespace }}
+data:
+  clusterInstallationTimeout: {{ json .V.InstallTimeout }}
+  clusterinstance-defaults: |
+    baseDomain: {{ json .V.BaseDomain }}
+    # Required: provisioning fails ClusterResourcesCreated without
+    # ManagedCluster labels, and cluster-version must be one of them.
+    extraLabels:
+      ManagedCluster:
+        {{ .Profile.ClusterVersionLabel }}: {{ json .V.ClusterVersion }}
+        {{ .V.Name }}-policy: "v1"
+    clusterType: {{ .ClusterType }}
+    clusterImageSetNameRef: {{ json .V.ImageSet }}
+    pullSecretRef:
+      name: pull-secret
+    networkType: OVNKubernetes
+    clusterNetwork:
+      - cidr: 10.128.0.0/14
+        hostPrefix: 23
+    machineNetwork:
+      - cidr: {{ json .V.MachineNetwork }}
+    serviceNetwork:
+      - cidr: 172.30.0.0/16
+{{- if .V.NTPSources }}
+    additionalNTPSources:
+{{- range .V.NTPSources }}
+      - {{ json . }}
+{{- end }}
+{{- end }}
+{{- if .V.SSHPublicKey }}
+    sshPublicKey: {{ json .V.SSHPublicKey }}
+{{- end }}
+    templateRefs:
+      - name: ai-cluster-templates-v1
+        namespace: open-cluster-management
+    cpuPartitioningMode: None
+    holdInstallation: false
+{{ template "nodes" . }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ json .PolicyTemplateDefaults }}
+  namespace: {{ json .V.Namespace }}
+data:
+  clusterConfigurationTimeout: "60m"
+  policytemplate-defaults: |
+    install-plan-approval: "Automatic"
+---
+apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+  name: {{ json .TemplateName }}
+  namespace: {{ json .V.Namespace }}
+spec:
+  name: {{ json .V.Name }}
+  version: {{ json .V.Version }}
+  release: {{ json .V.Release }}
+  templateDefaults:
+    hwMgmtDefaults:
+      hardwareProvisioningTimeout: "90m"
+      nodeGroupData:
+{{- range .Groups }}
+        - name: {{ .Name }}
+          role: {{ .Role }}
+          resourceSelector:
+            resourceselector.clcm.openshift.io/server-type: {{ json $.V.ServerType }}
+{{- end }}
+    clusterInstanceDefaults: {{ json .ClusterInstanceDefaults }}
+    policyTemplateDefaults: {{ json .PolicyTemplateDefaults }}
+  templateParameterSchema:
+    type: object
+    required:
+      - nodeClusterName
+      - oCloudSiteId
+      - policyTemplateParameters
+      - clusterInstanceParameters
+    properties:
+      nodeClusterName:
+        type: string
+      oCloudSiteId:
+        type: string
+      hwMgmtParameters:
+        type: object
+        properties:
+          hardwareProvisioningTimeout:
+            type: string
+          nodeGroupData:
+            type: array
+            items:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                role:
+                  type: string
+                  enum: [master, worker]
+                hwProfile:
+                  type: string
+                resourcePoolId:
+                  type: string
+                resourceSelector:
+                  type: object
+                  additionalProperties:
+                    type: string
+      policyTemplateParameters:
+        type: object
+        properties:
+          install-plan-approval:
+            type: string
+      clusterInstanceParameters:
+        type: object
+        required:
+          - clusterName
+          - {{ .Profile.Nodes }}
+{{- if .HA }}
+          - apiVIPs
+          - ingressVIPs
+{{- end }}
+        properties:
+          clusterName:
+            type: string
+          baseDomain:
+            type: string
+          additionalNTPSources:
+            type: array
+            items:
+              type: string
+{{- if .HA }}
+          apiVIPs:
+            type: array
+            maxItems: 2
+            items:
+              type: string
+          ingressVIPs:
+            type: array
+            maxItems: 2
+            items:
+              type: string
+{{- end }}
+          extraAnnotations:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: string
+          extraLabels:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: string
+          machineNetwork:
+            type: array
+            items:
+              type: object
+              required: [cidr]
+              properties:
+                cidr:
+                  type: string
+          serviceNetwork:
+            type: array
+            items:
+              type: object
+              required: [cidr]
+              properties:
+                cidr:
+                  type: string
+          sshPublicKey:
+            type: string
+{{ template "schemaNodes" . }}
