@@ -393,6 +393,30 @@ shapes; a test validates them.
 `firmware catalog` reads the `FirmwareCatalog` CRD, which exists only in
 O-Cloud Manager 5.x. On 4.22 the command says so and exits non-zero.
 
+## provision day-2
+
+```sh
+ocloud provision update <uuid> -f params.yaml --dry-run
+ocloud provision update <uuid> -f params.yaml --watch
+ocloud provision upgrade <uuid> --template-version v4-22-2 --watch
+ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --watch
+```
+
+- **`update`** diffs `templateParameters` (dotted paths, list indexes
+  included), warns when a rendered request would have its cluster instance
+  parameters rejected, and patches only what is given.
+- **`upgrade`** moves `spec.templateVersion` to another ClusterTemplate
+  version, which must exist and be validated, and with `--watch` waits for
+  `UpgradeCompleted`.
+- **`hwprofile-change`** sets `spec.hwProfile` on each AllocatedNode of the
+  node group, which must name an existing HardwareProfile, and with `--watch`
+  waits for each node's `Provisioned` condition to be reported again.
+
+Every command takes `--dry-run`, which prints the diff and writes nothing.
+`--watch` exits non-zero when the condition reports `Failed`, with the same
+grace-free semantics as `provision status --watch` (these conditions only
+appear after the patch, so no grace is needed).
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
