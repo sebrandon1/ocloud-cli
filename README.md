@@ -139,6 +139,37 @@ state. `power` sends a `ComputerSystem.Reset`: `on` needs no confirmation;
 given (`ForceOff`/`ForceRestart`). `--dry-run` prints the reset type without
 sending it. Use `--bmc-insecure-tls` for a self-signed BMC certificate.
 
+### `ocloud template`
+
+Renders everything a ClusterTemplate needs from one values file (see
+[examples/template-values.yaml](examples/template-values.yaml)):
+
+- the template namespace and the `pull-secret`
+- the `ztp-<template-namespace>` namespace. O-Cloud Manager writes each
+  cluster's policy ConfigMap there even without policies, and provisioning
+  fails if it is missing.
+- the ClusterInstance defaults ConfigMap, with the required
+  `extraLabels.ManagedCluster.cluster-version` label
+- the policy template defaults ConfigMap
+- the ClusterTemplate and its parameter schema
+
+```sh
+ocloud template scaffold -f values.yaml --ocm-version 4.22   # print (secrets redacted)
+ocloud template scaffold -f values.yaml --out rendered/      # files, mode 600
+ocloud template scaffold -f values.yaml --dry-run            # compare with the hub
+ocloud template scaffold -f values.yaml --apply
+```
+
+`topology` is `sno`, `compact` (3 control-plane nodes) or `std` (plus
+workers). The node layout follows the O-Cloud Manager release: a top-level
+`nodes` list on 4.22, `nodeGroups` on 5.1. With `--apply` or `--dry-run` the
+release is read from the hub.
+
+The defaults ConfigMaps are named after the template version. O-Cloud
+Manager makes them immutable once the template is validated, so `scaffold`
+refuses to change a validated template or its ConfigMaps. Render a new
+`version` instead.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows

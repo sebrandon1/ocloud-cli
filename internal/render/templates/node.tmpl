@@ -1,0 +1,46 @@
+{{- /* One ClusterInstance node default, at list-item indentation (8 spaces). */ -}}
+{{- define "nodeBody" }}
+        bootMode: UEFI
+        ironicInspect: "disabled"
+        automatedCleaningMode: disabled
+{{- if .V.RootDisk }}
+        rootDeviceHints:
+          deviceName: {{ json .V.RootDisk }}
+{{- end }}
+        nodeNetwork:
+          interfaces:
+            - name: {{ json .V.BootInterface }}
+              label: boot-interface
+        templateRefs:
+          - name: ai-node-templates-v1
+            namespace: open-cluster-management
+{{- end }}
+{{- define "nodeSchema" }}
+                type: object
+                required: [hostName]
+                properties:
+                  hostName:
+                    type: string
+                  extraAnnotations:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties:
+                        type: string
+                  extraLabels:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties:
+                        type: string
+                  nodeLabels:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  nodeNetwork:
+                    type: object
+                    properties:
+                      config:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+{{- end }}

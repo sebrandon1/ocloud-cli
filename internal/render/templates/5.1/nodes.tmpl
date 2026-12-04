@@ -1,0 +1,22 @@
+{{- /* 5.1: nodes live in nodeGroups merged by name; a top-level nodes list is rejected. */ -}}
+{{- define "nodes" }}    nodeGroups:
+{{- range .Groups }}
+      - name: {{ .Name }}
+        role: {{ .Role }}
+{{- template "nodeBody" $ }}
+{{- end }}
+{{- end }}
+{{- define "schemaNodes" }}          nodeGroups:
+            type: array
+            items:
+              type: object
+              required: [name, nodes]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                nodes:
+                  type: array
+                  items:
+{{- include "nodeSchema" . | indent 4 }}
+{{- end }}
