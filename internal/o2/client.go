@@ -1,0 +1,199 @@
+// Package o2 is a client for the O-RAN O2 IMS REST APIs: the infrastructure
+// inventory (v2), and later clusters, alarms, artifacts and provisioning.
+// The types follow the OpenAPI specs vendored under api/o2/spec, which
+// hack/o2-sync.sh refreshes from oran-o2ims.
+package o2
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// InventoryPrefix is the O2 infrastructure inventory API root.
+const InventoryPrefix = "/O2ims_infrastructureInventory/v2"
+
+// ErrUnauthorized means the endpoint rejected the token.
+var ErrUnauthorized = errors.New("the O2 endpoint rejected the token")
+
+// Client talks to one O2 IMS endpoint.
+type Client struct {
+	// BaseURL is the scheme and host, such as https://o2ims.apps.example.com.
+	BaseURL string
+	Token   string
+	HTTP    *http.Client
+}
+
+// New returns a client with a 30s timeout.
+func New(baseURL, token string) (*Client, error) {
+	return NewWithCA(baseURL, token, nil)
+}
+
+// NewWithCA is New with a PEM CA bundle to trust for a lab endpoint whose
+// router certificate the system does not know. A nil CA keeps the system
+// roots; there is deliberately no skip-verify option.
+func NewWithCA(baseURL, token string, ca []byte) (*Client, error) {
+	if baseURL == "" {
+		return nil, errors.New("no O2 endpoint given")
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return nil, fmt.Errorf("%q is not an endpoint URL", baseURL)
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if ca != nil {
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(ca) {
+			return nil, errors.New("no certificates in the CA bundle")
+		}
+		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
+	return &Client{BaseURL: strings.TrimSuffix(baseURL, "/"), Token: token,
+		HTTP: &http.Client{Timeout: 30 * time.Second, Transport: transport}}, nil
+}
+
+// get fetches path into out, with the token and optional query.
+func (c *Client) get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("requesting %s: %w", path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%s: %w (%s)", path, ErrUnauthorized, resp.Status)
+	case resp.StatusCode != http.StatusOK:
+		return fmt.Errorf("%s answered %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("decoding %s: %w", path, err)
+	}
+	return nil
+}
+
+// DeploymentManager is one O2 deployment manager.
+type DeploymentManager struct {
+	DeploymentManagerID string `json:"deploymentManagerId" yaml:"deploymentManagerId"`
+	Name                string `json:"name" yaml:"name"`
+	Description         string `json:"description,omitempty" yaml:"description"`
+	ServiceURI          string `json:"serviceUri,omitempty" yaml:"serviceUri"`
+}
+
+// OCloudSite is one O-Cloud site.
+type OCloudSite struct {
+	OCloudSiteID         string   `json:"oCloudSiteId" yaml:"oCloudSiteId"`
+	GlobalLocationID     string   `json:"globalLocationId,omitempty" yaml:"globalLocationId"`
+	OCloudServiceURI     string   `json:"oCloudServiceUri,omitempty" yaml:"oCloudServiceUri"`
+	DeploymentManagerIDs []string `json:"deploymentManagerIds,omitempty" yaml:"deploymentManagerIds"`
+}
+
+// ResourcePool is one pool of resources.
+type ResourcePool struct {
+	ResourcePoolID   string         `json:"resourcePoolId" yaml:"resourcePoolId"`
+	Name             string         `json:"name" yaml:"name"`
+	Description      string         `json:"description,omitempty" yaml:"description"`
+	GlobalLocationID string         `json:"globalLocationId,omitempty" yaml:"globalLocationId"`
+	OCloudSiteID     string         `json:"oCloudSiteId,omitempty" yaml:"oCloudSiteId"`
+	Extensions       map[string]any `json:"extensions,omitempty" yaml:"extensions"`
+}
+
+// Resource is one resource in a pool.
+type Resource struct {
+	ResourceID     string         `json:"resourceId" yaml:"resourceId"`
+	ResourceTypeID string         `json:"resourceTypeId" yaml:"resourceTypeId"`
+	Description    string         `json:"description,omitempty" yaml:"description"`
+	Elements       map[string]any `json:"elements,omitempty" yaml:"elements"`
+}
+
+// ResourceType describes what a resource is.
+type ResourceType struct {
+	ResourceTypeID    string `json:"resourceTypeId" yaml:"resourceTypeId"`
+	Name              string `json:"name" yaml:"name"`
+	Description       string `json:"description,omitempty" yaml:"description"`
+	AlarmDictionaryID string `json:"alarmDictionaryId,omitempty" yaml:"alarmDictionaryId"`
+}
+
+// Location is one global location.
+type Location struct {
+	GlobalLocationID string `json:"globalLocationId" yaml:"globalLocationId"`
+	ResourceURI      string `json:"resourceUri,omitempty" yaml:"resourceUri"`
+	ParentLocationID string `json:"parentLocationId,omitempty" yaml:"parentLocationId"`
+}
+
+func (c *Client) getList(ctx context.Context, path, key string, out any) error {
+	var wrapper map[string]json.RawMessage
+	if err := c.get(ctx, path, &wrapper); err != nil {
+		return err
+	}
+	raw, ok := wrapper[key]
+	if !ok {
+		return fmt.Errorf("%s: response has no %q field", path, key)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return fmt.Errorf("decoding %s: %w", path, err)
+	}
+	return nil
+}
+
+// DeploymentManagers lists the deployment managers.
+func (c *Client) DeploymentManagers(ctx context.Context) ([]DeploymentManager, error) {
+	var out []DeploymentManager
+	err := c.getList(ctx, InventoryPrefix+"/deploymentManagers", "deploymentManagers", &out)
+	return out, err
+}
+
+// OCloudSites lists the O-Cloud sites.
+func (c *Client) OCloudSites(ctx context.Context) ([]OCloudSite, error) {
+	var out []OCloudSite
+	err := c.getList(ctx, InventoryPrefix+"/oCloudSites", "oCloudSites", &out)
+	return out, err
+}
+
+// ResourcePools lists the resource pools.
+func (c *Client) ResourcePools(ctx context.Context) ([]ResourcePool, error) {
+	var out []ResourcePool
+	err := c.getList(ctx, InventoryPrefix+"/resourcePools", "resourcePools", &out)
+	return out, err
+}
+
+// Resources lists a pool's resources.
+func (c *Client) Resources(ctx context.Context, poolID string) ([]Resource, error) {
+	var out []Resource
+	path := InventoryPrefix + "/resourcePools/" + url.PathEscape(poolID) + "/resources"
+	err := c.getList(ctx, path, "resources", &out)
+	return out, err
+}
+
+// ResourceTypes lists the resource types.
+func (c *Client) ResourceTypes(ctx context.Context) ([]ResourceType, error) {
+	var out []ResourceType
+	err := c.getList(ctx, InventoryPrefix+"/resourceTypes", "resourceTypes", &out)
+	return out, err
+}
+
+// Locations lists the global locations.
+func (c *Client) Locations(ctx context.Context) ([]Location, error) {
+	var out []Location
+	err := c.getList(ctx, InventoryPrefix+"/locations", "globalLocations", &out)
+	return out, err
+}

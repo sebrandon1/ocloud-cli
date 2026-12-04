@@ -1,0 +1,160 @@
+package o2
+
+import (
+	"context"
+	"encoding/pem"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// server serves the inventory paths and records the auth header.
+func server(t *testing.T) (*httptest.Server, *string) {
+	t.Helper()
+	token := ""
+	mux := http.NewServeMux()
+	fail := func(w http.ResponseWriter, code int) {
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(`{"error":"nope"}`))
+	}
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/deploymentManagers", func(w http.ResponseWriter, r *http.Request) {
+		token = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"deploymentManagers":[{"deploymentManagerId":"dm1","name":"hub","serviceUri":"https://x"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/oCloudSites", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"oCloudSites":[{"oCloudSiteId":"site1","globalLocationId":"loc1"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/resourcePools", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"resourcePools":[{"resourcePoolId":"pool1","name":"r740"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/resourcePools/pool1/resources", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"resources":[{"resourceId":"r1","resourceTypeId":"rt1"},{"resourceId":"r2","resourceTypeId":"rt1"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/resourceTypes", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"resourceTypes":[{"resourceTypeId":"rt1","name":"server"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/locations", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"globalLocations":[{"globalLocationId":"loc1"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
+		fail(w, http.StatusUnauthorized)
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/alarmDictionaries", func(w http.ResponseWriter, _ *http.Request) {
+		fail(w, http.StatusInternalServerError)
+	})
+	mux.HandleFunc("/bad", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`not json`))
+	})
+	mux.HandleFunc("/nokey", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"other":[]}`))
+	})
+	mux.HandleFunc("/stringkey", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"x":"not a list"}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv, &token
+}
+
+func TestInventoryGetters(t *testing.T) {
+	ctx := context.Background()
+	srv, token := server(t)
+	c, err := New(srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dms, err := c.DeploymentManagers(ctx); err != nil || len(dms) != 1 || dms[0].DeploymentManagerID != "dm1" {
+		t.Errorf("dms = %v, %v", dms, err)
+	}
+	if *token != "Bearer tok" {
+		t.Errorf("auth = %q", *token)
+	}
+	if sites, err := c.OCloudSites(ctx); err != nil || sites[0].OCloudSiteID != "site1" {
+		t.Errorf("sites = %v, %v", sites, err)
+	}
+	if pools, err := c.ResourcePools(ctx); err != nil || pools[0].ResourcePoolID != "pool1" {
+		t.Errorf("pools = %v, %v", pools, err)
+	}
+	if res, err := c.Resources(ctx, "pool1"); err != nil || len(res) != 2 || res[1].ResourceID != "r2" {
+		t.Errorf("resources = %v, %v", res, err)
+	}
+	if types, err := c.ResourceTypes(ctx); err != nil || types[0].Name != "server" {
+		t.Errorf("types = %v, %v", types, err)
+	}
+	if locs, err := c.Locations(ctx); err != nil || locs[0].GlobalLocationID != "loc1" {
+		t.Errorf("locations = %v, %v", locs, err)
+	}
+}
+
+func TestClientErrors(t *testing.T) {
+	ctx := context.Background()
+	srv, _ := server(t)
+	c, _ := New(srv.URL, "")
+
+	// 401 is reported as ErrUnauthorized.
+	err := c.getList(ctx, InventoryPrefix+"/subscriptions", "subscriptions", &[]any{})
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("401 = %v", err)
+	}
+	if err := c.getList(ctx, InventoryPrefix+"/alarmDictionaries", "alarmDictionaries", &[]any{}); err == nil ||
+		!strings.Contains(err.Error(), "500") {
+		t.Errorf("500 = %v", err)
+	}
+	if err := c.getList(ctx, "/bad", "x", &[]any{}); err == nil || !strings.Contains(err.Error(), "decoding") {
+		t.Errorf("bad json = %v", err)
+	}
+	if err := c.getList(ctx, "/nokey", "x", &[]any{}); err == nil || !strings.Contains(err.Error(), `no "x" field`) {
+		t.Errorf("no key = %v", err)
+	}
+	if err := c.getList(ctx, "/stringkey", "x", &[]string{}); err == nil || !strings.Contains(err.Error(), "decoding") {
+		t.Errorf("wrong shape = %v", err)
+	}
+
+	if _, err := New("", ""); err == nil {
+		t.Error("empty endpoint: expected an error")
+	}
+	if _, err := New("not a url", ""); err == nil {
+		t.Error("bad endpoint: expected an error")
+	}
+	unreachable, _ := New("http://127.0.0.1:1", "")
+	if _, err := unreachable.ResourcePools(ctx); err == nil {
+		t.Error("unreachable: expected an error")
+	}
+
+	if _, err := New("http://[", ""); err == nil {
+		t.Error("unparsable endpoint: expected an error")
+	}
+}
+
+func TestNewWithCA(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"resourcePools":[]}`))
+	}))
+	defer srv.Close()
+	if _, err := NewWithCA(srv.URL, "", []byte("not a cert")); err == nil {
+		t.Error("bad CA: expected an error")
+	}
+	// The system does not know this test CA.
+	plain, _ := New(srv.URL, "")
+	if _, err := plain.ResourcePools(context.Background()); err == nil {
+		t.Error("without the CA: expected a verification error")
+	}
+	withCA, err := NewWithCA(srv.URL, "", pemFor(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pools, err := withCA.ResourcePools(context.Background()); err != nil || len(pools) != 0 {
+		t.Errorf("with CA = %v, %v", pools, err)
+	}
+}
+
+// pemFor returns the server's certificate as a PEM trust anchor.
+func pemFor(srv *httptest.Server) []byte {
+	return pemEncode(srv.Certificate().Raw)
+}
+
+func pemEncode(der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
