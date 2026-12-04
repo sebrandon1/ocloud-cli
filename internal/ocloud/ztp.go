@@ -430,7 +430,7 @@ func PowerOff(ctx context.Context, targets []BMCTarget, connect func(BMCTarget) 
 	var results []Result
 	var errs []error
 	for _, t := range targets {
-		res := Result{Kind: "BMC", Name: t.Host, Detail: redactAddress(t.Address)}
+		res := Result{Kind: "BMC", Name: t.Host, Detail: RedactAddress(t.Address)}
 		bmc, err := connect(t)
 		if err == nil {
 			res.Action, err = powerOffOne(ctx, bmc, dryRun)
@@ -460,8 +460,8 @@ func powerOffOne(ctx context.Context, bmc Power, dryRun bool) (string, error) {
 	return "powered off", nil
 }
 
-// redactAddress drops any credentials embedded in a BMC URL.
-func redactAddress(addr string) string {
+// RedactAddress drops any credentials embedded in a BMC URL.
+func RedactAddress(addr string) string {
 	if at := strings.LastIndex(addr, "@"); at >= 0 {
 		if scheme := strings.Index(addr, "://"); scheme >= 0 && scheme < at {
 			return addr[:scheme+3] + addr[at+1:]

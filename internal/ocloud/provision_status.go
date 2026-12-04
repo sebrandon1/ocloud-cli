@@ -221,28 +221,24 @@ func (g gatherer) nodes(pr *unstructured.Unstructured) []NodeStatus {
 		}
 	}
 
+	allocated, err := ListAllocatedNodes(g.ctx, g.dyn, pr.GetName())
+	if err != nil {
+		g.warn("allocatednodes", err)
+	}
 	var out []NodeStatus
 	seen := map[string]bool{}
-	for _, an := range g.list(kube.GVRAllocatedNode, "", "") {
-		if str(&an, "spec", "nodeAllocationRequest") != pr.GetName() {
-			continue
-		}
-		name := an.GetName()
+	for _, an := range allocated {
+		name := an.Name
 		seen[name] = true
-		n := NodeStatus{
-			Name:     name,
-			Group:    str(&an, "spec", "groupName"),
-			Hostname: hosts[name],
-			Phase:    phases[name],
-		}
-		if ns, id := str(&an, "spec", "hwMgrNodeNs"), str(&an, "spec", "hwMgrNodeId"); ns != "" && id != "" {
-			n.BMH = ns + "/" + id
-		}
-		if c := findCondition(&an, conditionProvisioned); c != nil {
-			n.Provisioned, _ = c["status"].(string)
-			n.Message, _ = c["message"].(string)
-		}
-		out = append(out, n)
+		out = append(out, NodeStatus{
+			Name:        name,
+			Group:       an.Group,
+			BMH:         an.BMH,
+			Hostname:    hosts[name],
+			Phase:       phases[name],
+			Provisioned: an.Provisioned,
+			Message:     an.Message,
+		})
 	}
 	// Nodes the request knows of but whose AllocatedNode is gone or hidden.
 	for name, host := range hosts {

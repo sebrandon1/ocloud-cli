@@ -485,7 +485,7 @@ func TestRedactAddress(t *testing.T) {
 		"weird@bmc":               "weird@bmc",
 	}
 	for in, want := range cases {
-		if got := redactAddress(in); got != want {
+		if got := RedactAddress(in); got != want {
 			t.Errorf("redact(%q) = %q, want %q", in, got, want)
 		}
 	}
