@@ -1,0 +1,162 @@
+package ocloud
+
+import (
+	"context"
+	"fmt"
+	"sort"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+)
+
+// DefaultOCMNamespace is where the operator is installed by default.
+const DefaultOCMNamespace = "oran-o2ims"
+
+// inventoryStatus is the status subresource ocloud reads.
+type inventoryStatus struct {
+	Conditions  []metav1.Condition `json:"conditions"`
+	IngressHost string             `json:"ingressHost"`
+	ClusterID   string             `json:"clusterID"`
+}
+
+// GatherHub collects the O-Cloud Manager report. Only an unreachable API
+// server is fatal; absent components become warnings so a partially
+// installed hub still produces output.
+func GatherHub(ctx context.Context, c *kube.Clients, ocmNamespace string) (*HubInfo, error) {
+	if ocmNamespace == "" {
+		ocmNamespace = DefaultOCMNamespace
+	}
+
+	serverVersion, err := c.ServerVersion()
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	info := &HubInfo{Context: c.Context, ServerVersion: serverVersion}
+
+	ocm, warnings := DetectOCM(ctx, c.Dyn)
+	info.OCloudManager = ocm
+	info.Warnings = append(info.Warnings, warnings...)
+
+	for _, spec := range componentSpecs[1:] {
+		comp, err := findCSV(ctx, c.Dyn, spec)
+		if err != nil {
+			info.Warnings = append(info.Warnings, fmt.Sprintf("%s: %v", spec.Display, err))
+		} else if !comp.Found {
+			info.Warnings = append(info.Warnings,
+				fmt.Sprintf("%s: no cluster service version found in %s", spec.Display, spec.Namespace))
+		}
+		switch spec.Key {
+		case "acm":
+			info.ACM = comp
+		case "mce":
+			info.MCE = comp
+		}
+	}
+
+	pods, warnings := gatherPods(ctx, c, ocmNamespace)
+	info.Pods = pods
+	info.Warnings = append(info.Warnings, warnings...)
+
+	inv, warnings := gatherInventory(ctx, c, ocmNamespace)
+	info.Inventory = inv
+	info.Warnings = append(info.Warnings, warnings...)
+
+	if inv == nil {
+		if ok, err := kube.HasAPIGroup(c.Discovery, "ocloud.openshift.io"); err == nil && !ok {
+			info.Warnings = append(info.Warnings,
+				"the cluster does not serve ocloud.openshift.io; O-Cloud Manager is not installed")
+		}
+	}
+
+	return info, nil
+}
+
+func gatherPods(ctx context.Context, c *kube.Clients, namespace string) ([]PodInfo, []string) {
+	var warnings []string
+	list, err := c.Kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, []string{fmt.Sprintf("listing pods in %s: %v", namespace, err)}
+	}
+
+	pods := make([]PodInfo, 0, len(list.Items))
+	for i := range list.Items {
+		pod := &list.Items[i]
+		pods = append(pods, PodInfo{
+			Name:      pod.Name,
+			Component: pod.Labels["app"],
+			Phase:     string(pod.Status.Phase),
+			Ready:     podReady(pod),
+			Restarts:  podRestarts(pod),
+			Node:      pod.Spec.NodeName,
+		})
+	}
+	sort.Slice(pods, func(i, j int) bool { return pods[i].Name < pods[j].Name })
+	return pods, warnings
+}
+
+func podReady(pod *corev1.Pod) bool {
+	for _, cond := range pod.Status.Conditions {
+		if cond.Type == corev1.PodReady {
+			return cond.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
+func podRestarts(pod *corev1.Pod) int32 {
+	var restarts int32
+	for _, cs := range pod.Status.ContainerStatuses {
+		restarts += cs.RestartCount
+	}
+	for _, cs := range pod.Status.InitContainerStatuses {
+		restarts += cs.RestartCount
+	}
+	return restarts
+}
+
+func gatherInventory(ctx context.Context, c *kube.Clients, namespace string) (*InventoryInfo, []string) {
+	res := c.Dyn.Resource(kube.GVRInventory).Namespace(namespace)
+
+	obj, err := res.Get(ctx, "default", metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		list, listErr := res.List(ctx, metav1.ListOptions{})
+		if listErr != nil {
+			return nil, []string{fmt.Sprintf("reading the Inventory CR in %s: %v", namespace, listErr)}
+		}
+		if len(list.Items) == 0 {
+			return nil, []string{fmt.Sprintf("no Inventory CR found in %s", namespace)}
+		}
+		obj = &list.Items[0]
+	} else if err != nil {
+		return nil, []string{fmt.Sprintf("reading the Inventory CR in %s: %v", namespace, err)}
+	}
+
+	info := &InventoryInfo{Name: obj.GetName(), Namespace: obj.GetNamespace()}
+	if status, found, _ := unstructured.NestedMap(obj.Object, "status"); found {
+		var st inventoryStatus
+		if convErr := runtime.DefaultUnstructuredConverter.FromUnstructured(status, &st); convErr == nil {
+			info.Conditions = st.Conditions
+			info.IngressHost = st.IngressHost
+			info.ClusterID = st.ClusterID
+		}
+		for _, cond := range info.Conditions {
+			if cond.Type == "Ready" {
+				info.Ready = cond.Status == metav1.ConditionTrue
+				info.Reason = cond.Reason
+				if info.Reason == "" {
+					info.Reason = cond.Message
+				}
+				break
+			}
+		}
+	}
+	return info, nil
+}

@@ -1,0 +1,178 @@
+package ocloud
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+)
+
+func inventoryObj() runtime.Object {
+	return kubetest.Obj("ocloud.openshift.io/v1alpha1", "Inventory", "oran-o2ims", "default", map[string]any{
+		"status": map[string]any{
+			"conditions": []any{map[string]any{
+				"type": "Ready", "status": "True", "reason": "AllServersReady", "message": "ok",
+			}},
+			"ingressHost": "o2.example.com",
+			"clusterID":   "cluster-abc",
+		},
+	})
+}
+
+func pod(name, component string, ready bool, restarts int32, node string) runtime.Object {
+	status := corev1.ConditionFalse
+	if ready {
+		status = corev1.ConditionTrue
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: "oran-o2ims",
+			Labels:    map[string]string{"app": component},
+		},
+		Spec: corev1.PodSpec{NodeName: node},
+		Status: corev1.PodStatus{
+			Phase:             corev1.PodRunning,
+			Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: status}},
+			ContainerStatuses: []corev1.ContainerStatus{{RestartCount: restarts}},
+		},
+	}
+}
+
+func fullHub() *kube.Clients {
+	return kubetest.Clients(
+		[]runtime.Object{
+			pod("o2ims-server-b", "o2ims", true, 0, "worker-1"),
+			pod("o2ims-server-a", "o2ims", false, 3, "worker-2"),
+		},
+		csvObj("oran-o2ims", "oran-o2ims.v4.22.3", "4.22.3", "Succeeded"),
+		csvObj("open-cluster-management", "advanced-cluster-management.v2.17.5", "2.17.5", "Succeeded"),
+		csvObj("multicluster-engine", "multicluster-engine.v2.10.1", "2.10.1", "Succeeded"),
+		inventoryObj(),
+	)
+}
+
+func TestGatherHub(t *testing.T) {
+	info, err := GatherHub(context.Background(), fullHub(), "")
+	if err != nil {
+		t.Fatalf("GatherHub: %v", err)
+	}
+	if info.Context != "fake" || info.ServerVersion != "v1.35.9" {
+		t.Errorf("context/version = %q/%q", info.Context, info.ServerVersion)
+	}
+	if !info.OCloudManager.Found || info.OCloudManager.Profile != "4.22" {
+		t.Errorf("OCM = %+v", info.OCloudManager)
+	}
+	if !info.ACM.Found || info.ACM.Version != "2.17.5" {
+		t.Errorf("ACM = %+v", info.ACM)
+	}
+	if !info.MCE.Found || info.MCE.Version != "2.10.1" {
+		t.Errorf("MCE = %+v", info.MCE)
+	}
+	if info.Inventory == nil || !info.Inventory.Ready || info.Inventory.IngressHost != "o2.example.com" {
+		t.Errorf("Inventory = %+v", info.Inventory)
+	}
+	if len(info.Pods) != 2 {
+		t.Fatalf("Pods = %d, want 2", len(info.Pods))
+	}
+	// Sorted by name: server-a first.
+	if info.Pods[0].Name != "o2ims-server-a" || info.Pods[0].Ready || info.Pods[0].Restarts != 3 {
+		t.Errorf("Pods[0] = %+v", info.Pods[0])
+	}
+	if info.Pods[0].Node != "worker-2" {
+		t.Errorf("Node = %q", info.Pods[0].Node)
+	}
+	if len(info.Warnings) != 0 {
+		t.Errorf("Warnings = %v", info.Warnings)
+	}
+}
+
+func TestGatherHubMissingACM(t *testing.T) {
+	c := kubetest.Clients(nil,
+		csvObj("oran-o2ims", "oran-o2ims.v4.22.3", "4.22.3", "Succeeded"),
+		inventoryObj(),
+	)
+	info, err := GatherHub(context.Background(), c, "")
+	if err != nil {
+		t.Fatalf("GatherHub: %v", err)
+	}
+	if info.ACM.Found {
+		t.Error("ACM.Found = true")
+	}
+	if !hasWarning(info.Warnings, "ACM: no cluster service version") {
+		t.Errorf("Warnings = %v", info.Warnings)
+	}
+}
+
+func TestGatherHubMissingInventory(t *testing.T) {
+	c := kubetest.Clients(nil,
+		csvObj("oran-o2ims", "oran-o2ims.v4.22.3", "4.22.3", "Succeeded"),
+		csvObj("open-cluster-management", "advanced-cluster-management.v2.17.5", "2.17.5", "Succeeded"),
+		csvObj("multicluster-engine", "multicluster-engine.v2.10.1", "2.10.1", "Succeeded"),
+	)
+	info, err := GatherHub(context.Background(), c, "")
+	if err != nil {
+		t.Fatalf("GatherHub: %v", err)
+	}
+	if info.Inventory != nil {
+		t.Errorf("Inventory = %+v, want nil", info.Inventory)
+	}
+	if !hasWarning(info.Warnings, "no Inventory CR") {
+		t.Errorf("Warnings = %v", info.Warnings)
+	}
+	if !hasWarning(info.Warnings, "does not serve ocloud.openshift.io") {
+		t.Errorf("Warnings = %v", info.Warnings)
+	}
+}
+
+func TestGatherHubForbiddenCSVs(t *testing.T) {
+	c := fullHub()
+	fakeDyn, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client type")
+	}
+	fakeDyn.PrependReactor("list", "clusterserviceversions", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(kube.GVRCSV.GroupResource(), "", nil)
+	})
+	fakeDyn.PrependReactor("get", "subscriptions", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(kube.GVRSubscription.GroupResource(), "", nil)
+	})
+
+	info, err := GatherHub(context.Background(), c, "")
+	if err != nil {
+		t.Fatalf("GatherHub should tolerate forbidden CSVs: %v", err)
+	}
+	if info.OCloudManager.Found || info.ACM.Found || info.MCE.Found {
+		t.Errorf("components should be absent: %+v", info)
+	}
+	if len(info.Warnings) == 0 {
+		t.Error("expected warnings")
+	}
+}
+
+func TestGatherHubCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := GatherHub(ctx, fullHub(), ""); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
+	}
+}
+
+func hasWarning(warnings []string, substr string) bool {
+	for _, w := range warnings {
+		if strings.Contains(w, substr) {
+			return true
+		}
+	}
+	return false
+}
