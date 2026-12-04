@@ -1,0 +1,279 @@
+package ocloud
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+)
+
+func stubLookup(t *testing.T, answers map[string][]string, errs map[string]error) {
+	t.Helper()
+	prev := LookupHost
+	LookupHost = func(host string) ([]string, error) {
+		if err, ok := errs[host]; ok {
+			return nil, err
+		}
+		if a, ok := answers[host]; ok {
+			return a, nil
+		}
+		return nil, &netError{"no such host"}
+	}
+	t.Cleanup(func() { LookupHost = prev })
+}
+
+type netError struct{ msg string }
+
+func (e *netError) Error() string { return e.msg }
+
+const labDomain = "example.com"
+
+func TestClusterNames(t *testing.T) {
+	names := ClusterNames("spoke", labDomain)
+	want := "api.spoke.example.com,api-int.spoke.example.com,console-openshift-console.apps.spoke.example.com"
+	if strings.Join(names, ",") != want {
+		t.Errorf("names = %v", names)
+	}
+}
+
+func TestDNSCheckSNO(t *testing.T) {
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.10"},
+		"api-int.spoke.example.com":                        {"192.0.2.10"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.10"},
+	}, nil)
+	probe := func(context.Context, string, string) (CertInfo, error) {
+		return CertInfo{NotBefore: time.Unix(1, 0), Issuer: "CN=x"}, nil
+	}
+	checks := DNSCheck(ctx, "spoke", labDomain, "192.0.2.10", probe)
+	// Every name points at the node, so there is nothing stale to compare.
+	if AnyFailed(checks) || len(checks) != 3 {
+		t.Errorf("checks = %+v", checks)
+	}
+}
+
+func TestDNSCheckStale(t *testing.T) {
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.99"},
+		"api-int.spoke.example.com":                        {"192.0.2.99"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.99"},
+	}, nil)
+	// The name serves an old certificate; the node a new one.
+	probe := func(_ context.Context, addr, _ string) (CertInfo, error) {
+		if strings.HasPrefix(addr, "192.0.2.99") {
+			return CertInfo{NotBefore: time.Unix(1, 0), Issuer: "CN=old"}, nil
+		}
+		return CertInfo{NotBefore: time.Unix(2, 0), Issuer: "CN=new"}, nil
+	}
+	checks := DNSCheck(ctx, "spoke", labDomain, "192.0.2.10", probe)
+	if got := statuses(checks); strings.Count(got, "=FAIL") != 4 || !strings.Contains(got, "api certificate=FAIL") {
+		t.Errorf("checks = %s", got)
+	}
+}
+
+func TestDNSCheckMultiNode(t *testing.T) {
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":     {"192.0.2.50"},
+		"api-int.spoke.example.com": {"192.0.2.51"},
+	}, nil)
+	checks := DNSCheck(ctx, "spoke", labDomain, "", nil)
+	if len(checks) != 3 || checks[0].Status != CheckOK || checks[1].Status != CheckOK {
+		t.Errorf("checks = %+v", checks)
+	}
+	if checks[2].Status != CheckFail || !strings.Contains(checks[2].Detail, "does not resolve") {
+		t.Errorf("missing name = %+v", checks[2])
+	}
+}
+
+func TestDNSCheckErrors(t *testing.T) {
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{"api.spoke.example.com": {}}, map[string]error{
+		"api-int.spoke.example.com": errors.New("servfail"),
+	})
+	checks := DNSCheck(ctx, "spoke", labDomain, "", nil)
+	if checks[0].Status != CheckFail || !strings.Contains(checks[0].Detail, "resolves to no address") {
+		t.Errorf("empty = %+v", checks[0])
+	}
+	if checks[1].Status != CheckFail || !strings.Contains(checks[1].Detail, "servfail") {
+		t.Errorf("error = %+v", checks[1])
+	}
+}
+
+func TestStaleCertificateProbeErrors(t *testing.T) {
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{"api.spoke.example.com": {"192.0.2.99"}}, nil)
+	probe := func(context.Context, string, string) (CertInfo, error) { return CertInfo{}, errors.New("refused") }
+	checks := staleCertificate(ctx, "spoke", labDomain, "192.0.2.10", probe)
+	if len(checks) != 1 || checks[0].Status != CheckWarn {
+		t.Errorf("checks = %+v", checks)
+	}
+	stubLookup(t, map[string][]string{}, nil)
+	if checks := staleCertificate(ctx, "spoke", labDomain, "192.0.2.10", probe); checks != nil {
+		t.Errorf("no answer = %+v", checks)
+	}
+}
+
+func TestExtraIPMachineConfig(t *testing.T) {
+	mc, err := ExtraIPMachineConfig("spoke", []string{"192.0.2.11", "192.0.2.10", "192.0.2.10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mc.GetName() != "99-master-extra-ips-spoke" ||
+		mc.GetLabels()["machineconfiguration.openshift.io/role"] != "master" {
+		t.Errorf("metadata = %v", mc.Object["metadata"])
+	}
+	units, _, _ := unstructured.NestedSlice(mc.Object, "spec", "config", "systemd", "units")
+	if len(units) != 1 {
+		t.Fatalf("units = %v", units)
+	}
+	u, _ := units[0].(map[string]any)
+	contents, _ := u["contents"].(string)
+	for _, want := range []string{
+		"After=ovs-configuration.service",
+		"Before=kubelet.service",
+		"ip addr replace 192.0.2.10/32 dev br-ex",
+		"arping -U -I br-ex 192.0.2.11",
+	} {
+		if !strings.Contains(contents, want) {
+			t.Errorf("unit missing %q:\n%s", want, contents)
+		}
+	}
+	// Duplicates appear once.
+	if strings.Count(contents, "192.0.2.10/32") != 1 {
+		t.Errorf("duplicate addresses:\n%s", contents)
+	}
+
+	for _, bad := range [][]string{{"not-an-ip"}, {"192.0.2.10", "300.1.1.1"}, {}, {" "}} {
+		if _, err := ExtraIPMachineConfig("spoke", bad); err == nil {
+			t.Errorf("%v: expected an error", bad)
+		}
+	}
+}
+
+func TestExtraManifestConfigMap(t *testing.T) {
+	mc, err := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := ExtraManifestConfigMap("spoke", mc)
+	if err != nil || cm.GetNamespace() != "spoke" || cm.GetName() != "extra-ips" {
+		t.Fatalf("cm = %v, %v", cm, err)
+	}
+	data, _, _ := unstructured.NestedStringMap(cm.Object, "data")
+	if !strings.Contains(data["99-master-extra-ips.yaml"], "kind: MachineConfig") {
+		t.Errorf("data = %v", data)
+	}
+}
+
+func TestApplyExtraIPs(t *testing.T) {
+	ctx := context.Background()
+	mc, err := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := kubetest.Clients(nil)
+	res, err := ApplyExtraIPs(ctx, c.Dyn, mc, false, time.Millisecond, time.Second, func(string) {})
+	if err != nil || res.Action != "created" {
+		t.Fatalf("create = %+v, %v", res, err)
+	}
+	if res, err := ApplyExtraIPs(ctx, c.Dyn, mc, false, time.Millisecond, time.Second, func(string) {}); err != nil || res.Action != "unchanged" {
+		t.Errorf("unchanged = %+v, %v", res, err)
+	}
+	changed, _ := ExtraIPMachineConfig("spoke", []string{"192.0.2.11"})
+	if res, err := ApplyExtraIPs(ctx, c.Dyn, changed, false, time.Millisecond, time.Second, func(string) {}); err != nil || res.Action != "updated" {
+		t.Errorf("update = %+v, %v", res, err)
+	}
+
+	deny := kubetest.Clients(nil)
+	d, ok := deny.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("create", "machineconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("denied")
+	})
+	if _, err := ApplyExtraIPs(ctx, deny.Dyn, mc, false, time.Millisecond, time.Second, func(string) {}); err == nil {
+		t.Error("create error: expected an error")
+	}
+}
+
+func TestWaitMasterPool(t *testing.T) {
+	ctx := context.Background()
+	mcp := func(updated, updating string) *unstructured.Unstructured {
+		return kubetest.Obj("machineconfiguration.openshift.io/v1", "MachineConfigPool", "", "master", map[string]any{
+			"status": map[string]any{"conditions": []any{
+				map[string]any{"type": "Updated", "status": updated},
+				map[string]any{"type": "Updating", "status": updating},
+			}},
+		})
+	}
+	var lines []string
+	if err := waitMasterPool(ctx, kubetest.Clients(nil, mcp("True", "False")).Dyn, time.Millisecond, time.Second,
+		func(l string) { lines = append(lines, l) }); err != nil || len(lines) != 1 {
+		t.Errorf("done = %v, lines = %v", err, lines)
+	}
+	// Updated but still updating: keep waiting, then time out.
+	if err := waitMasterPool(ctx, kubetest.Clients(nil, mcp("True", "True")).Dyn, time.Millisecond, 20*time.Millisecond, func(string) {}); err == nil {
+		t.Error("updating: expected a timeout")
+	}
+	if err := waitMasterPool(ctx, kubetest.Clients(nil).Dyn, time.Millisecond, time.Second, func(string) {}); err == nil {
+		t.Error("absent pool: expected an error")
+	}
+	withWait := kubetest.Clients(nil, mcp("True", "False"))
+	mc, _ := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
+	if _, err := ApplyExtraIPs(ctx, withWait.Dyn, mc, true, time.Millisecond, time.Second, func(string) {}); err != nil {
+		t.Errorf("apply with wait: %v", err)
+	}
+}
+
+func TestStaleCertificateSame(t *testing.T) {
+	// The name resolves to another address, but that address serves the
+	// node's certificate (a keepalived VIP on the node): not stale.
+	ctx := context.Background()
+	stubLookup(t, map[string][]string{"api.spoke.example.com": {"192.0.2.51"}}, nil)
+	probe := func(context.Context, string, string) (CertInfo, error) {
+		return CertInfo{NotBefore: time.Unix(5, 0), Issuer: "CN=x"}, nil
+	}
+	checks := staleCertificate(ctx, "spoke", labDomain, "192.0.2.10", probe)
+	if len(checks) != 1 || checks[0].Status != CheckOK {
+		t.Errorf("checks = %+v", checks)
+	}
+}
+
+func TestApplyExtraIPsWaitError(t *testing.T) {
+	mc, err := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No MachineConfigPool on the hub: the create works, the wait does not.
+	if _, err := ApplyExtraIPs(context.Background(), kubetest.Clients(nil).Dyn, mc, true,
+		time.Millisecond, time.Second, func(string) {}); err == nil {
+		t.Error("wait: expected an error")
+	}
+}
+
+func TestApplyExtraIPsReadError(t *testing.T) {
+	mc, _ := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
+	c := kubetest.Clients(nil)
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("get", "machineconfigs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("boom")
+	})
+	if _, err := ApplyExtraIPs(context.Background(), c.Dyn, mc, false, time.Millisecond, time.Second, func(string) {}); err == nil {
+		t.Error("read error: expected an error")
+	}
+}

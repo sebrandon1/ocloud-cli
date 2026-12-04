@@ -417,6 +417,30 @@ Every command takes `--dry-run`, which prints the diff and writes nothing.
 grace-free semantics as `provision status --watch` (these conditions only
 appear after the patch, so no grace is needed).
 
+## lab (lab-only)
+
+```sh
+ocloud lab dns-check --cluster example-sno --domain example.com --node-ip 192.0.2.10
+ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10,192.0.2.11            # print
+ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --day0                # extra-manifest ConfigMap
+ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --apply --wait        # one reboot
+```
+
+These are lab workarounds for DNS records written for a multi-node install.
+**The clean fix is proper DNS records for the SNO.**
+
+`dns-check` resolves `api`, `api-int` and the console name and judges them:
+- with `--node-ip`, each must point at the node, since an SNO has no VIPs
+- the certificate on the name is compared with the node's, which catches an
+  old load balancer still holding the VIP
+
+`extra-ips` renders a master MachineConfig whose oneshot unit runs after
+`ovs-configuration.service` and re-adds each address as a /32 on `br-ex`
+with `arping`, because OVN-Kubernetes drops non-primary addresses after
+install. `--day0` prints the ConfigMap for the template's
+`extraManifestsRefs`; `--apply` creates the MachineConfig on the spoke and
+waits for the `master` pool.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
