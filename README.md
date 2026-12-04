@@ -273,7 +273,7 @@ import fails on the API certificate.
 ```sh
 ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig
 ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig --server-ip 192.0.2.10
-ocloud verify cluster example-sno --node-ip 192.0.2.10
+ocloud verify cluster example-sno --node-ip 192.0.2.10 --console-ca ./router-ca.pem
 ocloud verify metrics example-sno --token "$TOKEN" --baremetal
 ```
 
@@ -286,11 +286,17 @@ without weakening TLS.
 `verify cluster` prints PASS/WARN/FAIL with evidence and exits non-zero on any
 FAIL:
 - the ManagedCluster has the operator-set `templateId` label and `Available=True`
-- every BareMetalHost is `provisioned` and not marked detached
-- `api.<cluster>` and `--node-ip` serve the same certificate (`notBefore` and
-  issuer), which catches a stale VIP still pointing at an old cluster
-- the console route answers (host from the ClusterInstance base domain, or
-  `--console-url`)
+- every BareMetalHost of the cluster is `provisioned` and not marked detached.
+  The hosts are found through the ProvisioningRequest's AllocatedNodes,
+  because O-Cloud Manager keeps its BareMetalHosts in the resource pool's
+  namespace
+- `api.<cluster>.<baseDomain>` and `--node-ip` serve the same certificate
+  (`notBefore` and issuer), which catches a stale VIP still pointing at an
+  old cluster. `--api-host` overrides the name
+- the console route answers at
+  `console-openshift-console.apps.<cluster>.<baseDomain>` (or `--console-url`).
+  A certificate this machine does not trust is a WARN with a hint to pass
+  `--console-ca` with the router CA
 
 `verify metrics` queries ACM Observability's `rbac-query-proxy` with your
 token for series with `cluster="<cluster>"`, and with `--baremetal` for
@@ -367,6 +373,12 @@ installed outside its default namespace; without it the command degrades to
 warnings.
 
 ## Development
+
+Never put lab or customer infrastructure details in commits, PR descriptions
+or issue comments: no hostnames, IP addresses, cluster names or internal
+domains. Describe a test run as "a 4.22.3 lab hub", not by its name. The
+same rule applies to files, where `hack/check-fixtures.sh` enforces it.
+
 
 ```sh
 make test            # unit tests with the race detector

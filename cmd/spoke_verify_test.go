@@ -161,3 +161,22 @@ func TestSpokeKubeconfigWriteErrors(t *testing.T) {
 		t.Errorf("write: %v", err)
 	}
 }
+
+func TestVerifyClusterConsoleCA(t *testing.T) {
+	useClients(t, verifyHub("tmpl-1"))
+	prev := ocloud.DefaultHTTPProbe
+	t.Cleanup(func() { ocloud.DefaultHTTPProbe = prev })
+	ocloud.DefaultHTTPProbe = func(context.Context, string) (int, error) { return 200, nil }
+
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caFile, []byte("not a cert"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "verify", "cluster", "spoke", "--console-ca", caFile); err == nil ||
+		!strings.Contains(err.Error(), "no certificates") {
+		t.Errorf("bad CA: %v", err)
+	}
+	if _, err := run(t, "verify", "cluster", "spoke", "--console-ca", filepath.Join(t.TempDir(), "absent")); err == nil {
+		t.Error("absent CA: expected an error")
+	}
+}

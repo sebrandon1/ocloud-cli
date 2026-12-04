@@ -2,6 +2,8 @@ package ocloud
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -53,7 +55,7 @@ func TestVerifyCluster(t *testing.T) {
 			return cert, nil
 		},
 		Get: func(_ context.Context, url string) (int, error) {
-			if url != "https://console-openshift-console.apps.example.com" {
+			if url != "https://console-openshift-console.apps.spoke.example.com" {
 				t.Errorf("console url = %s", url)
 			}
 			return 200, nil
@@ -184,32 +186,31 @@ func TestVerifyClusterConsole(t *testing.T) {
 	if last := checkNamed(checks, "console"); last == nil || !strings.Contains(last.Detail, "--console-url") {
 		t.Errorf("console = %+v", last)
 	}
-	// An explicit URL, a 500 and a transport error.
+	// An explicit URL, a 5xx, a transport error, and an untrusted CA.
 	for _, tc := range []struct {
-		get  HTTPProbe
-		want string
+		get    HTTPProbe
+		status CheckStatus
+		want   string
 	}{
-		{func(context.Context, string) (int, error) { return 200, nil }, ""},
-		{func(context.Context, string) (int, error) { return 503, nil }, "answered 503"},
-		{func(context.Context, string) (int, error) { return 0, errors.New("dns") }, "dns"},
-		{func(context.Context, string) (int, error) { return 401, nil }, ""},
+		{func(context.Context, string) (int, error) { return 200, nil }, CheckOK, "answered 200"},
+		{func(context.Context, string) (int, error) { return 503, nil }, CheckFail, "answered 503"},
+		{func(context.Context, string) (int, error) { return 0, errors.New("dns") }, CheckFail, "dns"},
+		{func(context.Context, string) (int, error) { return 401, nil }, CheckOK, "answered 401"},
+		{func(context.Context, string) (int, error) { return 0, x509.UnknownAuthorityError{} }, CheckWarn, "--console-ca"},
 	} {
 		checks := VerifyCluster(ctx, c, "spoke", p422, VerifyOptions{Probe: probe, Get: tc.get, ConsoleURL: "https://console.example.com"})
 		last := checkNamed(checks, "console")
 		if last == nil {
 			t.Fatalf("no console check in %s", statuses(checks))
 		}
-		if tc.want == "" {
-			if last.Status != CheckOK {
-				t.Errorf("console = %+v", last)
-			}
-		} else if last.Status != CheckFail || !strings.Contains(last.Detail, tc.want) {
-			t.Errorf("console = %+v, want %q", last, tc.want)
+		if last.Status != tc.status || !strings.Contains(last.Detail, tc.want) {
+			t.Errorf("console = %+v, want %s %q", last, tc.status, tc.want)
 		}
 	}
 	// A ClusterInstance that cannot be read.
-	if checks := checkConsole(ctx, kubetest.Clients(nil), "spoke", VerifyOptions{Get: func(context.Context, string) (int, error) { return 200, nil }}); checks == nil {
-		t.Error("expected an error for a missing ClusterInstance")
+	if got := checkConsole(ctx, kubetest.Clients(nil), "spoke", VerifyOptions{Get: func(context.Context, string) (int, error) { return 200, nil }}); got.Status != CheckFail ||
+		!strings.Contains(got.Detail, "ClusterInstance") {
+		t.Errorf("console = %+v", got)
 	}
 }
 
@@ -276,5 +277,144 @@ func TestVerifyClusterDefaultsProbes(t *testing.T) {
 	})
 	if last := checkNamed(checks, "console"); last == nil || last.Status != CheckFail {
 		t.Errorf("console = %+v", last)
+	}
+}
+
+func TestClusterFQDN(t *testing.T) {
+	cases := [][3]string{
+		{"spoke", "example.com", "spoke.example.com"},
+		{"spoke", "", "spoke"},
+		{"spoke", "spoke", "spoke"},
+		{"spoke", "spoke.example.com", "spoke.example.com"},
+	}
+	for _, c := range cases {
+		if got := clusterFQDN(c[0], c[1]); got != c[2] {
+			t.Errorf("clusterFQDN(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestClusterHosts(t *testing.T) {
+	ctx := context.Background()
+	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", "uuid-1", map[string]any{
+		"spec": map[string]any{"name": "spoke"},
+	})
+	an := kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-a", map[string]any{
+		"spec": map[string]any{"nodeAllocationRequest": "uuid-1", "hwMgrNodeNs": "pool", "hwMgrNodeId": "host-a"},
+	})
+	other := kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-b", map[string]any{
+		"spec": map[string]any{"nodeAllocationRequest": "uuid-2", "hwMgrNodeNs": "pool", "hwMgrNodeId": "host-b"},
+	})
+	refs, err := clusterHosts(ctx, kubetest.Clients(nil, pr, an, other), "spoke")
+	if err != nil || len(refs) != 1 || refs[0] != "pool/host-a" {
+		t.Errorf("refs = %v, %v", refs, err)
+	}
+
+	// Someone else's cluster, whose ProvisioningRequest names differ.
+	_ = unstructured.SetNestedField(pr.Object, "other", "spec", "name")
+	noRefs := kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-c", map[string]any{
+		"spec": map[string]any{"nodeAllocationRequest": "uuid-9", "hwMgrNodeNs": "", "hwMgrNodeId": ""},
+	})
+	refs, err = clusterHosts(ctx, kubetest.Clients(nil, pr, noRefs), "spoke")
+	if err != nil || len(refs) != 0 {
+		t.Errorf("refs = %v, %v", refs, err)
+	}
+
+	// No ProvisioningRequest: fall back to the ClusterInstance namespace.
+	b := verifyBMH("provisioned", false)
+	refs, err = clusterHosts(ctx, kubetest.Clients(nil, b), "spoke")
+	if err != nil || len(refs) != 1 || refs[0] != "spoke/host-a" {
+		t.Errorf("fallback = %v, %v", refs, err)
+	}
+
+	listFails := kubetest.Clients(nil)
+	breakList(t, listFails, "provisioningrequests")
+	if _, err := clusterHosts(ctx, listFails, "spoke"); err == nil {
+		t.Error("list error: expected an error")
+	}
+}
+
+func TestCheckHostsMissing(t *testing.T) {
+	ctx := context.Background()
+	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", "uuid-1", map[string]any{
+		"spec": map[string]any{"name": "spoke"},
+	})
+	an := kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-a", map[string]any{
+		"spec": map[string]any{"nodeAllocationRequest": "uuid-1", "hwMgrNodeNs": "pool", "hwMgrNodeId": "absent"},
+	})
+	checks := checkHosts(ctx, kubetest.Clients(nil, pr, an), "spoke")
+	if checks[0].Status != CheckFail || !strings.Contains(checks[0].Detail, "reading BareMetalHost pool/absent") {
+		t.Errorf("checks = %+v", checks)
+	}
+}
+
+func TestHTTPProbeWithCA(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	probe, err := HTTPProbeWithCA(caPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, err := probe(context.Background(), srv.URL); err != nil || code != http.StatusNoContent {
+		t.Errorf("code = %d, %v", code, err)
+	}
+	if _, err := HTTPProbeWithCA([]byte("not a cert")); err == nil {
+		t.Error("bad CA: expected an error")
+	}
+	if _, err := probe(context.Background(), "http://["); err == nil {
+		t.Error("bad url: expected an error")
+	}
+}
+
+func TestVerifyClusterDefaultsTLSProbe(t *testing.T) {
+	// Only Get is set: VerifyCluster fills in the TLS probe, which fails
+	// against the DNS name.
+	c := kubetest.Clients(nil, verifyMC("t", "True"), verifyCI("example.com"))
+	checks := VerifyCluster(context.Background(), c, "spoke", p422, VerifyOptions{
+		Get:        func(context.Context, string) (int, error) { return 200, nil },
+		ConsoleURL: "https://console.example.com",
+	})
+	if api := checkNamed(checks, "api reachable"); api == nil || api.Status != CheckFail {
+		t.Errorf("api = %+v", api)
+	}
+}
+
+func TestClusterBaseDomainMissing(t *testing.T) {
+	// No ClusterInstance: the API host falls back to api.<cluster>.
+	c := kubetest.Clients(nil, verifyMC("t", "True"))
+	checks := VerifyCluster(context.Background(), c, "spoke", p422, VerifyOptions{
+		Probe:      func(context.Context, string, string) (CertInfo, error) { return CertInfo{}, nil },
+		ConsoleURL: "https://console.example.com",
+		Get:        func(context.Context, string) (int, error) { return 200, nil },
+	})
+	if api := checkNamed(checks, "api reachable"); api == nil || !strings.Contains(api.Detail, "api.spoke ") {
+		t.Errorf("api = %+v", api)
+	}
+}
+
+func TestClusterHostsAllocatedNodeError(t *testing.T) {
+	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", "uuid-1", map[string]any{
+		"spec": map[string]any{"name": "spoke"},
+	})
+	c := kubetest.Clients(nil, pr)
+	breakList(t, c, "allocatednodes")
+	if _, err := clusterHosts(context.Background(), c, "spoke"); err == nil {
+		t.Error("allocatednode list error: expected an error")
+	}
+}
+
+func TestHTTPProbeWithCAUnreachable(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	srv.Close()
+	probe, err := HTTPProbeWithCA(caPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := probe(context.Background(), "https://127.0.0.1:1/"); err == nil {
+		t.Error("expected an error")
 	}
 }

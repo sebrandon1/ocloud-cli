@@ -92,10 +92,35 @@ type VerifyOptions struct {
 	// NodeIP is a control-plane node's address; it serves the same API and
 	// console certificate as the DNS names.
 	NodeIP string
+	// APIHost overrides api.<cluster>.<baseDomain>.
+	APIHost string
 	// ConsoleURL may override the discovered console route.
 	ConsoleURL string
 	Probe      TLSProbe
 	Get        HTTPProbe
+
+	baseDomain string
+}
+
+// clusterBaseDomain reads the base domain from the cluster's
+// ClusterInstance, or "" when it cannot be read.
+func clusterBaseDomain(ctx context.Context, c *kube.Clients, cluster string) string {
+	ci, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(cluster).Get(ctx, cluster, metav1.GetOptions{})
+	if err != nil {
+		return ""
+	}
+	return str(ci, "spec", "baseDomain")
+}
+
+// clusterFQDN is <cluster>.<baseDomain>, or just the cluster name.
+func clusterFQDN(cluster, baseDomain string) string {
+	switch {
+	case baseDomain == "", baseDomain == cluster:
+		return cluster
+	case strings.HasPrefix(baseDomain, cluster+"."):
+		return baseDomain
+	}
+	return cluster + "." + baseDomain
 }
 
 // VerifyCluster proves a spoke is managed the O-Cloud Manager way: the
@@ -116,6 +141,8 @@ func VerifyCluster(ctx context.Context, c *kube.Clients, cluster string, p versi
 		// Without the ManagedCluster the cluster DNS name proves nothing.
 		return checks
 	}
+	// The cluster's names are <name>.<baseDomain>, from its ClusterInstance.
+	opts.baseDomain = clusterBaseDomain(ctx, c, cluster)
 	checks = append(checks, checkHosts(ctx, c, cluster)...)
 	checks = append(checks, checkAPI(ctx, c, cluster, opts)...)
 	return checks
@@ -139,46 +166,93 @@ func checkManagedCluster(ctx context.Context, c *kube.Clients, cluster string, p
 }
 
 // checkHosts requires every host of the cluster to be provisioned and not
-// detached; hardware sensor metrics only exist for attached hosts.
+// detached; hardware sensor metrics only exist for attached hosts. The
+// hosts are found through the ProvisioningRequest's AllocatedNodes, because
+// O-Cloud Manager keeps its BareMetalHosts in the resource pool's namespace.
 func checkHosts(ctx context.Context, c *kube.Clients, cluster string) []Check {
-	bmhs, err := c.Dyn.Resource(kube.GVRBareMetalHost).Namespace(cluster).List(ctx, metav1.ListOptions{})
+	refs, err := clusterHosts(ctx, c, cluster)
 	if err != nil {
-		return []Check{fail("hosts", fmt.Sprintf("listing BareMetalHosts in %s: %v", cluster, err))}
+		return []Check{fail("hosts", err.Error())}
 	}
-	if len(bmhs.Items) == 0 {
-		return []Check{fail("hosts", "no BareMetalHosts in "+cluster)}
+	if len(refs) == 0 {
+		return []Check{fail("hosts", "no BareMetalHosts for "+cluster)}
 	}
-	names := make([]string, 0, len(bmhs.Items))
-	for i := range bmhs.Items {
-		b := &bmhs.Items[i]
-		state := str(b, "status", "provisioning", "state")
-		names = append(names, b.GetName())
+	for _, ref := range refs {
+		ns, name, _ := strings.Cut(ref, "/")
+		b, err := c.Dyn.Resource(kube.GVRBareMetalHost).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return []Check{fail("hosts", fmt.Sprintf("reading BareMetalHost %s: %v", ref, err))}
+		}
 		if _, detached, _ := unstructured.NestedString(b.Object, "metadata", "annotations", annotationDetached); detached {
-			return []Check{fail("hosts", b.GetName()+" is marked detached")}
+			return []Check{fail("hosts", ref+" is marked detached")}
 		}
-		if state != bmhProvisioned {
-			return []Check{fail("hosts", b.GetName()+" is "+dashValue(state)+", want "+bmhProvisioned)}
+		if state := str(b, "status", "provisioning", "state"); state != bmhProvisioned {
+			return []Check{fail("hosts", ref+" is "+dashValue(state)+", want "+bmhProvisioned)}
 		}
 	}
-	sort.Strings(names)
-	return []Check{ok("hosts", strings.Join(names, ", ")+" provisioned")}
+	sort.Strings(refs)
+	return []Check{ok("hosts", strings.Join(refs, ", ")+" provisioned")}
+}
+
+// clusterHosts lists namespace/name BareMetalHost references: the
+// AllocatedNodes of the cluster's ProvisioningRequest, or the
+// BareMetalHosts in the ClusterInstance's namespace when there is none.
+func clusterHosts(ctx context.Context, c *kube.Clients, cluster string) ([]string, error) {
+	prs, err := c.Dyn.Resource(kube.GVRProvisioningRequest).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("listing ProvisioningRequests: %w", err)
+	}
+	var request string
+	for i := range prs.Items {
+		if str(&prs.Items[i], "spec", "name") == cluster {
+			request = prs.Items[i].GetName()
+		}
+	}
+	if request != "" {
+		nodes, err := c.Dyn.Resource(kube.GVRAllocatedNode).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("listing AllocatedNodes: %w", err)
+		}
+		var refs []string
+		for i := range nodes.Items {
+			n := &nodes.Items[i]
+			if str(n, "spec", "nodeAllocationRequest") != request {
+				continue
+			}
+			ns, id := str(n, "spec", "hwMgrNodeNs"), str(n, "spec", "hwMgrNodeId")
+			if ns != "" && id != "" {
+				refs = append(refs, ns+"/"+id)
+			}
+		}
+		if len(refs) > 0 {
+			return refs, nil
+		}
+	}
+	list, err := c.Dyn.Resource(kube.GVRBareMetalHost).Namespace(cluster).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("listing BareMetalHosts in %s: %w", cluster, err)
+	}
+	refs := make([]string, 0, len(list.Items))
+	for i := range list.Items {
+		refs = append(refs, cluster+"/"+list.Items[i].GetName())
+	}
+	return refs, nil
 }
 
 // checkAPI compares the certificate the API DNS name serves with the one a
 // node IP serves. A stale VIP serving an old cluster has a different
 // certificate: an old notBefore and usually a different issuer.
 func checkAPI(ctx context.Context, c *kube.Clients, cluster string, opts VerifyOptions) []Check {
-	apiHost := "api." + cluster
+	apiHost := opts.APIHost
+	if apiHost == "" {
+		apiHost = "api." + clusterFQDN(cluster, opts.baseDomain)
+	}
 	name := "api reachable"
 	if opts.NodeIP != "" {
 		name = "api certificate"
 	}
 	api := apiCheck(ctx, apiHost, opts, name)
-	console := Check{Name: "console", Status: CheckOK, Detail: "the console route answers"}
-	if err := checkConsole(ctx, c, cluster, opts); err != nil {
-		console = fail("console", err.Error())
-	}
-	return []Check{api, console}
+	return []Check{api, checkConsole(ctx, c, cluster, opts)}
 }
 
 func apiCheck(ctx context.Context, apiHost string, opts VerifyOptions, name string) Check {
@@ -216,22 +290,25 @@ func consoleURL(ctx context.Context, c *kube.Clients, cluster string, opts Verif
 	if domain == "" {
 		return "", errors.New("the ClusterInstance has no baseDomain; pass --console-url")
 	}
-	return "https://console-openshift-console.apps." + domain, nil
+	return "https://console-openshift-console.apps." + clusterFQDN(cluster, domain), nil
 }
 
-func checkConsole(ctx context.Context, c *kube.Clients, cluster string, opts VerifyOptions) error {
+func checkConsole(ctx context.Context, c *kube.Clients, cluster string, opts VerifyOptions) Check {
 	url, err := consoleURL(ctx, c, cluster, opts)
 	if err != nil {
-		return err
+		return fail("console", err.Error())
 	}
 	code, err := opts.Get(ctx, url)
-	if err != nil {
-		return fmt.Errorf("%s: %w", url, err)
+	var untrusted x509.UnknownAuthorityError
+	switch {
+	case errors.As(err, &untrusted):
+		return warn("console", url+" serves a certificate this machine does not trust; pass --console-ca with the router CA to check it")
+	case err != nil:
+		return fail("console", fmt.Sprintf("%s: %v", url, err))
+	case code >= 500:
+		return fail("console", fmt.Sprintf("%s answered %d", url, code))
 	}
-	if code >= 500 {
-		return fmt.Errorf("%s answered %d", url, code)
-	}
-	return nil
+	return ok("console", fmt.Sprintf("%s answered %d", url, code))
 }
 
 func dashValue(s string) string {
@@ -239,4 +316,29 @@ func dashValue(s string) string {
 		return "(empty)"
 	}
 	return s
+}
+
+// HTTPProbeWithCA returns a probe that trusts the PEM certificates in ca,
+// for a lab router whose CA the system does not know.
+func HTTPProbeWithCA(ca []byte) (HTTPProbe, error) {
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("no certificates in the CA file")
+	}
+	return func(ctx context.Context, url string) (int, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return 0, err
+		}
+		resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+			RootCAs:    pool,
+			MinVersion: tls.VersionTLS12,
+		}}}).Do(req)
+		if err != nil {
+			return 0, err
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		return resp.StatusCode, nil
+	}, nil
 }
