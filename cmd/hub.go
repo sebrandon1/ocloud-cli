@@ -1,0 +1,47 @@
+package cmd
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+)
+
+// newClients is a test seam.
+var newClients = kube.New
+
+func newHubCommand(opts *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "hub",
+		Short: "Inspect the O-Cloud Manager hub",
+	}
+	cmd.AddCommand(newHubInfoCommand(opts))
+	return cmd
+}
+
+func newHubInfoCommand(opts *options) *cobra.Command {
+	var namespace string
+	cmd := &cobra.Command{
+		Use:   "info",
+		Short: "Report the O-Cloud Manager CSV, ACM/MCE, pods and the Inventory CR",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			info, err := ocloud.GatherHub(cmd.Context(), clients, namespace)
+			if err != nil {
+				return err
+			}
+			for _, warning := range info.Warnings {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", warning)
+			}
+			return printHubInfo(cmd, info)
+		},
+	}
+	cmd.Flags().StringVar(&namespace, "namespace", ocloud.DefaultOCMNamespace, "namespace of the O-Cloud Manager operator")
+	return cmd
+}

@@ -1,0 +1,26 @@
+package kube
+
+import (
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+// GroupVersionResources for the objects ocloud reads.
+var (
+	GVRCSV            = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "clusterserviceversions"}
+	GVRSubscription   = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "subscriptions"}
+	GVRInventory      = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "inventories"}
+	GVRPods           = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	GVRClusterVersion = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
+)
+
+// ListKinds maps every GVR to its list kind so the fake dynamic client can
+// serve lists in tests.
+func ListKinds() map[schema.GroupVersionResource]string {
+	return map[schema.GroupVersionResource]string{
+		GVRCSV:            "ClusterServiceVersionList",
+		GVRSubscription:   "SubscriptionList",
+		GVRInventory:      "InventoryList",
+		GVRPods:           "PodList",
+		GVRClusterVersion: "ClusterVersionList",
+	}
+}
