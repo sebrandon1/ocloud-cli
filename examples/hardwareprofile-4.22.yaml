@@ -1,0 +1,18 @@
+# A HardwareProfile for O-Cloud Manager 4.22: BIOS settings and inline
+# firmware URLs.
+apiVersion: clcm.openshift.io/v1alpha1
+kind: HardwareProfile
+metadata:
+  name: example-sno
+  namespace: oran-o2ims
+spec:
+  bios:
+    attributes:
+      SysProfile: Custom
+      WorkloadProfile: TelcoOptimizedProfile
+  biosFirmware:
+    version: 2.7.5
+    url: https://firmware.example.com/bios-2.7.5.bin
+  bmcFirmware:
+    version: 7.20.70.50
+    url: https://firmware.example.com/idrac-7.20.70.50.bin

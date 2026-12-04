@@ -1,0 +1,14 @@
+# A HardwareProfile for O-Cloud Manager 5.x: firmware comes from a
+# FirmwareCatalog by image name, not from inline URLs.
+apiVersion: clcm.openshift.io/v1alpha1
+kind: HardwareProfile
+metadata:
+  name: example-sno
+  namespace: oran-o2ims
+spec:
+  bios:
+    attributes:
+      SysProfile: Custom
+  firmwareImages:
+    - example-server-bios-2.7.5
+    - example-server-bmc-7.20.70.50
