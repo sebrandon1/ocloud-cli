@@ -1,0 +1,131 @@
+package cmd
+
+import (
+	"fmt"
+
+	"github.com/sebrandon1/go-toolbox/cliout"
+	"github.com/sebrandon1/go-toolbox/yamlx"
+	"github.com/spf13/cobra"
+
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+)
+
+func newInfraCommand(opts *options) *cobra.Command {
+	var namespace string
+	cmd := &cobra.Command{
+		Use:   "infra",
+		Short: "Manage the O-Cloud hierarchy: Location, OCloudSite, ResourcePool",
+	}
+	cmd.PersistentFlags().StringVar(&namespace, "namespace", ocloud.DefaultOCMNamespace, "namespace of the hierarchy custom resources")
+	cmd.AddCommand(
+		newInfraApplyCommand(opts, &namespace),
+		newInfraListCommand(opts, &namespace),
+		newInfraDeleteCommand(opts, &namespace),
+	)
+	return cmd
+}
+
+func newInfraApplyCommand(opts *options, namespace *string) *cobra.Command {
+	var (
+		file   string
+		dryRun bool
+	)
+	cmd := &cobra.Command{
+		Use:   "apply",
+		Short: "Create or update the hierarchy from a lab.yaml",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := ocloud.LoadLab(file)
+			if err != nil {
+				return err
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.Apply(cmd.Context(), clients.Dyn, cfg, *namespace, dryRun)
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+	cmd.Flags().StringVarP(&file, "file", "f", "", "path to the lab.yaml")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing the cluster")
+	_ = cmd.MarkFlagRequired("file")
+	return cmd
+}
+
+func newInfraListCommand(opts *options, namespace *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the hierarchy objects on the hub",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.List(cmd.Context(), clients.Dyn, *namespace)
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+}
+
+func newInfraDeleteCommand(opts *options, namespace *string) *cobra.Command {
+	var (
+		file    string
+		dryRun  bool
+		confirm bool
+	)
+	cmd := &cobra.Command{
+		Use:   "delete",
+		Short: "Delete the hierarchy from a lab.yaml, in reverse order",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := ocloud.LoadLab(file)
+			if err != nil {
+				return err
+			}
+			if !dryRun && !confirm {
+				return fmt.Errorf("refusing to delete the hierarchy without --confirm")
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.Delete(cmd.Context(), clients.Dyn, cfg, *namespace, dryRun)
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+	cmd.Flags().StringVarP(&file, "file", "f", "", "path to the lab.yaml")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would be deleted without deleting")
+	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm the deletion")
+	_ = cmd.MarkFlagRequired("file")
+	return cmd
+}
+
+func printInfraResults(cmd *cobra.Command, results []ocloud.Result) error {
+	out := cmd.OutOrStdout()
+	switch outputFormat(cmd) {
+	case cliout.FormatJSON:
+		return cliout.PrintJSON(out, results)
+	case cliout.FormatYAML:
+		return yamlx.Print(out, results)
+	}
+
+	rows := make([][]string, 0, len(results))
+	for _, r := range results {
+		rows = append(rows, []string{dash(r.Action), r.Kind, r.Name, r.Namespace, dash(r.Detail)})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, []string{"-", "(none)", "-", "-", "-"})
+	}
+	return cliout.PrintTable(out, []string{"ACTION", "KIND", "NAME", "NAMESPACE", "DETAIL"}, rows)
+}

@@ -43,6 +43,35 @@ A partially installed hub still produces a report: a missing component is
 shown as not found and a warning is written to stderr. The command exits
 non-zero only when the API server cannot be reached.
 
+### `ocloud infra`
+
+Manages the O-Cloud hierarchy from one `lab.yaml` (see
+[examples/lab.yaml](examples/lab.yaml)):
+
+```yaml
+location:
+  name: example-location
+  description: Example lab location
+  address: 1 Example Way, Example City
+site:
+  name: example-site
+pool:
+  name: example-pool
+```
+
+```sh
+ocloud infra apply -f lab.yaml --dry-run
+ocloud infra apply -f lab.yaml
+ocloud infra list
+ocloud infra delete -f lab.yaml --confirm
+```
+
+`apply` creates or updates the Location, OCloudSite and ResourcePool in that
+order and reports `created`, `updated` or `unchanged` per object. `delete`
+removes them in reverse order and refuses without `--confirm`. All three
+commands accept `--namespace` (default `oran-o2ims`); a `namespace:` key in
+the file overrides it.
+
 ## Connection flags
 
 Every command accepts:
