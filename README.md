@@ -114,6 +114,24 @@ provisioned or deprovisioning — deprovision the cluster first.
 `server import` copies the nodes of an existing ClusterInstance (BMC address,
 credentials, boot MAC and nmstate) into the target pool.
 
+### `ocloud server bmc`
+
+Talks to a server's BMC over Redfish using the address and credentials stored
+on its BareMetalHost:
+
+```sh
+ocloud server bmc ping example-server-1
+ocloud server bmc power example-server-1 --state on
+ocloud server bmc power example-server-1 --state off --confirm
+ocloud server bmc power example-server-1 --state reset --force --confirm
+```
+
+`ping` checks that the BMC answers Redfish and reports its version and power
+state. `power` sends a `ComputerSystem.Reset`: `on` needs no confirmation;
+`off` and `reset` require `--confirm` and are graceful unless `--force` is
+given (`ForceOff`/`ForceRestart`). `--dry-run` prints the reset type without
+sending it. Use `--bmc-insecure-tls` for a self-signed BMC certificate.
+
 ## Connection flags
 
 Every command accepts:

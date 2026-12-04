@@ -25,6 +25,7 @@ func newServerCommand(opts *options) *cobra.Command {
 		newServerInspectWaitCommand(opts),
 		newServerRemoveCommand(opts),
 		newServerImportCommand(opts),
+		newServerBMCCommand(opts),
 	)
 	return cmd
 }
