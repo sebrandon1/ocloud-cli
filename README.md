@@ -228,6 +228,21 @@ request is fulfilled. O-Cloud Manager retries a failed request by itself once
 the cause is fixed, for example a missing `ztp-<namespace>`, so `--watch`
 exits 1 only after the request has stayed failed for `--grace` (default 15m).
 
+Deleting a request deletes the cluster O-Cloud Manager built for it, so it
+needs `--confirm`:
+
+```sh
+ocloud provision delete <uuid> --dry-run          # the request and the hosts it would release
+ocloud provision delete <uuid> --confirm --wait   # until the hosts are available again
+```
+
+Nothing is forced; O-Cloud Manager's finalizer does the cleanup.
+
+`provision logs [uuid] [--since 24h]` prints the log lines that mention the
+request (its UUID, cluster name, BareMetalHosts or hostnames) from the
+O-Cloud Manager controller, the hardware manager, the BareMetalHost operator
+and Ironic, each prefixed with pod/container.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows

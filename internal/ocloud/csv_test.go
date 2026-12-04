@@ -76,7 +76,8 @@ func TestFindCSVClusterWideFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("findCSV: %v", err)
 	}
-	if !comp.Found || comp.Version != "2.17.5" {
+	// The component reports where the CSV actually is.
+	if !comp.Found || comp.Version != "2.17.5" || comp.Namespace != "custom-ns" {
 		t.Errorf("component = %+v, want the cluster-wide CSV", comp)
 	}
 }
