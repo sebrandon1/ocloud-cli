@@ -204,3 +204,96 @@ func TestO2EmptyList(t *testing.T) {
 		t.Errorf("empty:\n%s", out)
 	}
 }
+
+func TestO2ExtraCommands(t *testing.T) {
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, body string) { _, _ = w.Write([]byte(body)) }
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/nodeClusters", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"nodeClusters":[{"nodeClusterId":"cluster1","name":"spoke"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/nodeClusterTypes", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"nodeClusterTypes":[{"nodeClusterTypeId":"type1","name":"OCP"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"provisioningRequests":[{"provisioningRequestId":"pr1","name":"spoke","templateName":"sno","templateVersion":"v1"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests/pr1", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"provisioningRequestId":"pr1","message":"done","updateTime":"2026-01-01T00:00:00Z"}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"alarms":[{"alarmEventRecordId":"a1","alarmAcknowledged":true}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"subscriptions":[{"subscriptionId":"s1","callback":"https://x","eventTypes":["CREATE"]}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// A 4.22 hub: alarms v1.
+	c := kubetest.Clients(nil, kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims",
+		"o-cloud-manager.v4.22.3", map[string]any{"spec": map[string]any{"version": "4.22.3"}, "status": map[string]any{"phase": "Succeeded"}}))
+	useClients(t, c)
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	mustRun(t, "o2", "login", "--endpoint", srv.URL, "--token", "t", "--token-cache", cache)
+
+	if out := mustRun(t, "o2", "clusters", "--token-cache", cache); !strings.Contains(out, "cluster1") {
+		t.Errorf("clusters:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "clusters", "types", "--token-cache", cache); !strings.Contains(out, "type1") {
+		t.Errorf("types:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "provisioning", "list", "--token-cache", cache); !strings.Contains(out, "sno.v1") {
+		t.Errorf("provisioning list:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "provisioning", "get", "pr1", "--token-cache", cache); !strings.Contains(out, "message:  done") {
+		t.Errorf("provisioning get:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "provisioning", "get", "pr1", "--token-cache", cache, "-o", "json"); !strings.Contains(out, `"message":"done"`) &&
+		!strings.Contains(out, `"message": "done"`) {
+		t.Errorf("provisioning json:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "alarms", "--token-cache", cache); !strings.Contains(out, "yes") {
+		t.Errorf("alarms:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "subscriptions", "--token-cache", cache); !strings.Contains(out, "s1") || !strings.Contains(out, "CREATE") {
+		t.Errorf("subscriptions:\n%s", out)
+	}
+
+	if _, err := run(t, "o2", "provisioning", "get", "absent", "--token-cache", cache); err == nil {
+		t.Error("absent request: expected an error")
+	}
+	if _, err := run(t, "o2", "alarms"); err == nil {
+		t.Error("alarms without a hub or endpoint: expected an error")
+	}
+}
+
+func TestO2ExtraCommandErrors(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("token: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"clusters"}, {"clusters", "types"}, {"provisioning", "list"}, {"provisioning", "get", "x"},
+		{"subscriptions"},
+	} {
+		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", blocker)...)...); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+
+	// A reachable endpoint but failing calls, for the paths that build the
+	// client first.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	mustRun(t, "o2", "login", "--endpoint", srv.URL, "--token", "t", "--token-cache", cache)
+	for _, args := range [][]string{
+		{"clusters"}, {"clusters", "types"}, {"provisioning", "list"}, {"provisioning", "get", "x"}, {"subscriptions"},
+	} {
+		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", cache)...)...); err == nil {
+			t.Errorf("%v: expected a server error", args)
+		}
+	}
+}

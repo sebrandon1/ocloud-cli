@@ -441,7 +441,7 @@ install. `--day0` prints the ConfigMap for the template's
 `extraManifestsRefs`; `--apply` creates the MachineConfig on the spoke and
 waits for the `master` pool.
 
-## o2 (part 1: inventory)
+## o2 (parts 1–2: inventory, clusters, provisioning, alarms)
 
 ```sh
 ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/o2-client
@@ -451,6 +451,12 @@ ocloud o2 resources [--pool ID]
 ocloud o2 resource-types
 ocloud o2 locations
 ocloud o2 sites
+ocloud o2 clusters
+ocloud o2 clusters types
+ocloud o2 provisioning list
+ocloud o2 provisioning get <id>
+ocloud o2 alarms
+ocloud o2 subscriptions
 ```
 
 `o2 login` saves a token at mode 600 (default
@@ -463,10 +469,15 @@ saves a token from an OAuth flow instead.
 system does not know; there is no skip-verify option. The endpoint is shown
 by `hub info` (the Inventory's ingress host, prefixed with `https://`).
 
+`o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster
+(v1), provisioning (v1) and monitoring APIs. The alarms API version comes
+from the O-Cloud Manager profile: `v1` on 4.22, `v2` on 5.x.
+
 The client types follow the OpenAPI specs vendored under `api/o2/spec`
 (release 4.22 and 5.1), refreshed with `hack/o2-sync.sh RELEASE` from an
-oran-o2ims checkout. Clusters, alarms, artifacts, subscriptions and
-provisioning come next.
+oran-o2ims checkout. Alarms acknowledgement, artifacts, subscription
+creation, clusterResourceGroups (5.x) and the O2 check in `verify cluster`
+come next.
 
 ## Version profiles
 
