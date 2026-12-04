@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -147,16 +148,51 @@ func gatherInventory(ctx context.Context, c *kube.Clients, namespace string) (*I
 			info.IngressHost = st.IngressHost
 			info.ClusterID = st.ClusterID
 		}
-		for _, cond := range info.Conditions {
-			if cond.Type == "Ready" {
-				info.Ready = cond.Status == metav1.ConditionTrue
-				info.Reason = cond.Reason
-				if info.Reason == "" {
-					info.Reason = cond.Message
-				}
-				break
-			}
-		}
+		info.Ready, info.Reason = inventoryReadiness(info.Conditions)
 	}
 	return info, nil
+}
+
+// Inventory condition types read by inventoryReadiness.
+const (
+	condReady           = "Ready"
+	condAvailableSuffix = "Available"
+	condSMORegistered   = "SmoRegistrationCompleted"
+)
+
+// inventoryReadiness derives readiness from the Inventory conditions. Older
+// operators set a Ready condition; v4.22 sets one <Server>Available
+// condition per service instead, which must all be True. SMO registration
+// does not affect readiness, since a hub may run without an SMO, but an
+// unregistered SMO is reported as the reason.
+func inventoryReadiness(conds []metav1.Condition) (bool, string) {
+	for _, cond := range conds {
+		if cond.Type == condReady {
+			reason := cond.Reason
+			if reason == "" {
+				reason = cond.Message
+			}
+			return cond.Status == metav1.ConditionTrue, reason
+		}
+	}
+	var down []string
+	available, smo := 0, ""
+	for _, cond := range conds {
+		switch {
+		case strings.HasSuffix(cond.Type, condAvailableSuffix):
+			available++
+			if cond.Status != metav1.ConditionTrue {
+				down = append(down, cond.Type+"="+string(cond.Status))
+			}
+		case cond.Type == condSMORegistered && cond.Status != metav1.ConditionTrue:
+			smo = "SMO not registered"
+		}
+	}
+	if available == 0 {
+		return false, "no availability conditions reported"
+	}
+	if len(down) > 0 {
+		return false, strings.Join(down, ", ")
+	}
+	return true, smo
 }
