@@ -139,12 +139,6 @@ const conditionClusterTemplateValidated = "ClusterTemplateValidated"
 // ClusterTemplate. Its defaults are then immutable and ProvisioningRequests
 // may reference it, so it must not be edited in place.
 func templateValidated(u *unstructured.Unstructured) bool {
-	conds, _, _ := unstructured.NestedSlice(u.Object, "status", "conditions")
-	for _, raw := range conds {
-		c, ok := raw.(map[string]any)
-		if ok && c["type"] == conditionClusterTemplateValidated {
-			return c["status"] == string(metav1.ConditionTrue)
-		}
-	}
-	return false
+	c := findCondition(u, conditionClusterTemplateValidated)
+	return c != nil && c["status"] == string(metav1.ConditionTrue)
 }

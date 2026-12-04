@@ -23,7 +23,15 @@ func newTemplateCommand(opts *options) *cobra.Command {
 		Use:   "template",
 		Short: "Scaffold and manage ClusterTemplates",
 	}
-	cmd.AddCommand(newTemplateScaffoldCommand(opts))
+	cmd.AddCommand(
+		newTemplateScaffoldCommand(opts),
+		newTemplateListCommand(opts),
+		newTemplateGetCommand(opts, "show", "Print a ClusterTemplate"),
+		newTemplateGetCommand(opts, "schema", "Print the templateParameterSchema a ProvisioningRequest must satisfy",
+			"spec", "templateParameterSchema"),
+		newTemplateValidateCommand(opts),
+		newTemplateBumpCommand(opts),
+	)
 	return cmd
 }
 

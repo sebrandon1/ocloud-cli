@@ -170,6 +170,32 @@ Manager makes them immutable once the template is validated, so `scaffold`
 refuses to change a validated template or its ConfigMaps. Render a new
 `version` instead.
 
+Managing templates on the hub:
+
+```sh
+ocloud template list
+ocloud template show example-sno-v4-22/example-sno.v4-22-1
+ocloud template schema example-sno-v4-22/example-sno.v4-22-1
+ocloud template validate example-sno-v4-22/example-sno.v4-22-1 --wait
+ocloud template bump example-sno-v4-22/example-sno.v4-22-1 --to-version v4-22-2 \
+  --release 4.22.2 --image-set img4.22.2-x86-64-appsub --cluster-version v4-22-2
+```
+
+`validate` checks what O-Cloud Manager's validation and provisioning depend
+on, then (with `--wait`) waits for the `ClusterTemplateValidated` condition:
+
+| Check | Fails when |
+|---|---|
+| cluster instance defaults | the ConfigMap is missing or its `clusterinstance-defaults` key is not a YAML map |
+| cluster-version label | `extraLabels.ManagedCluster.cluster-version` is not set |
+| image set version | the ClusterImageSet version (its `releaseTag` label, else the image tag) is not exactly `spec.release` |
+| release image | the registry says the release image no longer exists. It is checked with the template's pull secret; an unreachable registry is only a warning |
+| policy template defaults | the ConfigMap is missing |
+| policy namespace | `ztp-<namespace>` is missing |
+
+`--skip-image-check` skips the registry. `bump` copies the template and its
+defaults ConfigMaps to a new version, since validated defaults are immutable.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
