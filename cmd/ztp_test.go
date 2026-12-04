@@ -1,0 +1,259 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/sebrandon1/go-toolbox/yamlx"
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+)
+
+const ztpSpoke = "spoke"
+
+// spokeHub is a GitOps ZTP spoke with one host and one managing Argo app.
+func spokeHub() *kube.Clients {
+	ci := kubetest.Obj("siteconfig.open-cluster-management.io/v1alpha1", "ClusterInstance", ztpSpoke, ztpSpoke, map[string]any{
+		"spec": map[string]any{
+			"pullSecretRef": map[string]any{"name": "pull-secret"},
+			"nodes": []any{map[string]any{
+				"hostName": "host-a", "bmcAddress": "idrac-virtualmedia://bmc.example.com/redfish/v1/Systems/1",
+				"bmcCredentialsName": map[string]any{"name": "bmc-a"},
+			}},
+		},
+	})
+	app := kubetest.Obj("argoproj.io/v1alpha1", "Application", "openshift-gitops", "clusters", map[string]any{
+		"spec": map[string]any{"syncPolicy": map[string]any{"automated": map[string]any{"prune": true, "selfHeal": true}}},
+		"status": map[string]any{"resources": []any{
+			map[string]any{"kind": "ClusterInstance", "name": ztpSpoke, "namespace": ztpSpoke},
+		}},
+	})
+	typed := []runtime.Object{
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ztpSpoke, Name: "pull-secret"}, Data: map[string][]byte{"x": []byte("y")}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ztpSpoke, Name: "bmc-a"},
+			Data: map[string][]byte{"username": []byte("admin"), "password": []byte("secret")}},
+	}
+	dynamic := []runtime.Object{
+		ci, app,
+		kubetest.Obj("metal3.io/v1alpha1", "BareMetalHost", ztpSpoke, "host-a", nil),
+		kubetest.Obj("cluster.open-cluster-management.io/v1", "ManagedCluster", "", ztpSpoke, nil),
+	}
+	return kubetest.Clients(typed, dynamic...)
+}
+
+func TestZTPBackup(t *testing.T) {
+	useClients(t, spokeHub())
+	dir := filepath.Join(t.TempDir(), "backup")
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("entries = %d, %v", len(entries), err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v, %v", info.Mode().Perm(), err)
+	}
+	for _, e := range entries {
+		fi, err := e.Info()
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode = %v, %v", e.Name(), fi.Mode().Perm(), err)
+		}
+	}
+
+	b, err := ocloud.LoadBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets, err := b.BMCTargets(ztpSpoke); err != nil || len(targets) != 1 || targets[0].Password != "secret" {
+		t.Errorf("targets = %+v, %v", targets, err)
+	}
+
+	if _, err := run(t, "ztp", "backup", ztpSpoke); err == nil || !strings.Contains(err.Error(), "--out is required") {
+		t.Errorf("no --out: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "ztp", "backup", ztpSpoke, "--out", file); err == nil {
+		t.Error("--out is a file: expected an error")
+	}
+	if _, err := run(t, "ztp", "backup", "absent", "--out", filepath.Join(t.TempDir(), "b")); err == nil {
+		t.Error("absent cluster: expected an error")
+	}
+}
+
+func TestZTPBackupNoApp(t *testing.T) {
+	c := spokeHub()
+	_ = c.Dyn.Resource(kube.GVRApplication).Namespace("openshift-gitops").Delete(context.Background(), "clusters", metav1.DeleteOptions{})
+	useClients(t, c)
+	dir := t.TempDir()
+	if _, err := run(t, "ztp", "backup", ztpSpoke, "--out", dir); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	b, err := ocloud.LoadBackup(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range b.Objects {
+		if o.GetKind() == "Application" {
+			t.Errorf("backed up an Application: %s", o.GetName())
+		}
+	}
+}
+
+func TestZTPTeardown(t *testing.T) {
+	c := spokeHub()
+	useClients(t, c)
+	ctx := context.Background()
+
+	if _, err := run(t, "ztp", "teardown", ztpSpoke); err == nil || !strings.Contains(err.Error(), "--confirm") {
+		t.Errorf("no confirm: %v", err)
+	}
+	out := mustRun(t, "ztp", "teardown", ztpSpoke, "--dry-run")
+	if !strings.Contains(out, "would turn off sync") || !strings.Contains(out, "would delete") {
+		t.Errorf("dry run:\n%s", out)
+	}
+	if _, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpSpoke).Get(ctx, ztpSpoke, metav1.GetOptions{}); err != nil {
+		t.Fatalf("dry run deleted the ClusterInstance: %v", err)
+	}
+
+	out = mustRun(t, "ztp", "teardown", ztpSpoke, "--confirm", "--argo-app", "clusters")
+	if !strings.Contains(out, "sync turned off") || !strings.Contains(out, "ClusterInstance") {
+		t.Errorf("teardown:\n%s", out)
+	}
+	if _, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpSpoke).Get(ctx, ztpSpoke, metav1.GetOptions{}); err == nil {
+		t.Error("ClusterInstance still there")
+	}
+
+	// --wait reports each step once the hosts are gone.
+	c2 := spokeHub()
+	_ = c2.Dyn.Resource(kube.GVRBareMetalHost).Namespace(ztpSpoke).Delete(ctx, "host-a", metav1.DeleteOptions{})
+	_, _ = c2.Kube.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ztpSpoke}}, metav1.CreateOptions{})
+	useClients(t, c2)
+	if err := c2.Kube.CoreV1().Namespaces().Delete(ctx, ztpSpoke, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "ztp", "teardown", ztpSpoke, "--confirm", "--wait", "--interval", "1ms", "--timeout", "5s"); err != nil {
+		t.Errorf("wait: %v", err)
+	}
+}
+
+func TestZTPPowerOff(t *testing.T) {
+	useClients(t, spokeHub())
+	dir := filepath.Join(t.TempDir(), "backup")
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+
+	if _, err := run(t, "ztp", "power-off", ztpSpoke, "--backup", dir); err == nil || !strings.Contains(err.Error(), "--confirm") {
+		t.Errorf("no confirm: %v", err)
+	}
+	if _, err := run(t, "ztp", "power-off", ztpSpoke, "--backup", t.TempDir(), "--dry-run"); err == nil ||
+		!strings.Contains(err.Error(), "no ClusterInstance") {
+		t.Errorf("empty backup: %v", err)
+	}
+	if _, err := run(t, "ztp", "restore", ztpSpoke, "--backup", filepath.Join(t.TempDir(), "absent")); err == nil {
+		t.Error("absent backup: expected an error")
+	}
+	// --dry-run reaches the BMC, and fails cleanly when it is unreachable.
+	if _, err := run(t, "ztp", "power-off", ztpSpoke, "--backup", dir, "--dry-run", "--bmc-insecure-tls"); err == nil {
+		t.Error("unreachable BMC: expected an error")
+	}
+	if _, err := run(t, "ztp", "power-off", ztpSpoke, "--backup", filepath.Join(t.TempDir(), "absent"), "--confirm"); err == nil {
+		t.Error("absent backup: expected an error")
+	}
+}
+
+func TestZTPRestore(t *testing.T) {
+	c := spokeHub()
+	useClients(t, c)
+	dir := filepath.Join(t.TempDir(), "backup")
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+	// --automated restores a policy into a backup taken with sync already off.
+	offDir := filepath.Join(t.TempDir(), "off")
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", offDir)
+	for _, f := range mustGlob(t, filepath.Join(offDir, "*-application-*.yaml")) {
+		mustRewriteWithoutSyncPolicy(t, f)
+	}
+	mustRun(t, "ztp", "teardown", ztpSpoke, "--confirm", "--argo-app", "clusters")
+
+	out := mustRun(t, "ztp", "restore", ztpSpoke, "--backup", dir, "--dry-run")
+	if !strings.Contains(out, "would restore sync") {
+		t.Errorf("dry run:\n%s", out)
+	}
+	out = mustRun(t, "ztp", "restore", ztpSpoke, "--backup", dir)
+	if !strings.Contains(out, "sync restored") {
+		t.Errorf("restore:\n%s", out)
+	}
+	app, err := c.Dyn.Resource(kube.GVRApplication).Namespace("openshift-gitops").Get(context.Background(), "clusters", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy, _, _ := unstructured.NestedMap(app.Object, "spec", "syncPolicy"); policy["automated"] == nil {
+		t.Errorf("sync not restored: %v", policy)
+	}
+
+	if _, err := run(t, "ztp", "restore", "absent", "--backup", dir); err == nil || !strings.Contains(err.Error(), "no ClusterInstance") {
+		t.Errorf("wrong cluster: %v", err)
+	}
+	if _, err := run(t, "ztp", "restore", ztpSpoke, "--backup", dir, "--argo-app", "absent"); err == nil {
+		t.Error("unknown app: expected an error")
+	}
+
+	if out := mustRun(t, "ztp", "restore", ztpSpoke, "--backup", offDir, "--automated", "--dry-run"); !strings.Contains(out, "would restore sync") {
+		t.Errorf("automated dry run:\n%s", out)
+	}
+}
+
+func TestZTPClientErrors(t *testing.T) {
+	prev := newClients
+	newClients = func(_, _, _ string) (*kube.Clients, error) { return nil, errors.New("no hub") }
+	t.Cleanup(func() { newClients = prev })
+	if _, err := run(t, "ztp", "backup", "x", "--out", t.TempDir()); err == nil || !strings.Contains(err.Error(), "no hub") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func mustGlob(t *testing.T, pattern string) []string {
+	t.Helper()
+	files, err := filepath.Glob(pattern)
+	if err != nil || len(files) == 0 {
+		t.Fatalf("glob %s: %v", pattern, err)
+	}
+	return files
+}
+
+// mustRewriteWithoutSyncPolicy rewrites an Application backup file as one
+// taken after sync was turned off.
+func mustRewriteWithoutSyncPolicy(t *testing.T, file string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]any
+	if err := yamlx.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	if spec, ok := obj["spec"].(map[string]any); ok {
+		delete(spec, "syncPolicy")
+	}
+	out, err := yamlx.Marshal(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

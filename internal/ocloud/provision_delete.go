@@ -73,7 +73,7 @@ func DeleteProvision(ctx context.Context, dyn dynamic.Interface, id string, p ve
 
 func bmhResult(ref, action string) Result {
 	ns, name, _ := strings.Cut(ref, "/")
-	return Result{Kind: "BareMetalHost", Name: name, Namespace: ns, Action: action}
+	return Result{Kind: kindBareMetalHost, Name: name, Namespace: ns, Action: action}
 }
 
 // poll calls check every interval until it reports done or ctx ends.

@@ -243,6 +243,31 @@ request (its UUID, cluster name, BareMetalHosts or hostnames) from the
 O-Cloud Manager controller, the hardware manager, the BareMetalHost operator
 and Ironic, each prefixed with pod/container.
 
+## ztp
+
+Free the hosts a GitOps ZTP spoke holds, so O-Cloud Manager can provision
+them, and be able to undo it:
+
+```sh
+ocloud ztp backup <cluster> --out ./backup
+ocloud ztp teardown <cluster> --dry-run
+ocloud ztp teardown <cluster> --confirm --wait
+ocloud ztp power-off <cluster> --backup ./backup --confirm
+ocloud ztp restore <cluster> --backup ./backup
+```
+
+| Command | What it does |
+|---|---|
+| `backup` | Saves the ClusterInstance, its pull and BMC Secrets, the BareMetalHosts, the ManagedCluster and the Argo CD Applications that manage the cluster (auto-detected, or `--argo-app`). Files are mode 600 in a mode 700 directory; they hold credentials, so keep them out of git. |
+| `teardown` | Turns off Argo CD auto-sync and checks it stayed off, then deletes the ClusterInstance and ManagedCluster. Needs `--confirm`. Nothing is forced. The Application then shows `OutOfSync`: expected, do not sync it. |
+| `power-off` | Force-off every node of the backed-up cluster through its BMC (`ComputerSystem.Reset` `ForceOff`). Touches only those systems, since a shared endpoint such as sushy-tools may serve other labs. Needs `--confirm`. |
+| `restore` | Puts back the sync policy from the backup, so git rebuilds the spoke. `--automated` fills in automated sync with prune and self-heal for a backup taken after sync was already off. |
+
+Deleting the ClusterInstance leaves the old nodes running, and they keep
+holding the old API and ingress VIPs. Power them off before reusing their DNS
+names, or a new cluster reusing them reaches the old API and its ManagedCluster
+import fails on the API certificate.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
