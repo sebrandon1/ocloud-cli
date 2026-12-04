@@ -360,3 +360,48 @@ func TestImportErrors(t *testing.T) {
 		t.Error("expected an error for a missing ClusterInstance")
 	}
 }
+
+func TestAddServersRefusesSharedBMC(t *testing.T) {
+	cfg, err := LoadLab(writeServerLab(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ztp := kubetest.Obj("metal3.io/v1alpha1", "BareMetalHost", "example-ztp", "old-node", map[string]any{
+		"spec": map[string]any{"bmc": map[string]any{"address": "idrac-virtualmedia+https://192.0.2.10/redfish/v1/Systems/1"}},
+	})
+	c := kubetest.Clients(nil, ztp)
+	_, err = AddServers(context.Background(), c, cfg, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "example-ztp/old-node") {
+		t.Fatalf("err = %v", err)
+	}
+	// Nothing was created before the refusal.
+	if _, err := c.Kube.CoreV1().Secrets("example-pool").Get(context.Background(), "bmc-secret-example-server-1", metav1.GetOptions{}); err == nil {
+		t.Error("secret created despite the conflict")
+	}
+}
+
+func TestAddServersOtherSystemOnSharedEmulator(t *testing.T) {
+	cfg, err := LoadLab(writeServerLab(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := kubetest.Obj("metal3.io/v1alpha1", "BareMetalHost", "example-other", "vm", map[string]any{
+		"spec": map[string]any{"bmc": map[string]any{"address": "redfish-virtualmedia+https://192.0.2.10/redfish/v1/Systems/2"}},
+	})
+	if _, err := AddServers(context.Background(), kubetest.Clients(nil, other), cfg, nil, false); err != nil {
+		t.Fatalf("AddServers: %v", err)
+	}
+}
+
+func TestNetworkDataSecretNotNamedAfterBMH(t *testing.T) {
+	cfg, err := LoadLab(writeServerLab(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := desiredBMH(&cfg.Servers[0], "example-pool", "nmstate")
+	name, _, _ := unstructured.NestedString(u.Object, "spec", "preprovisioningNetworkDataName")
+	// A Secret named after the BMH collides with the IBI DataImage Secret.
+	if name == u.GetName() || name == "" {
+		t.Errorf("preprovisioningNetworkDataName = %q", name)
+	}
+}

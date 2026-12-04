@@ -18,6 +18,7 @@ import (
 	"github.com/sebrandon1/go-toolbox/yamlx"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/redfish"
 )
 
 const (
@@ -251,6 +252,10 @@ func selectServers(cfg *LabConfig, names []string) ([]ServerConfig, error) {
 func upsertServer(ctx context.Context, c *kube.Clients, s *ServerConfig, pool string, creds BMCCredentials, networkData string, dryRun bool) ([]Result, error) {
 	var results []Result
 
+	if err := checkBMCConflict(ctx, c.Dyn, s, pool); err != nil {
+		return results, err
+	}
+
 	res, err := ensureNamespace(ctx, c, pool, dryRun)
 	results = append(results, res)
 	if err != nil {
@@ -283,6 +288,32 @@ func upsertServer(ctx context.Context, c *kube.Clients, s *ServerConfig, pool st
 	res, err = upsertBMH(ctx, c.Dyn, desiredBMH(s, pool, networkData), dryRun)
 	results = append(results, res)
 	return results, err
+}
+
+// checkBMCConflict refuses to onboard a server whose BMC already belongs to
+// another BareMetalHost. Two hosts driving one machine fight over its power
+// state; the usual case is a GitOps ZTP spoke that still owns the host.
+func checkBMCConflict(ctx context.Context, dyn dynamic.Interface, s *ServerConfig, pool string) error {
+	want, err := redfish.Identity(s.BMC.Address)
+	if err != nil {
+		return fmt.Errorf("server %s: %w", s.Name, err)
+	}
+	list, err := dyn.Resource(kube.GVRBareMetalHost).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("listing BareMetalHosts: %w", err)
+	}
+	for i := range list.Items {
+		other := &list.Items[i]
+		if other.GetNamespace() == pool && other.GetName() == s.Name {
+			continue
+		}
+		address, _, _ := unstructured.NestedString(other.Object, "spec", "bmc", "address")
+		if got, err := redfish.Identity(address); err == nil && got == want {
+			return fmt.Errorf("server %s: BareMetalHost %s/%s already uses BMC %s; tear down or remove it first",
+				s.Name, other.GetNamespace(), other.GetName(), s.BMC.Address)
+		}
+	}
+	return nil
 }
 
 func ensureNamespace(ctx context.Context, c *kube.Clients, namespace string, dryRun bool) (Result, error) {

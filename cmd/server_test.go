@@ -117,10 +117,40 @@ func TestServerShowNotFound(t *testing.T) {
 }
 
 func TestServerInspectWait(t *testing.T) {
+	// Without HardwareData the command still succeeds and only warns.
 	useClients(t, kubetest.Clients(nil, fakeServer()))
 	out := mustRun(t, "server", "inspect-wait", "example-server-1")
-	if !strings.Contains(out, "available") {
+	if !strings.Contains(out, "available") || strings.Contains(out, "CPU:") {
 		t.Errorf("output = %s", out)
+	}
+}
+
+func fakeHardware() runtime.Object {
+	return kubetest.Obj("metal3.io/v1alpha1", "HardwareData", "example-pool", "example-server-1", map[string]any{
+		"spec": map[string]any{"hardware": map[string]any{
+			"cpu":          map[string]any{"model": "Example CPU", "count": int64(8)},
+			"ramMebibytes": int64(16384),
+			"storage":      []any{map[string]any{"name": "/dev/sda", "sizeBytes": int64(100 << 30), "alternateNames": []any{"/dev/disk/by-path/pci-0"}}},
+			"nics":         []any{map[string]any{"name": "eno1", "mac": "02:00:00:00:00:01", "ip": "192.0.2.10"}},
+		}},
+	})
+}
+
+func TestServerInspectWaitHardware(t *testing.T) {
+	useClients(t, kubetest.Clients(nil, fakeServer(), fakeHardware()))
+	out := mustRun(t, "server", "inspect-wait", "example-server-1")
+	for _, want := range []string{"available", "Example CPU, 8 threads", "16 GiB", "/dev/disk/by-path/pci-0", "eno1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	out = mustRun(t, "server", "inspect-wait", "example-server-1", "-o", "json")
+	if !strings.Contains(out, `"cpuThreads": 8`) {
+		t.Errorf("json = %s", out)
+	}
+	out = mustRun(t, "server", "inspect-wait", "example-server-1", "-o", "yaml")
+	if !strings.Contains(out, "ramGiB: 16") {
+		t.Errorf("yaml = %s", out)
 	}
 }
 
