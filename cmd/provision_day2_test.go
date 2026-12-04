@@ -1,0 +1,269 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+)
+
+func writeParams(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "params.yaml")
+	body := "templateParameters:\n  nodeClusterName: changed\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// day2Hub is the provisioned hub plus the profiling objects.
+func day2Hub() *kube.Clients {
+	objs := provisionedObjects("fulfilled")
+	profile := kubetest.Obj("clcm.openshift.io/v1alpha1", "HardwareProfile", "oran-o2ims", "p1", nil)
+	return kubetest.Clients(nil, append(objs, profile)...)
+}
+
+func TestProvisionUpdate(t *testing.T) {
+	c := day2Hub()
+	useClients(t, c)
+	file := writeParams(t)
+
+	out := mustRun(t, "provision", "update", testUUID, "-f", file, "--dry-run")
+	if !strings.Contains(out, "templateParameters.") {
+		t.Errorf("diff:\n%s", out)
+	}
+	pr, _ := c.Dyn.Resource(kube.GVRProvisioningRequest).Get(context.Background(), testUUID, metav1.GetOptions{})
+	if params, _, _ := unstructured.NestedMap(pr.Object, "spec", "templateParameters"); params["nodeClusterName"] == "changed" {
+		t.Error("dry run wrote")
+	}
+	mustRun(t, "provision", "update", testUUID, "-f", file)
+	pr, _ = c.Dyn.Resource(kube.GVRProvisioningRequest).Get(context.Background(), testUUID, metav1.GetOptions{})
+	if params, _, _ := unstructured.NestedMap(pr.Object, "spec", "templateParameters"); params["nodeClusterName"] != "changed" {
+		t.Errorf("params = %v", params)
+	}
+
+	if _, err := run(t, "provision", "update", testUUID, "-f", filepath.Join(t.TempDir(), "absent")); err == nil {
+		t.Error("absent file: expected an error")
+	}
+	if _, err := run(t, "provision", "update", testUUID, "-f", writeEmptyParams(t)); err == nil ||
+		!strings.Contains(err.Error(), "templateParameters is required") {
+		t.Errorf("no params: %v", err)
+	}
+	if _, err := run(t, "provision", "update", "absent", "-f", file); err == nil {
+		t.Error("absent request: expected an error")
+	}
+}
+
+func writeEmptyParams(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "empty.yaml")
+	if err := os.WriteFile(p, []byte("name: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestProvisionUpgrade(t *testing.T) {
+	// A validated v2 template beside the v1 one.
+	v2 := kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v2", map[string]any{
+		"spec": map[string]any{"name": "example", "version": "v2", "release": "4.22.2"},
+		"status": map[string]any{"conditions": []any{map[string]any{
+			"type": "ClusterTemplateValidated", "status": "True", "reason": "Completed",
+		}}},
+	})
+	c := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), v2, templateObject())...)
+	useClients(t, c)
+
+	out := mustRun(t, "provision", "upgrade", testUUID, "--template-version", "v2", "--dry-run")
+	if !strings.Contains(out, "v1 -> v2") {
+		t.Errorf("diff:\n%s", out)
+	}
+	mustRun(t, "provision", "upgrade", testUUID, "--template-version", "v2")
+	pr, _ := c.Dyn.Resource(kube.GVRProvisioningRequest).Get(context.Background(), testUUID, metav1.GetOptions{})
+	if v, _, _ := unstructured.NestedString(pr.Object, "spec", "templateVersion"); v != "v2" {
+		t.Errorf("version = %q", v)
+	}
+	if _, err := run(t, "provision", "upgrade", testUUID, "--template-version", "v9", "--dry-run"); err == nil {
+		t.Error("missing template: expected an error")
+	}
+}
+
+// templateObject is the v1 template the provisioned request was built from.
+func templateObject() runtime.Object {
+	return kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v1", map[string]any{
+		"spec": map[string]any{"name": "example", "version": "v1", "release": "4.22.1"},
+		"status": map[string]any{"conditions": []any{map[string]any{
+			"type": "ClusterTemplateValidated", "status": "True", "reason": "Completed",
+		}}},
+	})
+}
+
+func TestProvisionHWProfileChange(t *testing.T) {
+	c := day2Hub()
+	useClients(t, c)
+	out := mustRun(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1", "--dry-run")
+	if !strings.Contains(out, "spec.hwProfile of AllocatedNode node-a") {
+		t.Errorf("diff:\n%s", out)
+	}
+	an, _ := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(context.Background(), "node-a", metav1.GetOptions{})
+	if v, _, _ := unstructured.NestedString(an.Object, "spec", "hwProfile"); v != "" {
+		t.Errorf("dry run wrote %q", v)
+	}
+	mustRun(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1")
+	an, _ = c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(context.Background(), "node-a", metav1.GetOptions{})
+	if v, _, _ := unstructured.NestedString(an.Object, "spec", "hwProfile"); v != "p1" {
+		t.Errorf("hwProfile = %q", v)
+	}
+	if _, err := run(t, "provision", "hwprofile-change", testUUID, "--node-group", "worker", "--hwprofile", "p1"); err == nil {
+		t.Error("no such group: expected an error")
+	}
+}
+
+// transitionSequence makes the next gets of the request show the condition
+// moving from Progressing to Completed (or Failed).
+func transitionSequence(t *testing.T, c *kube.Clients, resource, condType, finalStatus, finalReason string) {
+	t.Helper()
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	_ = ok
+	var n atomic.Int32
+	d.PrependReactor("get", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+		i := n.Add(1)
+		var u *unstructured.Unstructured
+		if resource == "provisioningrequests" {
+			u = kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
+				"spec": map[string]any{"name": "example", "templateName": "example", "templateVersion": "v1"},
+			})
+		} else {
+			u = kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-a", map[string]any{
+				"spec": map[string]any{"nodeAllocationRequest": testUUID, "groupName": "controller"},
+			})
+		}
+		status, reason := "False", "Progressing"
+		if i > 1 {
+			status, reason = finalStatus, finalReason
+		}
+		_ = unstructured.SetNestedSlice(u.Object, []any{map[string]any{
+			"type": condType, "status": status, "reason": reason, "message": "step",
+			"lastTransitionTime": time.Now().Format(time.RFC3339),
+		}}, "status", "conditions")
+		return true, u, nil
+	})
+	_ = ok
+}
+
+func v2Template() runtime.Object {
+	return kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v2", map[string]any{
+		"spec": map[string]any{"name": "example", "version": "v2"},
+		"status": map[string]any{"conditions": []any{map[string]any{
+			"type": "ClusterTemplateValidated", "status": "True", "reason": "Completed",
+		}}},
+	})
+}
+
+func TestProvisionDay2Watch(t *testing.T) {
+	// A parameter update re-renders the ClusterInstance and finishes.
+	c := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject())...)
+	useClients(t, c)
+	transitionSequence(t, c, "provisioningrequests", "ClusterInstanceRendered", "True", "Completed")
+	if out, err := run(t, "provision", "update", testUUID, "-f", writeParams(t), "--watch", "--timeout", "5s"); err != nil {
+		t.Errorf("update watch: %v (%s)", err, out)
+	}
+
+	// An upgrade completes.
+	c2 := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
+	useClients(t, c2)
+	transitionSequence(t, c2, "provisioningrequests", "UpgradeCompleted", "True", "Completed")
+	if out, err := run(t, "provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"); err != nil {
+		t.Errorf("upgrade watch: %v (%s)", err, out)
+	}
+
+	// A failed upgrade exits non-zero.
+	c3 := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
+	useClients(t, c3)
+	transitionSequence(t, c3, "provisioningrequests", "UpgradeCompleted", "False", "Failed")
+	if _, err := run(t, "provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"); err == nil ||
+		!strings.Contains(err.Error(), "failed") {
+		t.Errorf("failed upgrade: %v", err)
+	}
+}
+
+func TestProvisionHWProfileWatch(t *testing.T) {
+	c := day2Hub()
+	useClients(t, c)
+	transitionSequence(t, c, "allocatednodes", "Provisioned", "True", "Completed")
+	if _, err := run(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1",
+		"--watch", "--timeout", "5s"); err != nil {
+		t.Errorf("watch: %v", err)
+	}
+}
+
+func TestProvisionDay2ClientErrors(t *testing.T) {
+	prev := newClients
+	newClients = func(_, _, _ string) (*kube.Clients, error) { return nil, errors.New("no hub") }
+	t.Cleanup(func() { newClients = prev })
+	for _, args := range [][]string{
+		{"provision", "update", testUUID, "-f", writeParams(t)},
+		{"provision", "upgrade", testUUID, "--template-version", "v2"},
+		{"provision", "hwprofile-change", testUUID, "--node-group", "c", "--hwprofile", "p"},
+	} {
+		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "no hub") {
+			t.Errorf("%v: err = %v", args, err)
+		}
+	}
+}
+
+func TestAllocatedNodeRef(t *testing.T) {
+	cases := map[string]struct {
+		ns, name string
+		ok       bool
+	}{
+		"~ change spec.hwProfile of AllocatedNode oran-o2ims/node-a: - -> p1": {"oran-o2ims", "node-a", true},
+		"no node here":       {"", "", false},
+		"AllocatedNode bare": {"", "", false},
+		"AllocatedNode ns/":  {"", "", false},
+	}
+	for line, want := range cases {
+		ns, name, ok := allocatedNodeRef(line)
+		if ns != want.ns || name != want.name || ok != want.ok {
+			t.Errorf("allocatedNodeRef(%q) = %q %q %v", line, ns, name, ok)
+		}
+	}
+}
+
+func TestDay2Warnings(t *testing.T) {
+	// A rendered request warns about cluster instance parameter changes.
+	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
+		"spec": map[string]any{"name": "example", "templateName": "example", "templateVersion": "v1",
+			"templateParameters": map[string]any{"clusterInstanceParameters": map[string]any{"clusterName": "old"}}},
+		"status": map[string]any{"conditions": []any{map[string]any{
+			"type": "ClusterInstanceRendered", "status": "True", "reason": "Completed",
+		}}},
+	})
+	useClients(t, kubetest.Clients(nil, pr))
+	file := filepath.Join(t.TempDir(), "params.yaml")
+	body := "templateParameters:\n  clusterInstanceParameters:\n    clusterName: new\n"
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, "provision", "update", testUUID, "-f", file, "--dry-run")
+	if err != nil || !strings.Contains(out, "clusterInstanceParameters.clusterName") {
+		t.Errorf("warnings: out=%s err=%v", out, err)
+	}
+}
