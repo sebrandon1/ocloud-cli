@@ -3,6 +3,7 @@ package ocloud
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"sort"
 
@@ -27,6 +28,11 @@ type LabConfig struct {
 	Location  LocationConfig `yaml:"location"`
 	Site      SiteConfig     `yaml:"site"`
 	Pool      PoolConfig     `yaml:"pool"`
+	// Servers are the bare-metal hosts managed by `ocloud server`.
+	Servers []ServerConfig `yaml:"servers"`
+
+	// dir is the directory the file was loaded from, for relative paths.
+	dir string
 }
 
 // LocationConfig describes the Location CR.
@@ -61,10 +67,19 @@ func LoadLab(path string) (*LabConfig, error) {
 	if err := yamlx.LoadFile(path, &cfg); err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
+	cfg.dir = filepath.Dir(path)
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &cfg, nil
+}
+
+// resolvePath resolves a path from the config file relative to its directory.
+func (c *LabConfig) resolvePath(path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(c.dir, path)
 }
 
 // Validate checks the configuration names and references.
@@ -91,6 +106,16 @@ func (c *LabConfig) Validate() error {
 		if errs := validation.IsDNS1123Label(c.Namespace); len(errs) > 0 {
 			return fmt.Errorf("namespace %q is not valid: %s", c.Namespace, errs[0])
 		}
+	}
+	seen := map[string]bool{}
+	for i, s := range c.Servers {
+		if err := s.Validate(); err != nil {
+			return fmt.Errorf("servers[%d]: %w", i, err)
+		}
+		if seen[s.Name] {
+			return fmt.Errorf("servers[%d]: duplicate server name %q", i, s.Name)
+		}
+		seen[s.Name] = true
 	}
 	return nil
 }

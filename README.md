@@ -72,6 +72,48 @@ removes them in reverse order and refuses without `--confirm`. All three
 commands accept `--namespace` (default `oran-o2ims`); a `namespace:` key in
 the file overrides it.
 
+### `ocloud server`
+
+Onboards bare-metal hosts from `servers:` entries in the same `lab.yaml`:
+
+```yaml
+servers:
+  - name: example-server-1
+    description: Example compute host
+    serverType: example-type
+    bootMACAddress: 02:00:00:00:00:01
+    bootInterface: ens3f0
+    bmc:
+      address: redfish-virtualmedia+https://192.0.2.10/redfish/v1/Systems/1
+      credentialsFile: bmc-credentials.yaml   # YAML username + secret, mode 600
+      insecureTLS: true
+    network:                                   # optional inspection network
+      nodeIP: 192.0.2.10
+      prefixLength: 24
+      gateway: 192.0.2.1
+      dns: [192.0.2.2]
+```
+
+```sh
+ocloud server add -f lab.yaml --dry-run
+ocloud server add -f lab.yaml
+ocloud server list --pool example-pool
+ocloud server show example-server-1
+ocloud server inspect-wait example-server-1
+ocloud server remove -f lab.yaml --confirm
+ocloud server import --from-clusterinstance cluster-a/my-cluster --pool example-pool
+```
+
+`server add` ensures the pool namespace, the BMC credentials Secret, the
+preprovisioning network data Secret (when `network` is set) and the
+BareMetalHost, reporting `created`/`updated`/`unchanged` for each. The BMH is
+created with `online: false`; O-Cloud Manager drives power during
+provisioning. `server remove` refuses to delete a host that is provisioning,
+provisioned or deprovisioning — deprovision the cluster first.
+
+`server import` copies the nodes of an existing ClusterInstance (BMC address,
+credentials, boot MAC and nmstate) into the target pool.
+
 ## Connection flags
 
 Every command accepts:

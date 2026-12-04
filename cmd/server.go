@@ -1,0 +1,254 @@
+package cmd
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/sebrandon1/go-toolbox/cliout"
+	"github.com/sebrandon1/go-toolbox/yamlx"
+	"github.com/spf13/cobra"
+
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+)
+
+func newServerCommand(opts *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "server",
+		Short: "Manage bare-metal servers (BareMetalHosts)",
+	}
+	cmd.AddCommand(
+		newServerAddCommand(opts),
+		newServerListCommand(opts),
+		newServerShowCommand(opts),
+		newServerInspectWaitCommand(opts),
+		newServerRemoveCommand(opts),
+		newServerImportCommand(opts),
+	)
+	return cmd
+}
+
+func newServerAddCommand(opts *options) *cobra.Command {
+	var (
+		file   string
+		names  []string
+		dryRun bool
+	)
+	cmd := &cobra.Command{
+		Use:   "add",
+		Short: "Onboard servers from lab.yaml",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := ocloud.LoadLab(file)
+			if err != nil {
+				return err
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.AddServers(cmd.Context(), clients, cfg, names, dryRun)
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+	cmd.Flags().StringVarP(&file, "file", "f", "", "path to the lab.yaml")
+	cmd.Flags().StringArrayVar(&names, "name", nil, "only onboard this server (repeatable)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing the cluster")
+	_ = cmd.MarkFlagRequired("file")
+	return cmd
+}
+
+func newServerListCommand(opts *options) *cobra.Command {
+	var pool string
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List BareMetalHosts across namespaces",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			servers, err := ocloud.ListServers(cmd.Context(), clients.Dyn, pool)
+			if err != nil {
+				return err
+			}
+			return printServers(cmd, servers)
+		},
+	}
+	cmd.Flags().StringVar(&pool, "pool", "", "only servers in this ResourcePool")
+	return cmd
+}
+
+func newServerShowCommand(opts *options) *cobra.Command {
+	var namespace string
+	cmd := &cobra.Command{
+		Use:   "show NAME",
+		Short: "Show one BareMetalHost",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			u, server, err := ocloud.GetServer(cmd.Context(), clients.Dyn, namespace, args[0])
+			if err != nil {
+				return err
+			}
+			switch outputFormat(cmd) {
+			case cliout.FormatJSON:
+				return cliout.PrintJSON(cmd.OutOrStdout(), u.Object)
+			case cliout.FormatYAML:
+				return yamlx.Print(cmd.OutOrStdout(), u.Object)
+			default:
+				return printServers(cmd, []ocloud.Server{server})
+			}
+		},
+	}
+	cmd.Flags().StringVar(&namespace, "namespace", "", "namespace of the BareMetalHost (searched if empty)")
+	return cmd
+}
+
+func newServerInspectWaitCommand(opts *options) *cobra.Command {
+	var (
+		namespace string
+		timeout   time.Duration
+	)
+	cmd := &cobra.Command{
+		Use:   "inspect-wait NAME",
+		Short: "Wait until the BareMetalHost is available and inspected",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			_, current, err := ocloud.GetServer(cmd.Context(), clients.Dyn, namespace, args[0])
+			if err != nil {
+				return err
+			}
+			if namespace == "" {
+				namespace = current.Namespace
+			}
+			server, err := ocloud.WaitForAvailable(cmd.Context(), clients.Dyn, namespace, args[0], timeout,
+				func(s ocloud.Server) {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "state: %s\n", dash(s.State))
+				})
+			if err != nil {
+				return err
+			}
+			return printServers(cmd, []ocloud.Server{server})
+		},
+	}
+	cmd.Flags().StringVar(&namespace, "namespace", "", "namespace of the BareMetalHost (searched if empty)")
+	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "how long to wait")
+	return cmd
+}
+
+func newServerRemoveCommand(opts *options) *cobra.Command {
+	var (
+		file    string
+		names   []string
+		dryRun  bool
+		confirm bool
+	)
+	cmd := &cobra.Command{
+		Use:   "remove",
+		Short: "Remove servers and their secrets",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := ocloud.LoadLab(file)
+			if err != nil {
+				return err
+			}
+			if !dryRun && !confirm {
+				return fmt.Errorf("refusing to remove servers without --confirm")
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.RemoveServers(cmd.Context(), clients, cfg, names, dryRun)
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+	cmd.Flags().StringVarP(&file, "file", "f", "", "path to the lab.yaml")
+	cmd.Flags().StringArrayVar(&names, "name", nil, "only remove this server (repeatable)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would be deleted without deleting")
+	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm the removal")
+	_ = cmd.MarkFlagRequired("file")
+	return cmd
+}
+
+func newServerImportCommand(opts *options) *cobra.Command {
+	var (
+		from        string
+		pool        string
+		serverType  string
+		insecureTLS bool
+		dryRun      bool
+	)
+	cmd := &cobra.Command{
+		Use:   "import",
+		Short: "Onboard the nodes of an existing ClusterInstance",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			namespace, name, ok := strings.Cut(from, "/")
+			if !ok || namespace == "" || name == "" {
+				return fmt.Errorf("--from-clusterinstance must be namespace/name, got %q", from)
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			results, err := ocloud.ImportFromClusterInstance(cmd.Context(), clients, ocloud.ImportOptions{
+				ClusterInstanceNamespace: namespace,
+				ClusterInstanceName:      name,
+				Pool:                     pool,
+				ServerType:               serverType,
+				InsecureTLS:              insecureTLS,
+				DryRun:                   dryRun,
+			})
+			if err != nil {
+				return err
+			}
+			return printInfraResults(cmd, results)
+		},
+	}
+	cmd.Flags().StringVar(&from, "from-clusterinstance", "", "ClusterInstance to import, as namespace/name")
+	cmd.Flags().StringVar(&pool, "pool", "", "target ResourcePool (also the namespace)")
+	cmd.Flags().StringVar(&serverType, "server-type", "", "server-type label to set on the imported hosts")
+	cmd.Flags().BoolVar(&insecureTLS, "bmc-insecure-tls", false, "disable BMC certificate verification")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing the cluster")
+	_ = cmd.MarkFlagRequired("from-clusterinstance")
+	_ = cmd.MarkFlagRequired("pool")
+	return cmd
+}
+
+func printServers(cmd *cobra.Command, servers []ocloud.Server) error {
+	out := cmd.OutOrStdout()
+	switch outputFormat(cmd) {
+	case cliout.FormatJSON:
+		return cliout.PrintJSON(out, servers)
+	case cliout.FormatYAML:
+		return yamlx.Print(out, servers)
+	}
+	rows := make([][]string, 0, len(servers))
+	for _, s := range servers {
+		rows = append(rows, []string{
+			s.Namespace, s.Name, dash(s.State), strconv.FormatBool(s.Online), strconv.FormatBool(s.PoweredOn),
+			dash(s.Pool), dash(s.Type), dash(s.Error),
+		})
+	}
+	if len(rows) == 0 {
+		rows = append(rows, []string{"(none)", "-", "-", "-", "-", "-", "-", "-"})
+	}
+	return cliout.PrintTable(out, []string{"NAMESPACE", "NAME", "STATE", "ONLINE", "POWER", "POOL", "TYPE", "ERROR"}, rows)
+}

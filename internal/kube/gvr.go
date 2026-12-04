@@ -6,27 +6,33 @@ import (
 
 // GroupVersionResources for the objects ocloud reads.
 var (
-	GVRCSV            = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "clusterserviceversions"}
-	GVRSubscription   = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "subscriptions"}
-	GVRInventory      = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "inventories"}
-	GVRLocation       = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "locations"}
-	GVROCloudSite     = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "ocloudsites"}
-	GVRResourcePool   = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "resourcepools"}
-	GVRPods           = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
-	GVRClusterVersion = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
+	GVRCSV             = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "clusterserviceversions"}
+	GVRSubscription    = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "subscriptions"}
+	GVRInventory       = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "inventories"}
+	GVRLocation        = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "locations"}
+	GVROCloudSite      = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "ocloudsites"}
+	GVRResourcePool    = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "resourcepools"}
+	GVRBareMetalHost   = schema.GroupVersionResource{Group: "metal3.io", Version: "v1alpha1", Resource: "baremetalhosts"}
+	GVRHardwareData    = schema.GroupVersionResource{Group: "metal3.io", Version: "v1alpha1", Resource: "hardwaredata"}
+	GVRClusterInstance = schema.GroupVersionResource{Group: "siteconfig.open-cluster-management.io", Version: "v1alpha1", Resource: "clusterinstances"}
+	GVRPods            = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	GVRClusterVersion  = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
 )
 
 // ListKinds maps every GVR to its list kind so the fake dynamic client can
 // serve lists in tests.
 func ListKinds() map[schema.GroupVersionResource]string {
 	return map[schema.GroupVersionResource]string{
-		GVRCSV:            "ClusterServiceVersionList",
-		GVRSubscription:   "SubscriptionList",
-		GVRInventory:      "InventoryList",
-		GVRLocation:       "LocationList",
-		GVROCloudSite:     "OCloudSiteList",
-		GVRResourcePool:   "ResourcePoolList",
-		GVRPods:           "PodList",
-		GVRClusterVersion: "ClusterVersionList",
+		GVRCSV:             "ClusterServiceVersionList",
+		GVRSubscription:    "SubscriptionList",
+		GVRInventory:       "InventoryList",
+		GVRLocation:        "LocationList",
+		GVROCloudSite:      "OCloudSiteList",
+		GVRResourcePool:    "ResourcePoolList",
+		GVRBareMetalHost:   "BareMetalHostList",
+		GVRHardwareData:    "HardwareDataList",
+		GVRClusterInstance: "ClusterInstanceList",
+		GVRPods:            "PodList",
+		GVRClusterVersion:  "ClusterVersionList",
 	}
 }
