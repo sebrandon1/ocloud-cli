@@ -1,0 +1,85 @@
+package cmd
+
+import (
+	"fmt"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+)
+
+func newVerifyCommand(opts *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "verify",
+		Short: "Prove a spoke is managed the O-Cloud Manager way and is observable",
+	}
+	cmd.AddCommand(newVerifyClusterCommand(opts), newVerifyMetricsCommand(opts))
+	return cmd
+}
+
+func newVerifyClusterCommand(opts *options) *cobra.Command {
+	var (
+		vopts ocloud.VerifyOptions
+	)
+	cmd := &cobra.Command{
+		Use:   "cluster CLUSTER",
+		Short: "Check the ManagedCluster, its hosts and the API certificate",
+		Long: `Check that O-Cloud Manager really manages the cluster:
+
+  - the ManagedCluster has the operator-set templateId label and Available=True
+  - every BareMetalHost in the cluster is provisioned and not marked detached
+  - api.<cluster> serves the same certificate as the node IP (--node-ip), so a
+    stale VIP pointing at an old cluster is caught
+  - the console route answers
+
+Each check prints PASS, WARN or FAIL with its evidence; the command exits
+non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			checks := ocloud.VerifyCluster(ctx, clients, args[0], hubProfile(ctx, cmd, clients.Dyn), vopts)
+			return printChecks(cmd, checks)
+		},
+	}
+	cmd.Flags().StringVar(&vopts.NodeIP, "node-ip", "", "a control-plane node IP to compare the API certificate with")
+	cmd.Flags().StringVar(&vopts.ConsoleURL, "console-url", "", "console URL to check (default: from the ClusterInstance baseDomain)")
+	return cmd
+}
+
+func newVerifyMetricsCommand(opts *options) *cobra.Command {
+	var (
+		token     string
+		endpoint  string
+		baremetal bool
+	)
+	cmd := &cobra.Command{
+		Use:   "metrics CLUSTER",
+		Short: "Check that ACM Observability has series for the cluster",
+		Long: `Query ACM Observability's rbac-query-proxy for series with cluster="<cluster>".
+--token is the user's ACM Observability token (an OpenShift OAuth token).
+
+With --baremetal, also look for baremetal_* hardware sensor series. A cluster
+whose hosts are detached has none, which is a warning.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if token == "" {
+				return fmt.Errorf("--token is required: it is your ACM Observability token")
+			}
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			thanos := &ocloud.Thanos{Endpoint: endpoint, Token: token}
+			checks := ocloud.VerifyMetrics(cmd.Context(), clients, args[0], baremetal, thanos)
+			return printChecks(cmd, checks)
+		},
+	}
+	cmd.Flags().StringVar(&token, "token", "", "ACM Observability token")
+	cmd.Flags().StringVar(&endpoint, "endpoint", "", "query endpoint (default: the rbac-query-proxy route)")
+	cmd.Flags().BoolVar(&baremetal, "baremetal", false, "also check baremetal_* hardware sensor series")
+	return cmd
+}

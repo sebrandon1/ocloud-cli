@@ -268,6 +268,35 @@ holding the old API and ingress VIPs. Power them off before reusing their DNS
 names, or a new cluster reusing them reaches the old API and its ManagedCluster
 import fails on the API certificate.
 
+## spoke and verify
+
+```sh
+ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig
+ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig --server-ip 192.0.2.10
+ocloud verify cluster example-sno --node-ip 192.0.2.10
+ocloud verify metrics example-sno --token "$TOKEN" --baremetal
+```
+
+`spoke kubeconfig` writes the `<cluster>-admin-kubeconfig` Secret from the hub at
+mode 600 and never prints it. `--server-ip` points it at a node IP and keeps
+`tls-server-name` on the API DNS name, so the certificate is still checked
+against that name. This keeps working when DNS or the VIPs are wrong,
+without weakening TLS.
+
+`verify cluster` prints PASS/WARN/FAIL with evidence and exits non-zero on any
+FAIL:
+- the ManagedCluster has the operator-set `templateId` label and `Available=True`
+- every BareMetalHost is `provisioned` and not marked detached
+- `api.<cluster>` and `--node-ip` serve the same certificate (`notBefore` and
+  issuer), which catches a stale VIP still pointing at an old cluster
+- the console route answers (host from the ClusterInstance base domain, or
+  `--console-url`)
+
+`verify metrics` queries ACM Observability's `rbac-query-proxy` with your
+token for series with `cluster="<cluster>"`, and with `--baremetal` for
+`baremetal_*` hardware sensor series (none is a warning: a host is probably
+detached).
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
