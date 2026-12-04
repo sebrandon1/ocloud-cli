@@ -297,6 +297,33 @@ token for series with `cluster="<cluster>"`, and with `--baremetal` for
 `baremetal_*` hardware sensor series (none is a warning: a host is probably
 detached).
 
+## hub doctor
+
+```sh
+ocloud hub doctor
+ocloud hub ca fetch --out ./hub-ca.pem   # then use --ca-file ./hub-ca.pem
+```
+
+`hub doctor` prints OK/WARN/FAIL with a one-line hint and exits non-zero on
+any FAIL. It checks:
+- the O-Cloud Manager version has a profile
+- its operand pods are ready (finished cleanup Jobs are ignored)
+- the required CRDs are served
+- Ironic's Prometheus exporter and the provisioning network mode
+- every ClusterImageSet's release image is still pullable with the hub's
+  `openshift-config/pull-secret`, reporting pruned nightlies
+- which Argo CD Applications manage ClusterInstances
+- BareMetalHosts that share a BMC address
+- ACM Observability and the metric allowlist
+
+`--skip-image-check` skips the registry lookups.
+
+`hub ca fetch` collects the certificate chain the API server presents, writes
+it at mode 600, and prints its SHA-256 fingerprints so you can compare them
+with the cluster's own values before using the file with `--ca-file`. It is
+how a hub with a custom serving certificate is used without an
+insecure-TLS flag.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
