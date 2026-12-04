@@ -444,20 +444,20 @@ func PowerOff(ctx context.Context, targets []BMCTarget, connect func(BMCTarget) 
 	return results, errors.Join(errs...)
 }
 
-func powerOffOne(ctx context.Context, bmc Power, dryRun bool) (string, error) {
+func powerOffOne(ctx context.Context, bmc Power, dryRun bool) (Action, error) {
 	state, err := bmc.PowerState(ctx)
 	switch {
 	case err != nil:
 		return "", err
 	case strings.EqualFold(state, "Off"):
-		return "already off", nil
+		return ActionAlreadyOff, nil
 	case dryRun:
-		return "would power off (now " + state + ")", nil
+		return Action("would power off (now " + state + ")"), nil
 	}
 	if err := bmc.SetPower(ctx, "ForceOff"); err != nil {
 		return "", err
 	}
-	return "powered off", nil
+	return ActionPowerOff, nil
 }
 
 // RedactAddress drops any credentials embedded in a BMC URL.

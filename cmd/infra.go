@@ -122,7 +122,7 @@ func printInfraResults(cmd *cobra.Command, results []ocloud.Result) error {
 
 	rows := make([][]string, 0, len(results))
 	for _, r := range results {
-		rows = append(rows, []string{dash(r.Action), r.Kind, r.Name, r.Namespace, dash(r.Detail)})
+		rows = append(rows, []string{dash(string(r.Action)), r.Kind, r.Name, r.Namespace, dash(r.Detail)})
 	}
 	if len(rows) == 0 {
 		rows = append(rows, []string{"-", "(none)", "-", "-", "-"})

@@ -485,6 +485,12 @@ warnings.
 
 ## Development
 
+The coverage gate is 95%. `make coverage-funcs` lists the functions still
+under 100%, so a new function can be driven to full coverage before the gate
+has to catch it.
+
+
+
 Never put lab or customer infrastructure details in commits, PR descriptions
 or issue comments: no hostnames, IP addresses, cluster names or internal
 domains. Describe a test run as "a 4.22.3 lab hub", not by its name. The

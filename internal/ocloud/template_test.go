@@ -35,7 +35,7 @@ func templateObjs(spec map[string]any) []*unstructured.Unstructured {
 func actions(results []Result) string {
 	var out []string
 	for _, r := range results {
-		out = append(out, r.Kind+":"+r.Action)
+		out = append(out, r.Kind+":"+string(r.Action))
 	}
 	return strings.Join(out, ",")
 }
