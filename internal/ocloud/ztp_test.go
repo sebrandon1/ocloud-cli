@@ -456,7 +456,7 @@ func TestPowerOff(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "broken: bad address") {
 		t.Errorf("err = %v", err)
 	}
-	if got := res[0].Action + "," + res[1].Action + "," + res[2].Action; got != "powered off,already off,failed" {
+	if got := string(res[0].Action) + "," + string(res[1].Action) + "," + string(res[2].Action); got != "powered off,already off,failed" {
 		t.Errorf("actions = %s", got)
 	}
 	if len(on.set) != 1 || on.set[0] != "ForceOff" || len(off.set) != 0 {

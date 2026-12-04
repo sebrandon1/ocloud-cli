@@ -2,9 +2,9 @@ GO ?= go
 APP_NAME := ocloud
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COVERAGE_FILE := coverage.out
-COVERAGE_THRESHOLD ?= 80
+COVERAGE_THRESHOLD ?= 95
 
-.PHONY: help build install fmt vet lint test tidy-check coverage check-coverage check-fixtures smoke
+.PHONY: help build install fmt vet lint test tidy-check coverage check-coverage coverage-funcs check-fixtures smoke
 
 help: ## Show the targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ tidy-check: ## Fail if go.mod or go.sum is not tidy
 coverage: ## Print total coverage
 	$(GO) test ./... -coverprofile=$(COVERAGE_FILE) -covermode=atomic
 	$(GO) tool cover -func=$(COVERAGE_FILE) | tail -1
+
+coverage-funcs: coverage ## List functions under 100% coverage
+	@$(GO) tool cover -func=$(COVERAGE_FILE) | awk '$$3 != "100.0%" && $$1 != "total:"'
 
 check-coverage: coverage ## Fail below COVERAGE_THRESHOLD
 	@total=$$($(GO) tool cover -func=$(COVERAGE_FILE) | tail -1 | awk '{print $$3}' | tr -d '%'); \

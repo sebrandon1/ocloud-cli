@@ -71,7 +71,7 @@ func DeleteProvision(ctx context.Context, dyn dynamic.Interface, id string, p ve
 	return results, nil
 }
 
-func bmhResult(ref, action string) Result {
+func bmhResult(ref string, action Action) Result {
 	ns, name, _ := strings.Cut(ref, "/")
 	return Result{Kind: kindBareMetalHost, Name: name, Namespace: ns, Action: action}
 }

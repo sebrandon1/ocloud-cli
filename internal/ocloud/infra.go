@@ -52,12 +52,40 @@ type PoolConfig struct {
 	Name string `yaml:"name"`
 }
 
-// Result is the outcome for one hierarchy object.
+// Action reports what an apply or delete did to one object.
+type Action string
+
+// Actions reported in Result.
+const (
+	ActionCreated      Action = "created"
+	ActionUpdated      Action = "updated"
+	ActionUnchanged    Action = "unchanged"
+	ActionDeleted      Action = "deleted"
+	ActionNotFound     Action = "not found"
+	ActionSkipped      Action = "skipped"
+	ActionFailed       Action = "failed"
+	ActionWouldCreate  Action = "would create"
+	ActionWouldUpdate  Action = "would update"
+	ActionWouldDelete  Action = "would delete"
+	ActionWouldRelease Action = "would be released"
+	ActionSyncOff      Action = "sync turned off"
+	ActionSyncAlready  Action = "sync already off"
+	ActionWouldSyncOff Action = "would turn off sync"
+	ActionSyncRestored Action = "sync restored"
+	ActionWouldSync    Action = "would restore sync"
+	ActionPowerOff     Action = "powered off"
+	ActionAlreadyOff   Action = "already off"
+	ActionWouldPower   Action = "would power off"
+	ActionProvisioned  Action = "provisioned"
+	ActionReleased     Action = "released"
+)
+
+// Result is one object an operation created, changed or deleted.
 type Result struct {
 	Kind      string `json:"kind" yaml:"kind"`
 	Name      string `json:"name" yaml:"name"`
 	Namespace string `json:"namespace" yaml:"namespace"`
-	Action    string `json:"action,omitempty" yaml:"action,omitempty"`
+	Action    Action `json:"action,omitempty" yaml:"action,omitempty"`
 	Detail    string `json:"detail,omitempty" yaml:"detail,omitempty"`
 }
 
