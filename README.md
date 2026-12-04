@@ -441,6 +441,33 @@ install. `--day0` prints the ConfigMap for the template's
 `extraManifestsRefs`; `--apply` creates the MachineConfig on the spoke and
 waits for the `master` pool.
 
+## o2 (part 1: inventory)
+
+```sh
+ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/o2-client
+ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
+ocloud o2 pools
+ocloud o2 resources [--pool ID]
+ocloud o2 resource-types
+ocloud o2 locations
+ocloud o2 sites
+```
+
+`o2 login` saves a token at mode 600 (default
+`~/.config/ocloud/o2-token.yaml`). With `--service-account namespace/name`,
+the token comes from the TokenRequest API on the hub — the default audience
+matches 4.22; pass `--audience` for 5.x per-service audiences. `--token`
+saves a token from an OAuth flow instead.
+
+`--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
+system does not know; there is no skip-verify option. The endpoint is shown
+by `hub info` (the Inventory's ingress host, prefixed with `https://`).
+
+The client types follow the OpenAPI specs vendored under `api/o2/spec`
+(release 4.22 and 5.1), refreshed with `hack/o2-sync.sh RELEASE` from an
+oran-o2ims checkout. Clusters, alarms, artifacts, subscriptions and
+provisioning come next.
+
 ## Version profiles
 
 ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows

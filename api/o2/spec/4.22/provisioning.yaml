@@ -1,0 +1,608 @@
+#
+# Copyright (c) 2025 Red Hat, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in
+# compliance with the License. You may obtain a copy of the License at
+#
+#  http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is
+# distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+# implied. See the License for the specific language governing permissions and limitations under the
+# License.
+#
+
+openapi: 3.0.3
+
+info:
+  title: O2IMS Infrastructure Provisioning API
+  version: 1.2.0
+  description: API for O2IMS Infrastructure Provisioning
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+  contact:
+    name: Red Hat
+    url: https://www.redhat.com
+
+externalDocs:
+  description: O-RAN O2ims Interface Specification
+  url: TBD
+
+servers:
+- url: http://localhost:8000
+
+tags:
+- name: provisioniningRequests
+  description: |
+    Information about provisioning requests.
+
+# Scope enforcement: OAuth scopes are not verified directly from the token's
+# scope claim. The OAuth server translates scopes into group memberships
+# (via the groups claim), and the Authorizer maps those groups to Kubernetes
+# RBAC permissions via SubjectAccessReview. See DD-003 in AGENTS.md.
+security:
+- oauth2:
+  - role:o2ims-admin
+
+paths:
+  /O2ims_infrastructureProvisioning/api_versions:
+    get:
+      operationId: getAllVersions
+      summary: Get API versions
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-reader
+      description: |
+        Returns the complete list of API versions implemented by the service.
+      tags:
+      - metadata
+      responses:
+        '200':
+          description: |
+            Successfully obtained the complete list of versions.
+          content:
+            application/json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/APIVersions"
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+
+  /O2ims_infrastructureProvisioning/v1/api_versions:
+    get:
+      operationId: getMinorVersions
+      summary: Get minor API versions
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-reader
+      description: |
+        Returns the list of minor API versions implemented for this major version of the API.
+      tags:
+      - metadata
+      responses:
+        '200':
+          description: |
+            Success
+          content:
+            application/json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/APIVersions"
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+
+  /O2ims_infrastructureProvisioning/v1/provisioningRequests:
+    get:
+      operationId: getProvisioningRequests
+      summary: Get provisioning requests
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-reader
+        - role:o2ims-provisioner
+      description: |
+        Returns the list of provisioning requests.
+      parameters:
+      - $ref: "../../common/api/openapi.yaml#/components/parameters/allFields"
+      - $ref: "../../common/api/openapi.yaml#/components/parameters/excludeFields"
+      - $ref: "../../common/api/openapi.yaml#/components/parameters/fields"
+      - $ref: "../../common/api/openapi.yaml#/components/parameters/filter"
+      tags:
+      - provisioningRequests
+      responses:
+        '200':
+          description: |
+            Successfully obtained the list of provisioning requests.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProvisioningRequestInfo'
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+    post:
+      operationId: createProvisioningRequest
+      summary: Create a provisioning request
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-provisioner
+      description: |
+        Creates a new provisioning request.
+      tags:
+      - provisioningRequests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisioningRequestData"
+      responses:
+        '201':
+          description: |
+            Successfully created the provisioning request.
+            The Location header contains the resource URI of the newly created ProvisioningRequest.
+          headers:
+            Location:
+              description: URI of the newly created ProvisioningRequest instance.
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvisioningRequestInfo"
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+
+  /O2ims_infrastructureProvisioning/v1/provisioningRequests/{provisioningRequestId}:
+    get:
+      operationId: getProvisioningRequest
+      summary: Get the provisioning request
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-reader
+        - role:o2ims-provisioner
+      description: |
+        Returns the details of a provisioning request.
+      parameters:
+      - $ref: "#/components/parameters/provisioningRequestId"
+      tags:
+      - provisioningRequests
+      responses:
+        '200':
+          description: |
+            Successfully obtained the details of the provisioning request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvisioningRequestInfo"
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '404':
+          description: The specified provisioning request was not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+    put:
+      operationId: updateProvisioningRequest
+      summary: Update a provisioning request
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-provisioner
+      description: |
+        Replaces an existing provisioning request.
+      parameters:
+      - $ref: "#/components/parameters/provisioningRequestId"
+      tags:
+      - provisioningRequests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProvisioningRequestData"
+      responses:
+        '200':
+          description: Successfully updated the provisioning request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProvisioningRequestInfo"
+        '400':
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '404':
+          description: The specified provisioning request was not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '412':
+          description: Precondition failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '422':
+          description: Unprocessable entity.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+    delete:
+      operationId: deleteProvisioningRequest
+      summary: Delete a provisioning request
+      security:
+      - oauth2:
+        - role:o2ims-admin
+        - role:o2ims-provisioner
+      description: |
+        Deletes a provisioning request.
+      parameters:
+      - $ref: "#/components/parameters/provisioningRequestId"
+      tags:
+      - provisioningRequests
+      responses:
+        '202':
+          description: |
+            The delete request has been accepted for processing.
+            The Location header contains the URI of the ProvisioningRequest being deleted,
+            which can be used to poll for the status of the deletion.
+          headers:
+            Location:
+              description: URI of the ProvisioningRequest instance being deleted.
+              schema:
+                type: string
+                format: uri-reference
+        '401':
+          description: Unauthorized
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../common/api/openapi.yaml#/components/schemas/ProblemDetails'
+        '404':
+          description: The specified provisioning request was not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+        '500':
+          description: Internal server error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "../../common/api/openapi.yaml#/components/schemas/ProblemDetails"
+
+components:
+  securitySchemes:
+    oauth2:
+      type: oauth2
+      description: This API uses OAuth 2 with the client credentials flow.
+      flows:
+        clientCredentials:
+          tokenUrl: https://keycloak.example.com/realms/oran/protocol/openid-connect/token
+          scopes:
+            role:o2ims-reader: O2IMS Reader Role
+            role:o2ims-provisioner: O2IMS Provisioner Role
+
+  parameters:
+    provisioningRequestId:
+      name: provisioningRequestId
+      description: |
+        Unique identifier of a provisioning request.
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 123e4567-e89b-12d3-a456-426614174000
+
+  schemas:
+    ProvisioningRequestInfo:
+      description: |
+        Information about a provisioning request.
+      type: object
+      properties:
+        provisioningRequestReference:
+          type: string
+          format: uuid
+          description: |
+            Unique reference of the provisioning request assigned by O-Cloud.
+          example: "822eca7c-54cd-4cbe-a01f-8b4ccb4bb3cf"
+        provisioningRequestData:
+          $ref: "#/components/schemas/ProvisioningRequestData"
+        provisionedResourceSet:
+          $ref: "#/components/schemas/ProvisionedResourceSet"
+        status:
+          $ref: "#/components/schemas/ProvisioningStatus"
+      required:
+      - provisioningRequestReference
+      - provisioningRequestData
+      - provisionedResourceSet
+      - status
+
+    ProvisioningRequestData:
+      description: |
+        Input parameters for a provisioning request.
+      type: object
+      # Additional properties are not allowed
+      additionalProperties: false
+      properties:
+        provisioningRequestId:
+          type: string
+          format: uuid
+          description: |
+            Identifier for the provisioning request. This identifier is assigned by the SMO.
+          example: "123e4567-e89b-12d3-a456-426614174000"
+        name:
+          type: string
+          minLength: 1
+          description: Human readable name of the provisioning request.
+          example: "sample-provisioning-request"
+        description:
+          type: string
+          description: Human readable description of the provisioning request.
+          example: "this is an example provisioning request."
+        templateName:
+          type: string
+          minLength: 1
+          description: Name of the template used for the provisioning request.
+          example: "sample-template"
+        templateVersion:
+          type: string
+          minLength: 1
+          description: Version of the template used for the provisioning request.
+          example: "v4-17-3-1"
+        templateParameters:
+          type: object
+          description: Input Parameters that conform to the OpenAPI V3 schema defined in the template.
+          example: {}
+      required:
+      - provisioningRequestId
+      - name
+      - description
+      - templateName
+      - templateVersion
+      - templateParameters
+
+    ProvisioningStatus:
+      type: object
+      description: Details about the status of the provisioning request.
+      properties:
+        updateTime:
+          type: string
+          description: |
+            Timestamp indicating the last time the status of the provisioning request was updated.
+          format: date-time
+          example: 2024-01-15T20:32:28Z
+        message:
+          type: string
+          description: Message describing the status of the provisioning request.
+          example: "Cluster installation is in progress"
+        provisioningPhase:
+          type: string
+          description: Current state of the provisioning request.
+          enum: [PENDING, PROGRESSING, FULFILLED, FAILED, DELETING]
+          example: "PROGRESSING"
+        nodeClusterProvisioningStatus:
+          description: |
+            If the ProvisioningRequest includes provisioning of the NodeCluster,
+            this attribute will contain the provisioning phase of the NodeCluster.
+          allOf:
+          - $ref: "#/components/schemas/ResourceProvisioningStatus"
+        infrastructureResourceProvisioningStatus:
+          type: array
+          description: |
+            If the ProvisioningRequest includes provisioning of InfrastructureResource(s),
+            this attribute will contain the individual provisioning phase of each
+            InfrastructureResource used to fulfil it.
+          items:
+            $ref: "#/components/schemas/ResourceProvisioningStatus"
+      required:
+      - updateTime
+      - message
+      - provisioningPhase
+      - nodeClusterProvisioningStatus
+      - infrastructureResourceProvisioningStatus
+
+    ProvisionedResourceSet:
+      type: object
+      description: |
+        The resources that have been successfully provisioned as part of the provisioning process.
+      properties:
+        nodeClusterId:
+          type: string
+          description: Identifier of the NodeCluster that has been provisioned.
+          example: "a1478db9-651f-4d30-96d6-8af13481d779"
+        infrastructureResourceIds:
+          type: array
+          description: |
+            List of identifiers of the InfrastructureResource objects that have been
+            provisioned as part of this ProvisioningRequest.
+          items:
+            type: string
+          example: ["res-001", "res-002"]
+      required:
+        - nodeClusterId
+        - infrastructureResourceIds
+
+    ResourceProvisioningStatus:
+      type: object
+      description: |
+        The provisioning status of an individual resource
+        (NodeCluster or InfrastructureResource) within a ProvisioningRequest.
+      properties:
+        resourceName:
+          type: string
+          description: Human-readable name of the resource.
+          example: "cluster-001"
+        resourceId:
+          type: string
+          description: Identifier of the resource.
+          example: "a1478db9-651f-4d30-96d6-8af13481d779"
+        resourceProvisioningPhase:
+          $ref: "#/components/schemas/ResourceProvisioningPhase"
+      required:
+        - resourceName
+        - resourceId
+        - resourceProvisioningPhase
+
+    ResourceProvisioningPhase:
+      type: string
+      description: |
+        The provisioning phase of an individual resource within a ProvisioningRequest.
+      enum:
+        - PROCESSING
+        - PROVISIONED
+        - AWAITING_FREE_RESOURCES
+        - FAILED
+      example: "PROCESSING"
