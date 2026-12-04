@@ -1,29 +1,107 @@
-// Package version selects label keys and samples by O-Cloud Manager release.
+// Package version selects label keys, template shape and API behaviour by
+// O-Cloud Manager release.
 //
-// The operator's resource labels and sample manifests change between
-// releases; a Profile carries the values a given release uses so new
-// releases only need a new entry.
+// The operator's labels, ClusterInstance layout and O2 token rules change
+// between releases; a Profile carries the values a given release uses so new
+// releases only need a new entry. Values were read from oran-o2ims
+// release-4.22 (v4.22.x) and main (v5.1.x).
 package version
 
-import "regexp"
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// NodesLayout is where ClusterInstance nodes live in the defaults ConfigMap
+// and in a ProvisioningRequest's clusterInstanceParameters.
+type NodesLayout string
+
+const (
+	// NodesTopLevel is `nodes: [...]` (release-4.22).
+	NodesTopLevel NodesLayout = "nodes"
+	// NodesInGroups is `nodeGroups: [{name, nodes: [...]}]`, merged by
+	// name; a top-level nodes list is rejected (5.x).
+	NodesInGroups NodesLayout = "nodeGroups"
+)
+
+// TokenAudience is how an O2 IMS bearer token must be minted.
+type TokenAudience string
+
+const (
+	// AudienceDefault means the services reject tokens minted with --audience
+	// and expect the API server's default audience (v4.22.x).
+	AudienceDefault TokenAudience = "default"
+	// AudiencePerService means the token lists every O2 service as an audience.
+	AudiencePerService TokenAudience = "per-service"
+)
+
+// O2Services are the audiences an AudiencePerService token carries.
+var O2Services = []string{"alarms-server", "resource-server", "cluster-server", "artifacts-server", "provisioning-server"}
 
 // Profile holds the release-specific identifiers ocloud depends on.
 type Profile struct {
 	Release            string
+	Verified           bool // tested against a live hub of this release
 	ResourcePoolLabel  string
 	BootInterfaceLabel string
 	InventoryGroup     string
+
+	// Template and provisioning shape.
+	Nodes                 NodesLayout
+	TemplateDir           string // embedded template set under templates/
+	PolicyNamespacePrefix string // the <cluster>-pg ConfigMap goes to <prefix><template-ns>
+	ClusterVersionLabel   string // required in extraLabels.ManagedCluster
+	TemplateIDLabel       string // set on the ManagedCluster by the operator
+
+	// O2 IMS API.
+	TokenAudience TokenAudience
 }
+
+// Values that have not changed between releases. Code that is not yet
+// release-aware uses them directly.
+const (
+	LabelResourcePool  = "resources.clcm.openshift.io/resourcePoolName"
+	LabelBootInterface = "interfacelabel.clcm.openshift.io/boot-interface"
+	inventoryGroup     = "ocloud.openshift.io"
+	policyNSPrefix     = "ztp-"
+	clusterVersion     = "cluster-version"
+	templateIDLabel    = "clustertemplates.clcm.openshift.io/templateId"
+)
 
 // Profiles is keyed by major.minor release.
 var Profiles = map[string]Profile{
 	"4.22": {
-		Release:            "4.22",
-		ResourcePoolLabel:  "resources.clcm.openshift.io/resourcePoolName",
-		BootInterfaceLabel: "interfacelabel.clcm.openshift.io/boot-interface",
-		InventoryGroup:     "ocloud.openshift.io",
+		Release:               "4.22",
+		Verified:              true,
+		ResourcePoolLabel:     LabelResourcePool,
+		BootInterfaceLabel:    LabelBootInterface,
+		InventoryGroup:        inventoryGroup,
+		Nodes:                 NodesTopLevel,
+		TemplateDir:           "4.22",
+		PolicyNamespacePrefix: policyNSPrefix,
+		ClusterVersionLabel:   clusterVersion,
+		TemplateIDLabel:       templateIDLabel,
+		TokenAudience:         AudienceDefault,
+	},
+	"5.1": {
+		Release:               "5.1",
+		ResourcePoolLabel:     LabelResourcePool,
+		BootInterfaceLabel:    LabelBootInterface,
+		InventoryGroup:        inventoryGroup,
+		Nodes:                 NodesInGroups,
+		TemplateDir:           "5.1",
+		PolicyNamespacePrefix: policyNSPrefix,
+		ClusterVersionLabel:   clusterVersion,
+		TemplateIDLabel:       templateIDLabel,
+		TokenAudience:         AudiencePerService,
 	},
 }
+
+// Default is the profile used when no hub version is known, such as when
+// rendering offline without --release.
+const Default = "4.22"
 
 var minorRe = regexp.MustCompile(`(\d+)\.(\d+)\.`)
 
@@ -37,7 +115,30 @@ func ParseMinor(v string) string {
 }
 
 // ProfileFor returns the profile for a release string such as "4.22.3".
+// A bare "4.22" is accepted too.
 func ProfileFor(v string) (Profile, bool) {
+	if p, ok := Profiles[strings.TrimPrefix(v, "v")]; ok {
+		return p, true
+	}
 	p, ok := Profiles[ParseMinor(v)]
 	return p, ok
+}
+
+// RequireProfile is ProfileFor with an error naming the supported releases.
+func RequireProfile(v string) (Profile, error) {
+	if p, ok := ProfileFor(v); ok {
+		return p, nil
+	}
+	return Profile{}, fmt.Errorf("no ocloud profile for O-Cloud Manager %q; supported releases: %s",
+		v, strings.Join(Releases(), ", "))
+}
+
+// Releases lists the supported major.minor releases in order.
+func Releases() []string {
+	out := make([]string, 0, len(Profiles))
+	for r := range Profiles {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out
 }

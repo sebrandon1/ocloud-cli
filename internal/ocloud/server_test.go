@@ -405,3 +405,20 @@ func TestNetworkDataSecretNotNamedAfterBMH(t *testing.T) {
 		t.Errorf("preprovisioningNetworkDataName = %q", name)
 	}
 }
+
+func TestCheckBMCConflictErrors(t *testing.T) {
+	ctx := context.Background()
+	bad := &ServerConfig{Name: "example-server-1", BMC: BMCConfig{Address: "not a url"}}
+	if err := checkBMCConflict(ctx, kubetest.Clients(nil).Dyn, bad, "example-pool"); err == nil || !strings.Contains(err.Error(), "invalid BMC address") {
+		t.Errorf("invalid address err = %v", err)
+	}
+
+	// Hosts with unparsable addresses are skipped, not treated as conflicts.
+	junk := kubetest.Obj("metal3.io/v1alpha1", "BareMetalHost", "other", "junk", map[string]any{
+		"spec": map[string]any{"bmc": map[string]any{"address": "::"}},
+	})
+	good := &ServerConfig{Name: "example-server-1", BMC: BMCConfig{Address: "redfish+https://192.0.2.10/redfish/v1/Systems/1"}}
+	if err := checkBMCConflict(ctx, kubetest.Clients(nil, junk).Dyn, good, "example-pool"); err != nil {
+		t.Errorf("junk address err = %v", err)
+	}
+}

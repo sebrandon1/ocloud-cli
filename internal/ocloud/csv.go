@@ -133,5 +133,8 @@ func DetectOCM(ctx context.Context, dyn dynamic.Interface) (Component, []string)
 		return comp, warnings
 	}
 	comp.Profile = profile.Release
+	if !profile.Verified {
+		warnings = append(warnings, fmt.Sprintf("version profile %s has not been verified against a live hub yet", profile.Release))
+	}
 	return comp, warnings
 }

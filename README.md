@@ -139,6 +139,19 @@ state. `power` sends a `ComputerSystem.Reset`: `on` needs no confirmation;
 given (`ForceOff`/`ForceRestart`). `--dry-run` prints the reset type without
 sending it. Use `--bmc-insecure-tls` for a self-signed BMC certificate.
 
+## Version profiles
+
+ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
+it). A profile records what changes between releases:
+
+| Release | Nodes in ClusterInstance defaults / PR | O2 token audience | Verified on a hub |
+|---|---|---|---|
+| 4.22 | top-level `nodes` | API server default | yes |
+| 5.1 | `nodeGroups[].nodes`, merged by name | one per O2 service | not yet |
+
+A release without a profile is reported by `hub info` and refused by commands
+that render templates or ProvisioningRequests.
+
 ## Connection flags
 
 Every command accepts:
