@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +20,8 @@ func newVerifyCommand(opts *options) *cobra.Command {
 
 func newVerifyClusterCommand(opts *options) *cobra.Command {
 	var (
-		vopts ocloud.VerifyOptions
+		vopts     ocloud.VerifyOptions
+		consoleCA string
 	)
 	cmd := &cobra.Command{
 		Use:   "cluster CLUSTER",
@@ -40,13 +42,24 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 			if err != nil {
 				return err
 			}
+			if consoleCA != "" {
+				ca, err := os.ReadFile(consoleCA)
+				if err != nil {
+					return fmt.Errorf("reading --console-ca: %w", err)
+				}
+				if vopts.Get, err = ocloud.HTTPProbeWithCA(ca); err != nil {
+					return fmt.Errorf("--console-ca: %w", err)
+				}
+			}
 			ctx := cmd.Context()
 			checks := ocloud.VerifyCluster(ctx, clients, args[0], hubProfile(ctx, cmd, clients.Dyn), vopts)
 			return printChecks(cmd, checks)
 		},
 	}
 	cmd.Flags().StringVar(&vopts.NodeIP, "node-ip", "", "a control-plane node IP to compare the API certificate with")
+	cmd.Flags().StringVar(&vopts.APIHost, "api-host", "", "api host to check (default: api.<cluster>.<baseDomain>)")
 	cmd.Flags().StringVar(&vopts.ConsoleURL, "console-url", "", "console URL to check (default: from the ClusterInstance baseDomain)")
+	cmd.Flags().StringVar(&consoleCA, "console-ca", "", "PEM CA to trust for the console's router certificate")
 	return cmd
 }
 
