@@ -1,0 +1,10 @@
+# Describes the O-Cloud hierarchy applied by `ocloud infra apply`.
+# Every name must be a DNS-1123 subdomain (lowercase, digits, '-' and '.').
+location:
+  name: example-location
+  description: Example lab location
+  address: 1 Example Way, Example City
+site:
+  name: example-site
+pool:
+  name: example-pool

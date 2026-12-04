@@ -9,6 +9,9 @@ var (
 	GVRCSV            = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "clusterserviceversions"}
 	GVRSubscription   = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "subscriptions"}
 	GVRInventory      = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "inventories"}
+	GVRLocation       = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "locations"}
+	GVROCloudSite     = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "ocloudsites"}
+	GVRResourcePool   = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "resourcepools"}
 	GVRPods           = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	GVRClusterVersion = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
 )
@@ -20,6 +23,9 @@ func ListKinds() map[schema.GroupVersionResource]string {
 		GVRCSV:            "ClusterServiceVersionList",
 		GVRSubscription:   "SubscriptionList",
 		GVRInventory:      "InventoryList",
+		GVRLocation:       "LocationList",
+		GVROCloudSite:     "OCloudSiteList",
+		GVRResourcePool:   "ResourcePoolList",
 		GVRPods:           "PodList",
 		GVRClusterVersion: "ClusterVersionList",
 	}
