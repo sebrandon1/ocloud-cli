@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
@@ -131,7 +134,7 @@ func newO2AlarmsCommand(opts *options) *cobra.Command {
 }
 
 func newO2SubscriptionsCommand() *cobra.Command {
-	return &cobra.Command{
+	list := &cobra.Command{
 		Use:   "subscriptions",
 		Short: "List inventory subscriptions",
 		Args:  cobra.NoArgs,
@@ -149,13 +152,64 @@ func newO2SubscriptionsCommand() *cobra.Command {
 			})
 		},
 	}
-}
-
-func boolValue(b bool) string {
-	if b {
-		return "yes"
+	var (
+		callback   string
+		consumerID string
+		eventTypes string
+	)
+	create := &cobra.Command{
+		Use:   "create --callback URL",
+		Short: "Create an inventory subscription",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if callback == "" {
+				return fmt.Errorf("--callback is required")
+			}
+			client, err := o2Client(cmd.Context(), o2CachePath)
+			if err != nil {
+				return err
+			}
+			sub := o2.Subscription{Callback: callback, ConsumerEndpoint: consumerID}
+			if eventTypes != "" {
+				sub.EventTypes = strings.Split(eventTypes, ",")
+			}
+			created, err := client.CreateSubscription(cmd.Context(), sub)
+			if err != nil {
+				return err
+			}
+			if outputFormat(cmd) == cliout.FormatJSON {
+				return cliout.PrintJSON(cmd.OutOrStdout(), created)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "created subscription %s\n", created.SubscriptionID)
+			return nil
+		},
 	}
-	return "no"
+	create.Flags().StringVar(&callback, "callback", "", "callback URL for events")
+	create.Flags().StringVar(&consumerID, "consumer-id", "", "consumer id for the subscription")
+	create.Flags().StringVar(&eventTypes, "event-types", "", "comma-separated event types")
+	var confirm bool
+	remove := &cobra.Command{
+		Use:   "delete ID",
+		Short: "Delete an inventory subscription",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !confirm {
+				return fmt.Errorf("refusing to delete subscription %s without --confirm", args[0])
+			}
+			client, err := o2Client(cmd.Context(), o2CachePath)
+			if err != nil {
+				return err
+			}
+			if err := client.DeleteSubscription(cmd.Context(), args[0]); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "deleted subscription %s\n", args[0])
+			return nil
+		},
+	}
+	remove.Flags().BoolVar(&confirm, "confirm", false, "confirm deleting the subscription")
+	list.AddCommand(create, remove)
+	return list
 }
 
 func newO2ArtifactsCommand() *cobra.Command {
@@ -199,4 +253,11 @@ func newO2ArtifactsCommand() *cobra.Command {
 	}
 	cmd.AddCommand(defaults)
 	return cmd
+}
+
+func boolValue(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }

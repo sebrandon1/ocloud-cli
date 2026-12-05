@@ -62,11 +62,28 @@ func NewWithCA(baseURL, token string, ca []byte) (*Client, error) {
 
 // get fetches path into out, with the token and optional query.
 func (c *Client) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	return c.request(ctx, http.MethodGet, path, nil, "", out)
+}
+
+// request performs one call. body nil means no body; contentType is set for
+// writes (application/json, or a patch media type).
+func (c *Client) request(ctx context.Context, method, path string, body any, contentType string, out any) error {
+	var reader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = strings.NewReader(string(encoded))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -75,17 +92,20 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 		return fmt.Errorf("requesting %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return err
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("%s: %w (%s)", path, ErrUnauthorized, resp.Status)
-	case resp.StatusCode != http.StatusOK:
-		return fmt.Errorf("%s answered %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		return fmt.Errorf("%s answered %s: %s", path, resp.Status, strings.TrimSpace(string(responseBody)))
 	}
-	if err := json.Unmarshal(body, out); err != nil {
+	if out == nil || len(responseBody) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(responseBody, out); err != nil {
 		return fmt.Errorf("decoding %s: %w", path, err)
 	}
 	return nil

@@ -299,3 +299,57 @@ func TestO2ExtraCommandErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestO2SubscriptionWrites(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = w.Write([]byte(`{"subscriptionId":"s-new","callback":"https://x"}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions/s-new", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	mustRun(t, "o2", "login", "--endpoint", srv.URL, "--token", "t", "--token-cache", cache)
+
+	if out := mustRun(t, "o2", "subscriptions", "create", "--callback", "https://x", "--event-types", "CREATE,DELETE", "--token-cache", cache); !strings.Contains(out, "s-new") {
+		t.Errorf("create:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "subscriptions", "create", "--callback", "https://x", "--token-cache", cache, "-o", "json"); !strings.Contains(out, "s-new") {
+		t.Errorf("create json:\n%s", out)
+	}
+	if _, err := run(t, "o2", "subscriptions", "create", "--token-cache", cache); err == nil || !strings.Contains(err.Error(), "--callback is required") {
+		t.Errorf("no callback: %v", err)
+	}
+	if _, err := run(t, "o2", "subscriptions", "delete", "s-new", "--token-cache", cache); err == nil || !strings.Contains(err.Error(), "--confirm") {
+		t.Errorf("no confirm: %v", err)
+	}
+	if out := mustRun(t, "o2", "subscriptions", "delete", "s-new", "--confirm", "--token-cache", cache); !strings.Contains(out, "deleted subscription s-new") {
+		t.Errorf("delete:\n%s", out)
+	}
+	if _, err := run(t, "o2", "subscriptions", "delete", "absent", "--confirm", "--token-cache", cache); err == nil {
+		t.Error("absent delete: expected an error")
+	}
+
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("token: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"subscriptions", "create", "--callback", "https://x"},
+		{"subscriptions", "delete", "s-new", "--confirm"},
+	} {
+		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", blocker)...)...); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}

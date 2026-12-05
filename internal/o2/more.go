@@ -157,3 +157,17 @@ func (c *Client) TemplateDefaults(ctx context.Context, id string) (map[string]an
 	}
 	return out, nil
 }
+
+// CreateSubscription creates an inventory subscription.
+func (c *Client) CreateSubscription(ctx context.Context, sub Subscription) (*Subscription, error) {
+	var out Subscription
+	if err := c.request(ctx, "POST", InventoryPrefix+"/subscriptions", sub, "application/json", &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// DeleteSubscription removes an inventory subscription.
+func (c *Client) DeleteSubscription(ctx context.Context, id string) error {
+	return c.request(ctx, "DELETE", InventoryPrefix+"/subscriptions/"+url.PathEscape(id), nil, "", nil)
+}
