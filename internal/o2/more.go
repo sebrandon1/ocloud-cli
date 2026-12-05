@@ -30,11 +30,13 @@ type NodeClusterType struct {
 
 // NodeCluster is a cluster O-Cloud Manager manages.
 type NodeCluster struct {
-	NodeClusterID      string         `json:"nodeClusterId" yaml:"nodeClusterId"`
-	Name               string         `json:"name,omitempty" yaml:"name,omitempty"`
-	NodeClusterTypeID  string         `json:"nodeClusterTypeId,omitempty" yaml:"nodeClusterTypeId,omitempty"`
-	ClusterResourceIDs []string       `json:"clusterResourceIds,omitempty" yaml:"clusterResourceIds,omitempty"`
-	Extensions         map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+	NodeClusterID      string   `json:"nodeClusterId" yaml:"nodeClusterId"`
+	Name               string   `json:"name,omitempty" yaml:"name,omitempty"`
+	NodeClusterTypeID  string   `json:"nodeClusterTypeId,omitempty" yaml:"nodeClusterTypeId,omitempty"`
+	ClusterResourceIDs []string `json:"clusterResourceIds,omitempty" yaml:"clusterResourceIds,omitempty"`
+	// ClusterResourceGroups exists only in the 5.x cluster API.
+	ClusterResourceGroups []string       `json:"clusterResourceGroups,omitempty" yaml:"clusterResourceGroups,omitempty"`
+	Extensions            map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
 }
 
 // ClusterResource is one resource of the cluster service.
@@ -170,4 +172,29 @@ func (c *Client) CreateSubscription(ctx context.Context, sub Subscription) (*Sub
 // DeleteSubscription removes an inventory subscription.
 func (c *Client) DeleteSubscription(ctx context.Context, id string) error {
 	return c.request(ctx, "DELETE", InventoryPrefix+"/subscriptions/"+url.PathEscape(id), nil, "", nil)
+}
+
+// MergePatchMediaType is what the O2 API accepts for PATCH.
+const MergePatchMediaType = "application/merge-patch+json"
+
+// AcknowledgeAlarm sets alarmAcknowledged on one alarm.
+func (c *Client) AcknowledgeAlarm(ctx context.Context, version, id string) error {
+	path := AlarmsPrefix(version) + "/alarms/" + url.PathEscape(id)
+	body := map[string]any{"alarmAcknowledged": true}
+	return c.request(ctx, "PATCH", path, body, MergePatchMediaType, nil)
+}
+
+// AlarmServiceConfiguration reads the alarm service configuration.
+func (c *Client) AlarmServiceConfiguration(ctx context.Context, version string) (map[string]any, error) {
+	var out map[string]any
+	if err := c.get(ctx, AlarmsPrefix(version)+"/alarmServiceConfiguration", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PatchAlarmServiceConfiguration merge-patches the service configuration.
+func (c *Client) PatchAlarmServiceConfiguration(ctx context.Context, version string, patch map[string]any) error {
+	path := AlarmsPrefix(version) + "/alarmServiceConfiguration"
+	return c.request(ctx, "PATCH", path, patch, MergePatchMediaType, nil)
 }

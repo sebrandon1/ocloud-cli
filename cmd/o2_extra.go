@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/sebrandon1/go-toolbox/cliout"
@@ -108,20 +109,15 @@ func newO2ProvisioningCommand() *cobra.Command {
 }
 
 func newO2AlarmsCommand(opts *options) *cobra.Command {
-	return &cobra.Command{
+	list := &cobra.Command{
 		Use:   "alarms",
 		Short: "List active alarms (monitoring v1 on 4.22, v2 on 5.x)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			client, err := o2Client(cmd.Context(), o2CachePath)
+			client, version, err := o2AlarmsClient(cmd, opts)
 			if err != nil {
 				return err
 			}
-			hub, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
-			if err != nil {
-				return err
-			}
-			version := hubProfile(cmd.Context(), cmd, hub.Dyn).AlarmsAPIVersion
 			items, err := client.Alarms(cmd.Context(), version)
 			if err != nil {
 				return err
@@ -131,8 +127,140 @@ func newO2AlarmsCommand(opts *options) *cobra.Command {
 			})
 		},
 	}
+	ack := &cobra.Command{
+		Use:   "ack ID",
+		Short: "Acknowledge one alarm",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, version, err := o2AlarmsClient(cmd, opts)
+			if err != nil {
+				return err
+			}
+			if err := client.AcknowledgeAlarm(cmd.Context(), version, args[0]); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "acknowledged alarm %s\n", args[0])
+			return nil
+		},
+	}
+	list.AddCommand(ack)
+	return list
 }
 
+// o2AlarmsClient builds the client and the monitoring version from the hub
+// profile.
+func o2AlarmsClient(cmd *cobra.Command, opts *options) (*o2.Client, string, error) {
+	client, err := o2Client(cmd.Context(), o2CachePath)
+	if err != nil {
+		return nil, "", err
+	}
+	hub, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+	if err != nil {
+		return nil, "", err
+	}
+	version := hubProfile(cmd.Context(), cmd, hub.Dyn).AlarmsAPIVersion
+	if version == "" {
+		version = "v1"
+	}
+	return client, version, nil
+}
+
+func newO2AlarmConfigCommand(opts *options) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "alarm-config",
+		Short: "Show or change the alarm service configuration",
+	}
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "Print the alarm service configuration",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			client, version, err := o2AlarmsClient(cmd, opts)
+			if err != nil {
+				return err
+			}
+			cfg, err := client.AlarmServiceConfiguration(cmd.Context(), version)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if outputFormat(cmd) == cliout.FormatJSON {
+				return cliout.PrintJSON(out, cfg)
+			}
+			return yamlx.Print(out, cfg)
+		},
+	}
+	var (
+		file   string
+		dryRun bool
+	)
+	set := &cobra.Command{
+		Use:   "set -f FILE [--dry-run]",
+		Short: "Merge-patch the alarm service configuration",
+		Long: `Merge-patch the alarm service configuration with the fields in FILE. A
+dry run prints what would change and writes nothing.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			patch, err := loadYAMLMap(file)
+			if err != nil {
+				return err
+			}
+			client, version, err := o2AlarmsClient(cmd, opts)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			current, err := client.AlarmServiceConfiguration(ctx, version)
+			if err != nil {
+				return err
+			}
+			diff := diffMaps("", current, patch)
+			for _, line := range diff {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+			}
+			if len(diff) == 0 || dryRun {
+				return nil
+			}
+			return client.PatchAlarmServiceConfiguration(ctx, version, patch)
+		},
+	}
+	set.Flags().StringVarP(&file, "file", "f", "", "YAML file with the fields to change")
+	set.Flags().BoolVar(&dryRun, "dry-run", false, "print the changes without patching")
+	_ = set.MarkFlagRequired("file")
+	cmd.AddCommand(show, set)
+	return cmd
+}
+
+// loadYAMLMap reads a YAML mapping.
+func loadYAMLMap(path string) (map[string]any, error) {
+	var out map[string]any
+	if err := yamlx.LoadFile(path, &out); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s is empty", path)
+	}
+	return out, nil
+}
+
+// diffMaps lists the leaf changes a merge patch would make.
+func diffMaps(prefix string, current, patch map[string]any) []string {
+	var out []string
+	for key, value := range patch {
+		path := key
+		if prefix != "" {
+			path = prefix + "." + key
+		}
+		if nested, ok := value.(map[string]any); ok {
+			child, _ := current[key].(map[string]any)
+			out = append(out, diffMaps(path, child, nested)...)
+			continue
+		}
+		out = append(out, fmt.Sprintf("~ set %s: %v -> %v", path, current[key], value))
+	}
+	sort.Strings(out)
+	return out
+}
 func newO2SubscriptionsCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use:   "subscriptions",

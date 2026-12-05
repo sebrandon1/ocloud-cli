@@ -353,3 +353,70 @@ func TestO2SubscriptionWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestO2AlarmAckAndConfig(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"alarms":[{"alarmEventRecordId":"a1"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms/a1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarmServiceConfiguration", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"retentionPeriod":"1d","nested":{"maxBacklog":10},"same":"x"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	useClients(t, verifyHub("t"))
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	mustRun(t, "o2", "login", "--endpoint", srv.URL, "--token", "t", "--token-cache", cache)
+
+	if out := mustRun(t, "o2", "alarms", "ack", "a1", "--token-cache", cache); !strings.Contains(out, "acknowledged alarm a1") {
+		t.Errorf("ack:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "alarm-config", "show", "--token-cache", cache); !strings.Contains(out, "retentionPeriod: 1d") {
+		t.Errorf("show:\n%s", out)
+	}
+	if out := mustRun(t, "o2", "alarm-config", "show", "--token-cache", cache, "-o", "json"); !strings.Contains(out, `"retentionPeriod"`) {
+		t.Errorf("show json:\n%s", out)
+	}
+
+	patchFile := filepath.Join(t.TempDir(), "patch.yaml")
+	if err := os.WriteFile(patchFile, []byte("retentionPeriod: 2d\nnested:\n  maxBacklog: 20\nsame: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, "o2", "alarm-config", "set", "-f", patchFile, "--token-cache", cache, "--dry-run")
+	if !strings.Contains(out, "retentionPeriod") || !strings.Contains(out, "nested.maxBacklog") {
+		t.Errorf("dry run:\n%s", out)
+	}
+	mustRun(t, "o2", "alarm-config", "set", "-f", patchFile, "--token-cache", cache)
+
+	if _, err := run(t, "o2", "alarm-config", "set", "-f", filepath.Join(t.TempDir(), "absent"), "--token-cache", cache); err == nil {
+		t.Error("absent patch file: expected an error")
+	}
+	emptyFile := filepath.Join(t.TempDir(), "empty.yaml")
+	if err := os.WriteFile(emptyFile, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "o2", "alarm-config", "set", "-f", emptyFile, "--token-cache", cache); err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("empty patch: %v", err)
+	}
+
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("token: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"alarms", "ack", "a1"}, {"alarm-config", "show"}, {"alarm-config", "set", "-f", patchFile}} {
+		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", blocker)...)...); err == nil {
+			t.Errorf("%v: expected an error", args)
+		}
+	}
+}

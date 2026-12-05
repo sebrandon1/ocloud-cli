@@ -144,3 +144,46 @@ func TestSubscriptionWrites(t *testing.T) {
 		t.Error("absent delete: expected an error")
 	}
 }
+
+func TestAlarmWrites(t *testing.T) {
+	ctx := context.Background()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms/a1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.Header.Get("Content-Type") != MergePatchMediaType {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarmServiceConfiguration", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"retentionPeriod":"1d","maxBacklog":10}`))
+		case http.MethodPatch:
+			if r.Header.Get("Content-Type") != MergePatchMediaType {
+				w.WriteHeader(http.StatusUnsupportedMediaType)
+				return
+			}
+			_, _ = w.Write([]byte(`{"retentionPeriod":"2d"}`))
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, _ := New(srv.URL, "t")
+
+	if err := c.AcknowledgeAlarm(ctx, "v1", "a1"); err != nil {
+		t.Errorf("ack = %v", err)
+	}
+	if err := c.AcknowledgeAlarm(ctx, "v1", "absent"); err == nil {
+		t.Error("absent ack: expected an error")
+	}
+	cfg, err := c.AlarmServiceConfiguration(ctx, "v1")
+	if err != nil || cfg["retentionPeriod"] != "1d" {
+		t.Errorf("config = %v, %v", cfg, err)
+	}
+	if err := c.PatchAlarmServiceConfiguration(ctx, "v1", map[string]any{"retentionPeriod": "2d"}); err != nil {
+		t.Errorf("patch = %v", err)
+	}
+}
