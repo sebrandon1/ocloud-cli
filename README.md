@@ -549,7 +549,9 @@ OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub OCLOUD_LIVE_CA=./hub-ca.pem \
 
 The coverage gate is 95%. `make coverage-funcs` lists the functions still
 under 100%, so a new function can be driven to full coverage before the gate
-has to catch it.
+has to catch it. `ocloud.Upsert` is the one create/update path for simply
+mutable objects; objects that refuse a change (validated templates) or need
+a three-way merge keep their own logic.
 
 
 
