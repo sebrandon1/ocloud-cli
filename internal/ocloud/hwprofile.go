@@ -264,42 +264,7 @@ func inlineFirmwareFields(u *unstructured.Unstructured) []string {
 // immutable, unlike validated template defaults; a changed profile on a
 // running cluster is a day-2 operation on the ProvisioningRequest.
 func ApplyHardwareProfile(ctx context.Context, dyn dynamic.Interface, obj *unstructured.Unstructured, dryRun bool) (Result, error) {
-	res := Result{Kind: hardwareProfileKind, Name: obj.GetName(), Namespace: obj.GetNamespace()}
-	client := dyn.Resource(kube.GVRHardwareProfile).Namespace(obj.GetNamespace())
-	existing, err := client.Get(ctx, obj.GetName(), metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		if dryRun {
-			res.Action = "would create"
-			return res, nil
-		}
-		if _, err := client.Create(ctx, obj, metav1.CreateOptions{}); err != nil {
-			return res, fmt.Errorf("creating HardwareProfile %s: %w", obj.GetName(), err)
-		}
-		res.Action = "created"
-		return res, nil
-	case err != nil:
-		return res, fmt.Errorf("reading HardwareProfile %s: %w", obj.GetName(), err)
-	}
-	same, err := sameJSON(existing.Object["spec"], obj.Object["spec"])
-	if err != nil {
-		return res, err
-	}
-	if same {
-		res.Action = "unchanged"
-		return res, nil
-	}
-	if dryRun {
-		res.Action = "would update"
-		return res, nil
-	}
-	updated := obj.DeepCopy()
-	updated.SetResourceVersion(existing.GetResourceVersion())
-	if _, err := client.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
-		return res, fmt.Errorf("updating HardwareProfile %s: %w", obj.GetName(), err)
-	}
-	res.Action = "updated"
-	return res, nil
+	return Upsert(ctx, dyn, kube.GVRHardwareProfile, obj, UpsertOptions{DryRun: dryRun})
 }
 
 // DeleteHardwareProfile deletes a profile unless something still uses it.

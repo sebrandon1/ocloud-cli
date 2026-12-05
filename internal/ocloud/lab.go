@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
@@ -183,32 +182,9 @@ func ExtraManifestConfigMap(cluster string, mc *unstructured.Unstructured) (*uns
 // ApplyExtraIPs creates the MachineConfig on the spoke and waits for the
 // master MachineConfigPool to finish rolling it out.
 func ApplyExtraIPs(ctx context.Context, dyn dynamic.Interface, mc *unstructured.Unstructured, wait bool, interval, timeout time.Duration, report func(string)) (Result, error) {
-	res := Result{Kind: "MachineConfig", Name: mc.GetName()}
-	client := dyn.Resource(kube.GVRMachineConfig)
-	existing, err := client.Get(ctx, mc.GetName(), metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
-		if _, err := client.Create(ctx, mc, metav1.CreateOptions{}); err != nil {
-			return res, fmt.Errorf("creating MachineConfig %s: %w", mc.GetName(), err)
-		}
-		res.Action = "created"
-	case err != nil:
-		return res, fmt.Errorf("reading MachineConfig %s: %w", mc.GetName(), err)
-	default:
-		same, err := sameJSON(existing.Object["spec"], mc.Object["spec"])
-		if err != nil {
-			return res, err
-		}
-		if same {
-			res.Action = "unchanged"
-		} else {
-			updated := mc.DeepCopy()
-			updated.SetResourceVersion(existing.GetResourceVersion())
-			if _, err := client.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
-				return res, fmt.Errorf("updating MachineConfig %s: %w", mc.GetName(), err)
-			}
-			res.Action = "updated"
-		}
+	res, err := Upsert(ctx, dyn, kube.GVRMachineConfig, mc, UpsertOptions{DryRun: false})
+	if err != nil {
+		return Result{Kind: "MachineConfig", Name: mc.GetName()}, err
 	}
 	if !wait {
 		return res, nil
