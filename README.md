@@ -530,6 +530,18 @@ Cluster-wide read access to CSVs improves detection when a component is
 installed outside its default namespace; without it the command degrades to
 warnings.
 
+## Walkthrough
+
+[docs/walkthrough-sno.md](docs/walkthrough-sno.md) is the end-to-end path: ca
+fetch, doctor, template scaffold and validate, provision and watch, nar/node,
+spoke kubeconfig and verify, day-2 diffs, and teardown. A gated live test runs
+the read-only commands:
+
+```sh
+OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub OCLOUD_LIVE_CA=./hub-ca.pem \
+  go test ./cmd -run TestLive
+```
+
 ## Development
 
 The coverage gate is 95%. `make coverage-funcs` lists the functions still
