@@ -461,6 +461,9 @@ ocloud o2 artifacts
 ocloud o2 artifacts defaults <template-id>
 ocloud o2 subscriptions create --callback https://smo.example.com/events --event-types CREATE
 ocloud o2 subscriptions delete <id> --confirm
+ocloud o2 alarms ack <alarm-id>
+ocloud o2 alarm-config show
+ocloud o2 alarm-config set -f patch.yaml --dry-run
 ```
 
 `o2 login` saves a token at mode 600 (default
@@ -475,7 +478,9 @@ by `hub info` (the Inventory's ingress host, prefixed with `https://`).
 
 `o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster
 (v1), provisioning (v1) and monitoring APIs. The alarms API version comes
-from the O-Cloud Manager profile: `v1` on 4.22, `v2` on 5.x.
+from the O-Cloud Manager profile: `v1` on 4.22, `v2` on 5.x. Alarms can be
+acknowledged, and the alarm service configuration is readable and
+merge-patchable (with a printed diff; `--dry-run` writes nothing).
 
 `verify cluster --o2-endpoint <url>` also checks that the O2 APIs know the
 cluster: its node cluster (FAIL if missing), cluster resources, alarms and
@@ -484,9 +489,7 @@ subscriptions (WARN when unreachable). The token comes from `o2 login` or
 
 The client types follow the OpenAPI specs vendored under `api/o2/spec`
 (release 4.22 and 5.1), refreshed with `hack/o2-sync.sh RELEASE` from an
-oran-o2ims checkout. Alarms acknowledgement, artifacts, subscription
-creation, clusterResourceGroups (5.x) and the O2 check in `verify cluster`
-come next.
+oran-o2ims checkout. `clusterResourceGroups` (5.x) is exposed on the cluster type.
 
 ## Version profiles
 

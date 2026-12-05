@@ -46,6 +46,7 @@ func newO2Command(opts *options) *cobra.Command {
 		newO2AlarmsCommand(opts),
 		newO2SubscriptionsCommand(),
 		newO2ArtifactsCommand(),
+		newO2AlarmConfigCommand(opts),
 	)
 	return cmd
 }
