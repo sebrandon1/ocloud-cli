@@ -111,3 +111,36 @@ func TestMoreErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestSubscriptionWrites(t *testing.T) {
+	ctx := context.Background()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = w.Write([]byte(`{"subscriptionId":"s-new","callback":"https://x"}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions/s-new", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, _ := New(srv.URL, "t")
+
+	created, err := c.CreateSubscription(ctx, Subscription{Callback: "https://x"})
+	if err != nil || created.SubscriptionID != "s-new" {
+		t.Fatalf("created = %v, %v", created, err)
+	}
+	if err := c.DeleteSubscription(ctx, "s-new"); err != nil {
+		t.Errorf("delete = %v", err)
+	}
+	if err := c.DeleteSubscription(ctx, "absent"); err == nil {
+		t.Error("absent delete: expected an error")
+	}
+}

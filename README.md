@@ -459,6 +459,8 @@ ocloud o2 alarms
 ocloud o2 subscriptions
 ocloud o2 artifacts
 ocloud o2 artifacts defaults <template-id>
+ocloud o2 subscriptions create --callback https://smo.example.com/events --event-types CREATE
+ocloud o2 subscriptions delete <id> --confirm
 ```
 
 `o2 login` saves a token at mode 600 (default
