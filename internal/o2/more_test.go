@@ -1,0 +1,98 @@
+package o2
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func moreServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, body string) { _, _ = w.Write([]byte(body)) }
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/nodeClusterTypes", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"nodeClusterTypes":[{"nodeClusterTypeId":"type1","name":"OCP"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/nodeClusters", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"nodeClusters":[{"nodeClusterId":"cluster1","name":"spoke","nodeClusterTypeId":"type1"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/clusterResources", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"clusterResources":[{"clusterResourceId":"cr1"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"provisioningRequests":[{"provisioningRequestId":"pr1","name":"spoke","templateName":"sno","templateVersion":"v1"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests/pr1", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"provisioningRequestId":"pr1","message":"done"}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"alarms":[{"alarmEventRecordId":"a1","alarmAcknowledged":true}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v2/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"alarms":[{"alarmEventRecordId":"v2-a1"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"subscriptions":[{"subscriptionId":"s1","callback":"https://x"}]}`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestMoreGetters(t *testing.T) {
+	ctx := context.Background()
+	srv := moreServer(t)
+	c, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if types, err := c.NodeClusterTypes(ctx); err != nil || types[0].NodeClusterTypeID != "type1" {
+		t.Errorf("types = %v, %v", types, err)
+	}
+	if clusters, err := c.NodeClusters(ctx); err != nil || clusters[0].Name != "spoke" {
+		t.Errorf("clusters = %v, %v", clusters, err)
+	}
+	if res, err := c.ClusterResources(ctx); err != nil || res[0].ClusterResourceID != "cr1" {
+		t.Errorf("resources = %v, %v", res, err)
+	}
+	if prs, err := c.ProvisioningRequests(ctx); err != nil || prs[0].ProvisioningRequestID != "pr1" {
+		t.Errorf("prs = %v, %v", prs, err)
+	}
+	if pr, err := c.ProvisioningRequest(ctx, "pr1"); err != nil || pr.Message != "done" {
+		t.Errorf("pr = %v, %v", pr, err)
+	}
+	if alarms, err := c.Alarms(ctx, "v1"); err != nil || !alarms[0].AlarmAcknowledged {
+		t.Errorf("alarms v1 = %v, %v", alarms, err)
+	}
+	if alarms, err := c.Alarms(ctx, "v2"); err != nil || alarms[0].AlarmEventRecordID != "v2-a1" {
+		t.Errorf("alarms v2 = %v, %v", alarms, err)
+	}
+	if subs, err := c.Subscriptions(ctx); err != nil || subs[0].SubscriptionID != "s1" {
+		t.Errorf("subs = %v, %v", subs, err)
+	}
+	if got := AlarmsPrefix(""); got != MonitoringRoot+"/v1" {
+		t.Errorf("prefix = %q", got)
+	}
+}
+
+func TestMoreErrors(t *testing.T) {
+	ctx := context.Background()
+	srv := moreServer(t)
+	c, _ := New(srv.URL, "t")
+	if _, err := c.ProvisioningRequest(ctx, "absent"); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Errorf("absent = %v", err)
+	}
+	unreachable, _ := New("http://127.0.0.1:1", "")
+	for _, call := range []func() error{
+		func() error { _, err := unreachable.NodeClusters(ctx); return err },
+		func() error { _, err := unreachable.ProvisioningRequests(ctx); return err },
+		func() error { _, err := unreachable.Alarms(ctx, "v1"); return err },
+		func() error { _, err := unreachable.Subscriptions(ctx); return err },
+	} {
+		if err := call(); err == nil {
+			t.Error("unreachable: expected an error")
+		}
+	}
+}

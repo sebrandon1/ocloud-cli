@@ -1,0 +1,129 @@
+package o2
+
+import (
+	"context"
+	"net/url"
+)
+
+// API roots beside the inventory.
+const (
+	ClusterPrefix      = "/O2ims_infrastructureCluster/v1"
+	ProvisioningPrefix = "/O2ims_infrastructureProvisioning/v1"
+	MonitoringRoot     = "/O2ims_infrastructureMonitoring"
+)
+
+// AlarmsPrefix is the monitoring API root for a release: alarms v1 on 4.22,
+// v2 on 5.1.
+func AlarmsPrefix(version string) string {
+	if version == "" {
+		version = "v1"
+	}
+	return MonitoringRoot + "/" + version
+}
+
+// NodeClusterType describes a kind of cluster.
+type NodeClusterType struct {
+	NodeClusterTypeID string `json:"nodeClusterTypeId" yaml:"nodeClusterTypeId"`
+	Name              string `json:"name,omitempty" yaml:"name,omitempty"`
+	Description       string `json:"description,omitempty" yaml:"description,omitempty"`
+}
+
+// NodeCluster is a cluster O-Cloud Manager manages.
+type NodeCluster struct {
+	NodeClusterID      string         `json:"nodeClusterId" yaml:"nodeClusterId"`
+	Name               string         `json:"name,omitempty" yaml:"name,omitempty"`
+	NodeClusterTypeID  string         `json:"nodeClusterTypeId,omitempty" yaml:"nodeClusterTypeId,omitempty"`
+	ClusterResourceIDs []string       `json:"clusterResourceIds,omitempty" yaml:"clusterResourceIds,omitempty"`
+	Extensions         map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+}
+
+// ClusterResource is one resource of the cluster service.
+type ClusterResource struct {
+	ClusterResourceID     string         `json:"clusterResourceId" yaml:"clusterResourceId"`
+	ClusterResourceTypeID string         `json:"clusterResourceTypeId,omitempty" yaml:"clusterResourceTypeId,omitempty"`
+	Description           string         `json:"description,omitempty" yaml:"description,omitempty"`
+	Elements              map[string]any `json:"elements,omitempty" yaml:"elements,omitempty"`
+}
+
+// ProvisioningRequest is a request seen through the O2 API.
+type ProvisioningRequest struct {
+	ProvisioningRequestID string         `json:"provisioningRequestId" yaml:"provisioningRequestId"`
+	Name                  string         `json:"name,omitempty" yaml:"name,omitempty"`
+	Description           string         `json:"description,omitempty" yaml:"description,omitempty"`
+	TemplateName          string         `json:"templateName,omitempty" yaml:"templateName,omitempty"`
+	TemplateVersion       string         `json:"templateVersion,omitempty" yaml:"templateVersion,omitempty"`
+	TemplateParameters    map[string]any `json:"templateParameters,omitempty" yaml:"templateParameters,omitempty"`
+	UpdateTime            string         `json:"updateTime,omitempty" yaml:"updateTime,omitempty"`
+	Message               string         `json:"message,omitempty" yaml:"message,omitempty"`
+}
+
+// AlarmEventRecord is one alarm.
+type AlarmEventRecord struct {
+	AlarmEventRecordID    string `json:"alarmEventRecordId" yaml:"alarmEventRecordId"`
+	ResourceID            string `json:"resourceID,omitempty" yaml:"resourceID,omitempty"`
+	ResourceTypeID        string `json:"resourceTypeID,omitempty" yaml:"resourceTypeID,omitempty"`
+	AlarmRaisedTime       string `json:"alarmRaisedTime,omitempty" yaml:"alarmRaisedTime,omitempty"`
+	AlarmClearedTime      string `json:"alarmClearedTime,omitempty" yaml:"alarmClearedTime,omitempty"`
+	AlarmAcknowledged     bool   `json:"alarmAcknowledged,omitempty" yaml:"alarmAcknowledged,omitempty"`
+	AlarmAcknowledgedTime string `json:"alarmAcknowledgedTime,omitempty" yaml:"alarmAcknowledgedTime,omitempty"`
+	ProbableCauseID       string `json:"probableCauseID,omitempty" yaml:"probableCauseID,omitempty"`
+}
+
+// Subscription is an inventory or cluster subscription.
+type Subscription struct {
+	SubscriptionID   string   `json:"subscriptionId" yaml:"subscriptionId"`
+	ConsumerEndpoint string   `json:"consumerSubscriptionId,omitempty" yaml:"consumerSubscriptionId,omitempty"`
+	Callback         string   `json:"callback,omitempty" yaml:"callback,omitempty"`
+	EventTypes       []string `json:"eventTypes,omitempty" yaml:"eventTypes,omitempty"`
+}
+
+// NodeClusterTypes lists the cluster types.
+func (c *Client) NodeClusterTypes(ctx context.Context) ([]NodeClusterType, error) {
+	var out []NodeClusterType
+	err := c.getList(ctx, ClusterPrefix+"/nodeClusterTypes", "nodeClusterTypes", &out)
+	return out, err
+}
+
+// NodeClusters lists the clusters.
+func (c *Client) NodeClusters(ctx context.Context) ([]NodeCluster, error) {
+	var out []NodeCluster
+	err := c.getList(ctx, ClusterPrefix+"/nodeClusters", "nodeClusters", &out)
+	return out, err
+}
+
+// ClusterResources lists the cluster service's resources.
+func (c *Client) ClusterResources(ctx context.Context) ([]ClusterResource, error) {
+	var out []ClusterResource
+	err := c.getList(ctx, ClusterPrefix+"/clusterResources", "clusterResources", &out)
+	return out, err
+}
+
+// ProvisioningRequests lists the O2 provisioning requests.
+func (c *Client) ProvisioningRequests(ctx context.Context) ([]ProvisioningRequest, error) {
+	var out []ProvisioningRequest
+	err := c.getList(ctx, ProvisioningPrefix+"/provisioningRequests", "provisioningRequests", &out)
+	return out, err
+}
+
+// ProvisioningRequest reads one request.
+func (c *Client) ProvisioningRequest(ctx context.Context, id string) (*ProvisioningRequest, error) {
+	var out ProvisioningRequest
+	if err := c.get(ctx, ProvisioningPrefix+"/provisioningRequests/"+url.PathEscape(id), &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Alarms lists alarms from the monitoring API of the given version.
+func (c *Client) Alarms(ctx context.Context, version string) ([]AlarmEventRecord, error) {
+	var out []AlarmEventRecord
+	err := c.getList(ctx, AlarmsPrefix(version)+"/alarms", "alarms", &out)
+	return out, err
+}
+
+// Subscriptions lists the inventory subscriptions.
+func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
+	var out []Subscription
+	err := c.getList(ctx, InventoryPrefix+"/subscriptions", "subscriptions", &out)
+	return out, err
+}

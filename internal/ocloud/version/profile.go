@@ -61,6 +61,9 @@ type Profile struct {
 	// FirmwareCatalog reports whether the clcm.openshift.io FirmwareCatalog
 	// CRD exists in this release.
 	FirmwareCatalog bool
+
+	// AlarmsAPIVersion is the monitoring API the alarms server serves.
+	AlarmsAPIVersion string
 }
 
 // Values that have not changed between releases. Code that is not yet
@@ -89,6 +92,7 @@ var Profiles = map[string]Profile{
 		TemplateIDLabel:       templateIDLabel,
 		TokenAudience:         AudienceDefault,
 		FirmwareCatalog:       false,
+		AlarmsAPIVersion:      "v1",
 	},
 	"5.1": {
 		Release:               "5.1",
@@ -102,6 +106,7 @@ var Profiles = map[string]Profile{
 		TemplateIDLabel:       templateIDLabel,
 		TokenAudience:         AudiencePerService,
 		FirmwareCatalog:       true,
+		AlarmsAPIVersion:      "v2",
 	},
 }
 
