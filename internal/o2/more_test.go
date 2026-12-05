@@ -22,7 +22,8 @@ func moreServer(t *testing.T) *httptest.Server {
 		write(w, `{"clusterResources":[{"clusterResourceId":"cr1"}]}`)
 	})
 	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, `{"provisioningRequests":[{"provisioningRequestId":"pr1","name":"spoke","templateName":"sno","templateVersion":"v1"}]}`)
+		// The live nested shape.
+		write(w, `[{"provisioningRequestData":{"provisioningRequestId":"pr1","name":"spoke","templateName":"sno","templateVersion":"v1"},"provisionedResourceSet":{"nodeClusterId":"nc-1","infrastructureResourceIds":["n1"]}}]`)
 	})
 	mux.HandleFunc("/O2ims_infrastructureProvisioning/v1/provisioningRequests/pr1", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, `{"provisioningRequestId":"pr1","message":"done"}`)
@@ -34,7 +35,7 @@ func moreServer(t *testing.T) *httptest.Server {
 		write(w, `{"alarms":[{"alarmEventRecordId":"v2-a1"}]}`)
 	})
 	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates", func(w http.ResponseWriter, _ *http.Request) {
-		write(w, `{"managedInfrastructureTemplates":[{"managedInfrastructureTemplateId":"t1","name":"sno"}]}`)
+		write(w, `{"managedInfrastructureTemplates":[{"artifactResourceId":"t1","name":"sno"}]}`)
 	})
 	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates/t1/defaults", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, `{"image":"img"}`)
@@ -63,7 +64,8 @@ func TestMoreGetters(t *testing.T) {
 	if res, err := c.ClusterResources(ctx); err != nil || res[0].ClusterResourceID != "cr1" {
 		t.Errorf("resources = %v, %v", res, err)
 	}
-	if prs, err := c.ProvisioningRequests(ctx); err != nil || prs[0].ProvisioningRequestID != "pr1" {
+	if prs, err := c.ProvisioningRequests(ctx); err != nil || prs[0].ProvisioningRequestID != "pr1" ||
+		prs[0].TemplateName != "sno" || prs[0].NodeClusterID != "nc-1" || len(prs[0].ResourceIDs) != 1 {
 		t.Errorf("prs = %v, %v", prs, err)
 	}
 	if pr, err := c.ProvisioningRequest(ctx, "pr1"); err != nil || pr.Message != "done" {
@@ -75,7 +77,7 @@ func TestMoreGetters(t *testing.T) {
 	if alarms, err := c.Alarms(ctx, "v2"); err != nil || alarms[0].AlarmEventRecordID != "v2-a1" {
 		t.Errorf("alarms v2 = %v, %v", alarms, err)
 	}
-	if templates, err := c.ManagedInfrastructureTemplates(ctx); err != nil || templates[0].ManagedInfrastructureTemplateID != "t1" {
+	if templates, err := c.ManagedInfrastructureTemplates(ctx); err != nil || templates[0].ArtifactResourceID != "t1" {
 		t.Errorf("templates = %v, %v", templates, err)
 	}
 	if defaults, err := c.TemplateDefaults(ctx, "t1"); err != nil || defaults["image"] != "img" {
