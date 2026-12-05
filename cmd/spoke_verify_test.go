@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -178,5 +181,50 @@ func TestVerifyClusterConsoleCA(t *testing.T) {
 	}
 	if _, err := run(t, "verify", "cluster", "spoke", "--console-ca", filepath.Join(t.TempDir(), "absent")); err == nil {
 		t.Error("absent CA: expected an error")
+	}
+}
+
+func TestVerifyClusterWithO2(t *testing.T) {
+	useClients(t, verifyHub("tmpl-1"))
+	prevProbe, prevGet := ocloud.DefaultTLSProbe, ocloud.DefaultHTTPProbe
+	t.Cleanup(func() { ocloud.DefaultTLSProbe, ocloud.DefaultHTTPProbe = prevProbe, prevGet })
+	ocloud.DefaultTLSProbe = func(context.Context, string, string) (ocloud.CertInfo, error) {
+		return ocloud.CertInfo{Issuer: "CN=api"}, nil
+	}
+	ocloud.DefaultHTTPProbe = func(context.Context, string) (int, error) { return 200, nil }
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/nodeClusters", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"nodeClusters":[{"nodeClusterId":"id-1","name":"spoke"}]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureCluster/v1/clusterResources", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"clusterResources":[]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"alarms":[]}`))
+	})
+	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"subscriptions":[]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	out := mustRun(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token", "t")
+	if strings.Contains(out, "FAIL") || !strings.Contains(out, "o2 node cluster") {
+		t.Errorf("verify:\n%s", out)
+	}
+
+	// The token can come from the cache `o2 login` wrote.
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	if err := o2.SaveTokenCache(cache, &o2.TokenCache{Endpoint: srv.URL, Token: "cached"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token-cache", cache); err != nil {
+		t.Errorf("cached token: %v", err)
+	}
+
+	// A bad CA file is reported before any request.
+	if _, err := run(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-ca-file", filepath.Join(t.TempDir(), "absent")); err == nil {
+		t.Error("bad CA file: expected an error")
 	}
 }

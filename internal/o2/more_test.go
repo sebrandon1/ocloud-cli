@@ -33,6 +33,12 @@ func moreServer(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/O2ims_infrastructureMonitoring/v2/alarms", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, `{"alarms":[{"alarmEventRecordId":"v2-a1"}]}`)
 	})
+	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"managedInfrastructureTemplates":[{"managedInfrastructureTemplateId":"t1","name":"sno"}]}`)
+	})
+	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates/t1/defaults", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, `{"image":"img"}`)
+	})
 	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
 		write(w, `{"subscriptions":[{"subscriptionId":"s1","callback":"https://x"}]}`)
 	})
@@ -68,6 +74,15 @@ func TestMoreGetters(t *testing.T) {
 	}
 	if alarms, err := c.Alarms(ctx, "v2"); err != nil || alarms[0].AlarmEventRecordID != "v2-a1" {
 		t.Errorf("alarms v2 = %v, %v", alarms, err)
+	}
+	if templates, err := c.ManagedInfrastructureTemplates(ctx); err != nil || templates[0].ManagedInfrastructureTemplateID != "t1" {
+		t.Errorf("templates = %v, %v", templates, err)
+	}
+	if defaults, err := c.TemplateDefaults(ctx, "t1"); err != nil || defaults["image"] != "img" {
+		t.Errorf("defaults = %v, %v", defaults, err)
+	}
+	if _, err := c.TemplateDefaults(ctx, "absent"); err == nil {
+		t.Error("absent defaults: expected an error")
 	}
 	if subs, err := c.Subscriptions(ctx); err != nil || subs[0].SubscriptionID != "s1" {
 		t.Errorf("subs = %v, %v", subs, err)

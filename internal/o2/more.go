@@ -127,3 +127,33 @@ func (c *Client) Subscriptions(ctx context.Context) ([]Subscription, error) {
 	err := c.getList(ctx, InventoryPrefix+"/subscriptions", "subscriptions", &out)
 	return out, err
 }
+
+// ArtifactsPrefix is the artifacts API root.
+const ArtifactsPrefix = "/O2ims_infrastructureArtifacts/v1"
+
+// ManagedInfrastructureTemplate is a template the artifacts API serves.
+type ManagedInfrastructureTemplate struct {
+	ManagedInfrastructureTemplateID string         `json:"managedInfrastructureTemplateId" yaml:"managedInfrastructureTemplateId"`
+	Name                            string         `json:"name,omitempty" yaml:"name,omitempty"`
+	Description                     string         `json:"description,omitempty" yaml:"description,omitempty"`
+	Version                         string         `json:"version,omitempty" yaml:"version,omitempty"`
+	ArtifactResourceIDs             []string       `json:"artifactResourceIds,omitempty" yaml:"artifactResourceIds,omitempty"`
+	Extensions                      map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+}
+
+// ManagedInfrastructureTemplates lists the templates.
+func (c *Client) ManagedInfrastructureTemplates(ctx context.Context) ([]ManagedInfrastructureTemplate, error) {
+	var out []ManagedInfrastructureTemplate
+	err := c.getList(ctx, ArtifactsPrefix+"/managedInfrastructureTemplates", "managedInfrastructureTemplates", &out)
+	return out, err
+}
+
+// TemplateDefaults returns one template's defaults document.
+func (c *Client) TemplateDefaults(ctx context.Context, id string) (map[string]any, error) {
+	var out map[string]any
+	path := ArtifactsPrefix + "/managedInfrastructureTemplates/" + url.PathEscape(id) + "/defaults"
+	if err := c.get(ctx, path, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
