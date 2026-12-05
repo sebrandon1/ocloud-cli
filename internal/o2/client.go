@@ -5,6 +5,7 @@
 package o2
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -30,6 +31,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// ServerName overrides the TLS server name, for reaching a service by
+	// IP through a port-forward while still verifying its certificate.
+	ServerName string
 }
 
 // New returns a client with a 30s timeout.
@@ -65,8 +69,33 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	return c.request(ctx, http.MethodGet, path, nil, "", out)
 }
 
-// request performs one call. body nil means no body; contentType is set for
-// writes (application/json, or a patch media type).
+// WithServerName sets the TLS server name to verify, which is how a service
+// reached by IP through a port-forward is still checked against its own
+// certificate, and returns the client for chaining.
+func (c *Client) WithServerName(name string) *Client {
+	c.ServerName = name
+	c.HTTP.Transport = c.transportWithName()
+	return c
+}
+
+// transportWithName returns the transport with the server name applied.
+func (c *Client) transportWithName() http.RoundTripper {
+	transport, ok := c.HTTP.Transport.(*http.Transport)
+	if !ok {
+		transport = http.DefaultTransport.(*http.Transport).Clone()
+	}
+	cloned := transport.Clone()
+	if cloned.TLSClientConfig == nil {
+		cloned.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else {
+		cloned.TLSClientConfig = cloned.TLSClientConfig.Clone()
+	}
+	cloned.TLSClientConfig.ServerName = c.ServerName
+	return cloned
+}
+
+// request performs one call. A nil body means no body; contentType is set
+// for writes (application/json, or a patch media type).
 func (c *Client) request(ctx context.Context, method, path string, body any, contentType string, out any) error {
 	var reader io.Reader
 	if body != nil {
@@ -160,16 +189,30 @@ type Location struct {
 	ParentLocationID string `json:"parentLocationId,omitempty" yaml:"parentLocationId"`
 }
 
+// getList decodes a collection. The O2 API returns a bare JSON array; a
+// wrapped object keyed by name is also accepted, for proxies and older
+// shapes.
 func (c *Client) getList(ctx context.Context, path, key string, out any) error {
-	var wrapper map[string]json.RawMessage
-	if err := c.get(ctx, path, &wrapper); err != nil {
+	var raw json.RawMessage
+	if err := c.get(ctx, path, &raw); err != nil {
 		return err
 	}
-	raw, ok := wrapper[key]
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, out); err != nil {
+			return fmt.Errorf("decoding %s: %w", path, err)
+		}
+		return nil
+	}
+	var wrapper map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &wrapper); err != nil {
+		return fmt.Errorf("decoding %s: %w", path, err)
+	}
+	value, ok := wrapper[key]
 	if !ok {
 		return fmt.Errorf("%s: response has no %q field", path, key)
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
+	if err := json.Unmarshal(value, out); err != nil {
 		return fmt.Errorf("decoding %s: %w", path, err)
 	}
 	return nil

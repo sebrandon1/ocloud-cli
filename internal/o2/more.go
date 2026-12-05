@@ -2,6 +2,7 @@ package o2
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 )
 
@@ -47,7 +48,9 @@ type ClusterResource struct {
 	Elements              map[string]any `json:"elements,omitempty" yaml:"elements,omitempty"`
 }
 
-// ProvisioningRequest is a request seen through the O2 API.
+// ProvisioningRequest is a request seen through the O2 API. The API nests
+// the request fields under provisioningRequestData; the flat fields below
+// are filled from it, and from a flat object for older shapes.
 type ProvisioningRequest struct {
 	ProvisioningRequestID string         `json:"provisioningRequestId" yaml:"provisioningRequestId"`
 	Name                  string         `json:"name,omitempty" yaml:"name,omitempty"`
@@ -55,8 +58,48 @@ type ProvisioningRequest struct {
 	TemplateName          string         `json:"templateName,omitempty" yaml:"templateName,omitempty"`
 	TemplateVersion       string         `json:"templateVersion,omitempty" yaml:"templateVersion,omitempty"`
 	TemplateParameters    map[string]any `json:"templateParameters,omitempty" yaml:"templateParameters,omitempty"`
+	NodeClusterID         string         `json:"nodeClusterId,omitempty" yaml:"nodeClusterId,omitempty"`
+	ResourceIDs           []string       `json:"infrastructureResourceIds,omitempty" yaml:"infrastructureResourceIds,omitempty"`
 	UpdateTime            string         `json:"updateTime,omitempty" yaml:"updateTime,omitempty"`
 	Message               string         `json:"message,omitempty" yaml:"message,omitempty"`
+}
+
+// UnmarshalJSON reads either the nested API shape or a flat object.
+func (p *ProvisioningRequest) UnmarshalJSON(b []byte) error {
+	type flat ProvisioningRequest
+	var top flat
+	if err := json.Unmarshal(b, &top); err != nil {
+		return err
+	}
+	var nested struct {
+		Data struct {
+			ProvisioningRequestID string         `json:"provisioningRequestId"`
+			Name                  string         `json:"name"`
+			Description           string         `json:"description"`
+			TemplateName          string         `json:"templateName"`
+			TemplateVersion       string         `json:"templateVersion"`
+			TemplateParameters    map[string]any `json:"templateParameters"`
+		} `json:"provisioningRequestData"`
+		Resources struct {
+			InfrastructureResourceIDs []string `json:"infrastructureResourceIds"`
+			NodeClusterID             string   `json:"nodeClusterId"`
+		} `json:"provisionedResourceSet"`
+	}
+	if err := json.Unmarshal(b, &nested); err != nil {
+		return err
+	}
+	*p = ProvisioningRequest(top)
+	if nested.Data.ProvisioningRequestID != "" {
+		p.ProvisioningRequestID = nested.Data.ProvisioningRequestID
+		p.Name = nested.Data.Name
+		p.Description = nested.Data.Description
+		p.TemplateName = nested.Data.TemplateName
+		p.TemplateVersion = nested.Data.TemplateVersion
+		p.TemplateParameters = nested.Data.TemplateParameters
+	}
+	p.NodeClusterID = nested.Resources.NodeClusterID
+	p.ResourceIDs = nested.Resources.InfrastructureResourceIDs
+	return nil
 }
 
 // AlarmEventRecord is one alarm.
@@ -135,13 +178,16 @@ const ArtifactsPrefix = "/O2ims_infrastructureArtifacts/v1"
 
 // ManagedInfrastructureTemplate is a template the artifacts API serves.
 type ManagedInfrastructureTemplate struct {
-	ManagedInfrastructureTemplateID string         `json:"managedInfrastructureTemplateId" yaml:"managedInfrastructureTemplateId"`
-	Name                            string         `json:"name,omitempty" yaml:"name,omitempty"`
-	Description                     string         `json:"description,omitempty" yaml:"description,omitempty"`
-	Version                         string         `json:"version,omitempty" yaml:"version,omitempty"`
-	ArtifactResourceIDs             []string       `json:"artifactResourceIds,omitempty" yaml:"artifactResourceIds,omitempty"`
-	Extensions                      map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
+	ArtifactResourceID string         `json:"artifactResourceId" yaml:"artifactResourceId"`
+	Name               string         `json:"name,omitempty" yaml:"name,omitempty"`
+	Description        string         `json:"description,omitempty" yaml:"description,omitempty"`
+	ParameterSchema    map[string]any `json:"parameterSchema,omitempty" yaml:"parameterSchema,omitempty"`
+	Extensions         map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
 }
+
+// ID is the artifact resource id; it exists for commands that predate the
+// field's name.
+func (m ManagedInfrastructureTemplate) ID() string { return m.ArtifactResourceID }
 
 // ManagedInfrastructureTemplates lists the templates.
 func (c *Client) ManagedInfrastructureTemplates(ctx context.Context) ([]ManagedInfrastructureTemplate, error) {

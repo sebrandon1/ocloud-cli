@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -418,5 +418,24 @@ func TestO2AlarmAckAndConfig(t *testing.T) {
 		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", blocker)...)...); err == nil {
 			t.Errorf("%v: expected an error", args)
 		}
+	}
+}
+
+func TestO2ServerNameFlag(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	if err := os.WriteFile(caFile, caPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "https://" + strings.TrimPrefix(srv.URL, "https://")
+	if out := mustRun(t, "o2", "pools", "--endpoint", endpoint, "--o2-ca", caFile, "--o2-server-name", "example.com"); !strings.Contains(out, "(none)") {
+		t.Errorf("server name:\n%s", out)
+	}
+	if _, err := run(t, "o2", "pools", "--endpoint", endpoint, "--o2-ca", caFile, "--o2-server-name", "wrong.example.net"); err == nil {
+		t.Error("wrong server name: expected a verification error")
 	}
 }

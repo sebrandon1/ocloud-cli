@@ -16,7 +16,7 @@ func artifactsServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"managedInfrastructureTemplates":[{"managedInfrastructureTemplateId":"t1","name":"sno-ran-du","version":"v1"}]}`))
+		_, _ = w.Write([]byte(`{"managedInfrastructureTemplates":[{"artifactResourceId":"t1","name":"sno-ran-du","extensions":{"status":"validated"}}]}`))
 	})
 	mux.HandleFunc("/O2ims_infrastructureArtifacts/v1/managedInfrastructureTemplates/t1/defaults", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"clusterImageSetNameRef":"img4.22.1"}`))

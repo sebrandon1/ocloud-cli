@@ -67,3 +67,30 @@ func TestLiveTemplateValidate(t *testing.T) {
 		t.Errorf("template validate: %v\n%s", err, out)
 	}
 }
+
+// TestLiveO2 runs against an O2 endpoint when OCLOUD_LIVE_O2_ENDPOINT is
+// set. Reach it by name, or by IP with OCLOUD_LIVE_O2_SERVER_NAME (for a
+// port-forward) and OCLOUD_LIVE_O2_CA.
+func TestLiveO2(t *testing.T) {
+	endpoint := os.Getenv("OCLOUD_LIVE_O2_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("set OCLOUD_LIVE_O2_ENDPOINT, OCLOUD_LIVE_O2_TOKEN and optionally OCLOUD_LIVE_O2_CA")
+	}
+	flags := []string{"--endpoint", endpoint, "--token", os.Getenv("OCLOUD_LIVE_O2_TOKEN")}
+	if ca := os.Getenv("OCLOUD_LIVE_O2_CA"); ca != "" {
+		flags = append(flags, "--o2-ca", ca)
+	}
+	if name := os.Getenv("OCLOUD_LIVE_O2_SERVER_NAME"); name != "" {
+		flags = append(flags, "--o2-server-name", name)
+	}
+	for _, command := range []string{"locations", "sites", "pools", "resource-types", "clusters", "artifacts"} {
+		out, err := run(t, append([]string{"o2", command}, flags...)...)
+		if err != nil {
+			t.Errorf("o2 %s: %v\n%s", command, err, out)
+			continue
+		}
+		if out == "" {
+			t.Errorf("o2 %s printed nothing", command)
+		}
+	}
+}

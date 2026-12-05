@@ -473,7 +473,16 @@ matches 4.22; pass `--audience` for 5.x per-service audiences. `--token`
 saves a token from an OAuth flow instead.
 
 `--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
-system does not know; there is no skip-verify option. The endpoint is shown
+system does not know; there is no skip-verify option. `--o2-server-name`
+verifies the certificate under its own name when the endpoint is reached by
+IP, such as through `oc port-forward`:
+
+```sh
+oc port-forward -n oran-o2ims svc/resource-server 18443:8443 &
+ocloud o2 pools --endpoint https://127.0.0.1:18443 \
+  --o2-server-name resource-server.oran-o2ims.svc \
+  --o2-ca service-ca.pem --token "$(oc create token test-client -n oran-o2ims)"
+``` The endpoint is shown
 by `hub info` (the Inventory's ingress host, prefixed with `https://`).
 
 `o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster

@@ -354,8 +354,8 @@ func newO2ArtifactsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printO2(cmd, []string{"TEMPLATE ID", "NAME", "VERSION"}, items, func(m o2.ManagedInfrastructureTemplate) []string {
-				return []string{m.ManagedInfrastructureTemplateID, dash(m.Name), dash(m.Version)}
+			return printO2(cmd, []string{"TEMPLATE ID", "NAME", "STATUS"}, items, func(m o2.ManagedInfrastructureTemplate) []string {
+				return []string{m.ArtifactResourceID, dash(m.Name), dash(artifactStatus(m))}
 			})
 		},
 	}
@@ -381,6 +381,12 @@ func newO2ArtifactsCommand() *cobra.Command {
 	}
 	cmd.AddCommand(defaults)
 	return cmd
+}
+
+// artifactStatus is the template's validation extension, when present.
+func artifactStatus(m o2.ManagedInfrastructureTemplate) string {
+	s, _ := m.Extensions["status"].(string)
+	return s
 }
 
 func boolValue(b bool) string {

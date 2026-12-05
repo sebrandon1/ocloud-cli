@@ -34,6 +34,7 @@ func newO2Command(opts *options) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&o2Token, "token", "", "bearer token (default: the one saved by `o2 login`)")
 	cmd.PersistentFlags().StringVar(&o2CachePath, "token-cache", defaultTokenCache(), "where `o2 login` saves its token")
 	cmd.PersistentFlags().StringVar(&o2CA, "o2-ca", "", "PEM CA bundle to trust for the O2 endpoint (for a lab router)")
+	cmd.PersistentFlags().StringVar(&o2ServerName, "o2-server-name", "", "TLS server name to verify when reaching the endpoint by IP, such as through a port-forward")
 	cmd.AddCommand(
 		newO2LoginCommand(opts),
 		newO2LocationsCommand(),
@@ -52,10 +53,11 @@ func newO2Command(opts *options) *cobra.Command {
 }
 
 var (
-	o2Endpoint  string
-	o2Token     string
-	o2CachePath string
-	o2CA        string
+	o2Endpoint   string
+	o2Token      string
+	o2CachePath  string
+	o2CA         string
+	o2ServerName string
 )
 
 // o2Client builds a client from the flags and the token cache.
@@ -81,7 +83,14 @@ func o2Client(_ context.Context, cachePath string) (*o2.Client, error) {
 			return nil, fmt.Errorf("reading --o2-ca: %w", err)
 		}
 	}
-	return o2.NewWithCA(endpoint, token, ca)
+	client, err := o2.NewWithCA(endpoint, token, ca)
+	if err != nil {
+		return nil, err
+	}
+	if o2ServerName != "" {
+		client = client.WithServerName(o2ServerName)
+	}
+	return client, nil
 }
 
 func newO2LoginCommand(opts *options) *cobra.Command {

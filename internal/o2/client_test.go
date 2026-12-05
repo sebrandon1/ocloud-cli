@@ -158,3 +158,54 @@ func pemFor(srv *httptest.Server) []byte {
 func pemEncode(der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
+
+func TestListShapes(t *testing.T) {
+	// The O2 API returns a bare array; a wrapped object is also accepted.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/array":
+			_, _ = w.Write([]byte(`[{"resourcePoolId":"p1"}]`))
+		case "/wrapped":
+			_, _ = w.Write([]byte(`{"resourcePools":[{"resourcePoolId":"p2"}]}`))
+		case "/notalist":
+			_, _ = w.Write([]byte(`{"other":1}`))
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "")
+	var out []ResourcePool
+	if err := c.getList(context.Background(), "/array", "resourcePools", &out); err != nil || len(out) != 1 || out[0].ResourcePoolID != "p1" {
+		t.Errorf("array = %v, %v", out, err)
+	}
+	out = nil
+	if err := c.getList(context.Background(), "/wrapped", "resourcePools", &out); err != nil || out[0].ResourcePoolID != "p2" {
+		t.Errorf("wrapped = %v, %v", out, err)
+	}
+	if err := c.getList(context.Background(), "/notalist", "resourcePools", &out); err == nil || !strings.Contains(err.Error(), `no "resourcePools" field`) {
+		t.Errorf("not a list = %v", err)
+	}
+}
+
+func TestWithServerName(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	c, err := NewWithCA(srv.URL, "", pemFor(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The httptest certificate carries example.com; the override is what
+	// lets a service reached by IP verify under its own name.
+	named := c.WithServerName("example.com")
+	if named.ServerName != "example.com" {
+		t.Errorf("ServerName = %q", named.ServerName)
+	}
+	if _, err := named.ResourcePools(context.Background()); err != nil {
+		t.Errorf("named: %v", err)
+	}
+	// A name the certificate does not carry must fail verification.
+	if _, err := c.WithServerName("wrong.example.net").ResourcePools(context.Background()); err == nil {
+		t.Error("wrong server name: expected a verification error")
+	}
+}
