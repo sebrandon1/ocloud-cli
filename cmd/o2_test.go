@@ -289,8 +289,10 @@ func TestO2ExtraCommandErrors(t *testing.T) {
 	defer srv.Close()
 	cache := filepath.Join(t.TempDir(), "token.yaml")
 	mustRun(t, "o2", "login", "--endpoint", srv.URL, "--token", "t", "--token-cache", cache)
+	useClients(t, verifyHub("t"))
 	for _, args := range [][]string{
 		{"clusters"}, {"clusters", "types"}, {"provisioning", "list"}, {"provisioning", "get", "x"}, {"subscriptions"},
+		{"alarms"}, {"artifacts"}, {"artifacts", "defaults", "t1"},
 	} {
 		if _, err := run(t, append([]string{"o2"}, append(args, "--token-cache", cache)...)...); err == nil {
 			t.Errorf("%v: expected a server error", args)

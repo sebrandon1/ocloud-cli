@@ -457,6 +457,8 @@ ocloud o2 provisioning list
 ocloud o2 provisioning get <id>
 ocloud o2 alarms
 ocloud o2 subscriptions
+ocloud o2 artifacts
+ocloud o2 artifacts defaults <template-id>
 ```
 
 `o2 login` saves a token at mode 600 (default
@@ -472,6 +474,11 @@ by `hub info` (the Inventory's ingress host, prefixed with `https://`).
 `o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster
 (v1), provisioning (v1) and monitoring APIs. The alarms API version comes
 from the O-Cloud Manager profile: `v1` on 4.22, `v2` on 5.x.
+
+`verify cluster --o2-endpoint <url>` also checks that the O2 APIs know the
+cluster: its node cluster (FAIL if missing), cluster resources, alarms and
+subscriptions (WARN when unreachable). The token comes from `o2 login` or
+`--o2-token`; `--o2-ca-file` trusts a lab CA.
 
 The client types follow the OpenAPI specs vendored under `api/o2/spec`
 (release 4.22 and 5.1), refreshed with `hack/o2-sync.sh RELEASE` from an

@@ -157,3 +157,46 @@ func boolValue(b bool) string {
 	}
 	return "no"
 }
+
+func newO2ArtifactsCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "artifacts",
+		Short: "List managed infrastructure templates",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			client, err := o2Client(cmd.Context(), o2CachePath)
+			if err != nil {
+				return err
+			}
+			items, err := client.ManagedInfrastructureTemplates(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return printO2(cmd, []string{"TEMPLATE ID", "NAME", "VERSION"}, items, func(m o2.ManagedInfrastructureTemplate) []string {
+				return []string{m.ManagedInfrastructureTemplateID, dash(m.Name), dash(m.Version)}
+			})
+		},
+	}
+	defaults := &cobra.Command{
+		Use:   "defaults ID",
+		Short: "Print a template's defaults document",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := o2Client(cmd.Context(), o2CachePath)
+			if err != nil {
+				return err
+			}
+			doc, err := client.TemplateDefaults(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if outputFormat(cmd) == cliout.FormatJSON {
+				return cliout.PrintJSON(out, doc)
+			}
+			return yamlx.Print(out, doc)
+		},
+	}
+	cmd.AddCommand(defaults)
+	return cmd
+}
