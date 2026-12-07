@@ -176,6 +176,52 @@ func TestExtraManifestConfigMap(t *testing.T) {
 	}
 }
 
+func TestExtraIPsFromDNS(t *testing.T) {
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.16", "192.0.2.32"},
+		"api-int.spoke.example.com":                        {"192.0.2.32"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.48"},
+	}, nil)
+	ips, warnings := ExtraIPsFromDNS("spoke", labDomain, "192.0.2.16")
+	if strings.Join(ips, ",") != "192.0.2.32,192.0.2.48" || len(warnings) != 0 {
+		t.Errorf("ips = %v, warnings = %v", ips, warnings)
+	}
+
+	// A name that does not resolve is a warning; the rest still render.
+	stubLookup(t, map[string][]string{"api.spoke.example.com": {"192.0.2.32"}}, nil)
+	ips, warnings = ExtraIPsFromDNS("spoke", labDomain, "192.0.2.16")
+	joined := strings.Join(warnings, "; ")
+	if strings.Join(ips, ",") != "192.0.2.32" || len(warnings) != 2 ||
+		!strings.Contains(joined, "console-openshift-console") || !strings.Contains(joined, "does not resolve") {
+		t.Errorf("partial: ips = %v, warnings = %v", ips, warnings)
+	}
+}
+
+func TestExtraIPsConfigMap(t *testing.T) {
+	cm, err := ExtraIPsConfigMap("spoke-extra-ips", "oran-o2ims", []string{"192.0.2.32", "192.0.2.10", "192.0.2.32"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.GetKind() != "ConfigMap" || cm.GetName() != "spoke-extra-ips" || cm.GetNamespace() != "oran-o2ims" {
+		t.Errorf("configmap = %s/%s (%s)", cm.GetNamespace(), cm.GetName(), cm.GetKind())
+	}
+	data, _, _ := unstructured.NestedStringMap(cm.Object, "data")
+	body := data[extraIPManifestsKey]
+	for _, want := range []string{
+		"name: 99-master-extra-ips\n",
+		"ip addr replace 192.0.2.10/32",
+		"ip addr replace 192.0.2.32/32",
+		"After=ovs-configuration.service",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("manifest missing %q:\n%s", want, body)
+		}
+	}
+	if _, err := ExtraIPsConfigMap("x", "ns", []string{"nope"}); err == nil {
+		t.Error("invalid address: expected an error")
+	}
+}
+
 func TestApplyExtraIPs(t *testing.T) {
 	ctx := context.Background()
 	mc, err := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})

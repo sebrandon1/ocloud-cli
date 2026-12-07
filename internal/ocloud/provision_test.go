@@ -181,6 +181,112 @@ func TestPrepareProvision(t *testing.T) {
 	}
 }
 
+func TestSNODNSPreflight(t *testing.T) {
+	ctx := context.Background()
+	values := provisionValues()
+	values.TemplateParameters = map[string]any{
+		"nodeClusterName":           "spoke",
+		"clusterInstanceParameters": map[string]any{"clusterName": "spoke"},
+	}
+	defaults := func(clusterType string) runtime.Object {
+		return cmObj("example-ci-defaults-v1", ctNS, map[string]string{
+			clusterInstanceDefaultsKey: "clusterType: " + clusterType + "\nbaseDomain: example.com\n",
+		})
+	}
+	c := kubetest.Clients([]runtime.Object{defaults("SNO")}, clusterTemplate("True", nil))
+
+	multiNodeShape := map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.32"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.48"},
+	}
+	stubLookup(t, multiNodeShape, nil)
+	warnings := SNODNSPreflight(ctx, c, values)
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "multi-node shape") ||
+		!strings.Contains(warnings[0], "192.0.2.32") || !strings.Contains(warnings[0], "extra-ips") {
+		t.Errorf("warnings = %v", warnings)
+	}
+
+	// Both names on the node: nothing to say.
+	onNode := map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.16"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.16"},
+	}
+	stubLookup(t, onNode, nil)
+	if w := SNODNSPreflight(ctx, c, values); len(w) != 0 {
+		t.Errorf("on the node: %v", w)
+	}
+
+	// One name missing is still worth a warning.
+	stubLookup(t, map[string][]string{"api.spoke.example.com": {"192.0.2.16"}}, nil)
+	if w := SNODNSPreflight(ctx, c, values); len(w) != 1 || !strings.Contains(w[0], "console-openshift-console") {
+		t.Errorf("partial DNS: %v", w)
+	}
+
+	// No DNS at all: nothing to judge.
+	stubLookup(t, nil, nil)
+	if w := SNODNSPreflight(ctx, c, values); len(w) != 0 {
+		t.Errorf("no DNS: %v", w)
+	}
+
+	// A multi-node template is left alone.
+	ha := kubetest.Clients([]runtime.Object{defaults("HighlyAvailable")}, clusterTemplate("True", nil))
+	stubLookup(t, multiNodeShape, nil)
+	if w := SNODNSPreflight(ctx, ha, values); len(w) != 0 {
+		t.Errorf("multi-node template: %v", w)
+	}
+
+	// Answers compare irrespective of order, but a different count is a
+	// different answer.
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.16", "192.0.2.17"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.17", "192.0.2.16"},
+	}, nil)
+	if w := SNODNSPreflight(ctx, c, values); len(w) != 0 {
+		t.Errorf("reordered: %v", w)
+	}
+	stubLookup(t, map[string][]string{
+		"api.spoke.example.com":                            {"192.0.2.32", "192.0.2.33"},
+		"console-openshift-console.apps.spoke.example.com": {"192.0.2.48"},
+	}, nil)
+	if w := SNODNSPreflight(ctx, c, values); len(w) != 1 || !strings.Contains(w[0], "multi-node shape") {
+		t.Errorf("unequal counts: %v", w)
+	}
+
+	// A missing template or a defaults ConfigMap without baseDomain is not
+	// worth a word.
+	stubLookup(t, multiNodeShape, nil)
+	noTemplate := provisionValues()
+	noTemplate.TemplateVersion = "absent"
+	if w := SNODNSPreflight(ctx, c, noTemplate); len(w) != 0 {
+		t.Errorf("no template: %v", w)
+	}
+	noDomain := kubetest.Clients([]runtime.Object{cmObj("example-ci-defaults-v1", ctNS, map[string]string{
+		clusterInstanceDefaultsKey: "clusterType: SNO\n",
+	})}, clusterTemplate("True", nil))
+	if w := SNODNSPreflight(ctx, noDomain, values); len(w) != 0 {
+		t.Errorf("no baseDomain: %v", w)
+	}
+
+	// A template that ships extra manifests is already handling the shape.
+	refs := kubetest.Clients([]runtime.Object{cmObj("example-ci-defaults-v1", ctNS, map[string]string{
+		clusterInstanceDefaultsKey: "clusterType: SNO\nbaseDomain: example.com\nextraManifestsRefs:\n  - name: example-extra-ips\n",
+	})}, clusterTemplate("True", nil))
+	stubLookup(t, multiNodeShape, nil)
+	if w := SNODNSPreflight(ctx, refs, values); len(w) != 0 {
+		t.Errorf("template with extra manifests: %v", w)
+	}
+
+	// Unreadable defaults or an unnamed cluster are not worth an error.
+	if w := SNODNSPreflight(ctx, kubetest.Clients(nil, clusterTemplate("True", nil)), values); len(w) != 0 {
+		t.Errorf("no defaults: %v", w)
+	}
+	nameless := provisionValues()
+	if w := SNODNSPreflight(ctx, c, nameless); len(w) != 0 {
+		// nameless falls back to nodeClusterName "example", which does not resolve.
+		t.Errorf("fallback cluster name: %v", w)
+	}
+}
+
 func TestValidateParametersSchemaProblems(t *testing.T) {
 	noSchema := clusterTemplate("True", nil)
 	unstructured.RemoveNestedField(noSchema.Object, "spec", "templateParameterSchema")

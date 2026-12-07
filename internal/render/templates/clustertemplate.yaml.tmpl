@@ -65,6 +65,12 @@ data:
         namespace: open-cluster-management
     cpuPartitioningMode: None
     holdInstallation: false
+{{- if .ExtraIPsConfigMap }}
+    # Copied into the cluster before install, so the node answers on the
+    # addresses its DNS records point at from the first boot.
+    extraManifestsRefs:
+      - name: {{ json .ExtraIPsConfigMap }}
+{{- end }}
 {{ template "nodes" . }}
 ---
 apiVersion: v1

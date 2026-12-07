@@ -256,6 +256,28 @@ Manager makes them immutable once the template is validated, so `scaffold`
 refuses to change a validated template or its ConfigMaps. Render a new
 `version` instead.
 
+`--from-dns` and `--extra-ips` cover lab DNS written for a multi-node install:
+an SNO has no VIPs, so `api`, `api-int` and the console name must resolve to
+the node itself.
+
+```sh
+ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip>
+ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip> --cluster <cluster>
+ocloud template scaffold -f values.yaml --extra-ips <api-vip>,<ingress-vip>
+```
+
+`--from-dns` resolves the three names and renders every address that is not
+the node's. It resolves the `--cluster` name, which defaults to the values
+name — the DNS records carry the cluster's name, not the template's, so pass
+`--cluster` when the two differ. `--extra-ips` takes the addresses directly,
+for when they are known but not yet in DNS. Either way the addresses become an
+extra-manifests ConfigMap the template references through
+`extraManifestsRefs`; O-Cloud Manager copies it into the cluster before
+install, where a oneshot unit re-adds each address on `br-ex` after
+`ovs-configuration.service`. A lookup failure is a warning, not an error, so
+an offline render still works. For a cluster that is already installed,
+`ocloud lab extra-ips` is the day-2 equivalent.
+
 ### `ocloud template list`, `show`, `schema`, `validate`, `bump`
 
 Managing templates on the hub:
@@ -305,6 +327,13 @@ request name is a UUID. It comes from `uuid` in the values file, or the
 existing request for the same cluster, or `.ocloud/state.yaml` next to the
 values file, or it is newly generated and saved there. Re-running `create`
 is safe, and a request whose spec differs from the file is refused.
+
+For a single-node template, `create` also resolves `api` and the console name
+and warns when they answer on different addresses: that is the multi-node
+shape, and an SNO can only serve both if the node carries them, so the hub
+would fail to import the cluster. The warning names the addresses and points
+at `ocloud template scaffold --from-dns` and `ocloud lab extra-ips`. It never
+blocks the create — the names may resolve only later.
 
 `status` shows on one screen:
 - the phase and every condition
