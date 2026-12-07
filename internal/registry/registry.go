@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // manifestTypes are the manifest media types a release image may use.
@@ -101,7 +103,8 @@ type Client struct {
 
 // New returns a client with a 30s timeout and system TLS roots.
 func New(creds Credentials) *Client {
-	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second}, Creds: creds, Scheme: "https"}
+	return &Client{HTTP: &http.Client{Timeout: 30 * time.Second, Transport: trace.HTTP(http.DefaultTransport)},
+		Creds: creds, Scheme: "https"}
 }
 
 // Head returns the digest of an image manifest, ErrNotFound if the registry

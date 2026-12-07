@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 func TestParseRef(t *testing.T) {
@@ -205,5 +208,30 @@ func TestHeadRetryFails(t *testing.T) {
 	c.Scheme = "http"
 	if _, err := c.Head(context.Background(), host+"/ocp/release:1"); err == nil {
 		t.Error("expected an error")
+	}
+}
+
+func TestTrace(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv, c := fakeRegistry(t, "Bearer")
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if _, err := c.Head(context.Background(), image(srv, ":4.22.1")); err != nil {
+		t.Fatal(err)
+	}
+	trace.Flush()
+	got := b.String()
+	for _, want := range []string{
+		"→ HEAD " + srv.URL + "/v2/ocp/release/manifests/4.22.1",
+		"→ GET " + srv.URL + "/token",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	for _, secret := range []string{"scope=", "user:pass", "Bearer tok"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%q leaked into %q", secret, got)
+		}
 	}
 }

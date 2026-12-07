@@ -16,10 +16,18 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // run executes the CLI with args and returns stdout and the error.
 func run(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	out, _, err := runStreams(t, args...)
+	return out, err
+}
+
+// runStreams executes the CLI and returns stdout, stderr and the error.
+func runStreams(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
 	root := NewRootCommand("test")
 	var out, errOut bytes.Buffer
@@ -27,7 +35,7 @@ func run(t *testing.T, args ...string) (string, error) {
 	root.SetErr(&errOut)
 	root.SetArgs(args)
 	err := root.ExecuteContext(context.Background())
-	return out.String(), err
+	return out.String(), errOut.String(), err
 }
 
 func mustRun(t *testing.T, args ...string) string {
@@ -60,6 +68,46 @@ func TestVersion(t *testing.T) {
 func TestVersionFlag(t *testing.T) {
 	if got := mustRun(t, "--version"); got != "ocloud version test\n" {
 		t.Errorf("--version output = %q", got)
+	}
+}
+
+func TestVerboseFlag(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	root := NewRootCommand("test")
+	f := root.PersistentFlags().Lookup("verbose")
+	if f == nil || f.Shorthand != "v" {
+		t.Fatalf("verbose flag = %+v", f)
+	}
+	// -v is verbose now, so cobra gives --version no shorthand.
+	root.InitDefaultVersionFlag()
+	if vf := root.Flags().Lookup("version"); vf == nil || vf.Shorthand != "" {
+		t.Errorf("version flag = %+v", vf)
+	}
+
+	// -v at the root is verbose, not --version.
+	if got, err := run(t, "version", "-v"); err != nil || got != "ocloud version test\n" {
+		t.Errorf("version -v = %q, %v", got, err)
+	}
+	if !trace.Enabled() {
+		t.Error("-v did not turn tracing on")
+	}
+	if _, _, err := runStreams(t, "version"); err != nil || trace.Enabled() {
+		t.Errorf("without -v: err=%v, tracing=%v", err, trace.Enabled())
+	}
+}
+
+func TestVerboseKeepsStdoutClean(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	out, stderr, err := runStreams(t, "version", "-o", "json", "-v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result versionResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Version != "test" {
+		t.Errorf("stdout with -v = %q, %v", out, err)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing traced for `version`", stderr)
 	}
 }
 

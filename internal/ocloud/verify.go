@@ -18,6 +18,7 @@ import (
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // Condition types and labels the verify checks read.
@@ -78,7 +79,7 @@ var DefaultHTTPProbe HTTPProbe = func(ctx context.Context, url string) (int, err
 	if err != nil {
 		return 0, err
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: trace.HTTP(http.DefaultTransport)}).Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -330,10 +331,10 @@ func HTTPProbeWithCA(ca []byte) (HTTPProbe, error) {
 		if err != nil {
 			return 0, err
 		}
-		resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{
+		resp, err := (&http.Client{Timeout: 10 * time.Second, Transport: trace.HTTP(&http.Transport{TLSClientConfig: &tls.Config{
 			RootCAs:    pool,
 			MinVersion: tls.VersionTLS12,
-		}}}).Do(req)
+		}})}).Do(req)
 		if err != nil {
 			return 0, err
 		}

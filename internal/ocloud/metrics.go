@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // observabilityNamespace holds ACM's query proxy.
@@ -87,7 +88,7 @@ func (t *Thanos) client() *http.Client {
 	if t.HTTP != nil {
 		return t.HTTP
 	}
-	return &http.Client{Timeout: 30 * time.Second}
+	return &http.Client{Timeout: 30 * time.Second, Transport: trace.HTTP(http.DefaultTransport)}
 }
 
 // VerifyMetrics checks that ACM Observability has series for the cluster,

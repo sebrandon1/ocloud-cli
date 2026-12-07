@@ -4,6 +4,7 @@ package kube
 import (
 	"bytes"
 	"fmt"
+	"net/http"
 	"os"
 
 	"k8s.io/client-go/discovery"
@@ -11,6 +12,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // Clients bundles the clients ocloud uses against the hub.
@@ -74,6 +77,8 @@ func New(kubeconfig, kubeContext, caFile string) (*Clients, error) {
 		cfg.QPS, cfg.Burst = 50, 100
 	}
 
+	Traced(cfg)
+
 	k, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("creating kubernetes client: %w", err)
@@ -90,6 +95,18 @@ func New(kubeconfig, kubeContext, caFile string) (*Clients, error) {
 		Context:   ctxName,
 		Namespace: ns,
 	}, nil
+}
+
+// Traced makes cfg's transport report each request to the -v trace, preserving
+// any transport wrapper already set.
+func Traced(cfg *rest.Config) {
+	inner := cfg.WrapTransport
+	cfg.WrapTransport = func(rt http.RoundTripper) http.RoundTripper {
+		if inner != nil {
+			rt = inner(rt)
+		}
+		return trace.RoundTripper(rt)
+	}
 }
 
 // ServerVersion returns the API server's GitVersion.

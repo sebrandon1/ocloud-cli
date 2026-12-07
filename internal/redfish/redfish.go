@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // Client talks to one BMC.
@@ -46,7 +48,7 @@ func New(address, username, password string, insecureTLS bool) (*Client, error) 
 		systemPath: systemPath,
 		username:   username,
 		password:   password,
-		http:       &http.Client{Transport: transport, Timeout: 30 * time.Second},
+		http:       &http.Client{Transport: trace.HTTP(transport), Timeout: 30 * time.Second},
 	}, nil
 }
 

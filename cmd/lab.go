@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -134,6 +135,7 @@ This is a lab workaround; the clean fix is proper DNS records.`,
 			if err != nil {
 				return fmt.Errorf("reading the spoke kubeconfig: %w", err)
 			}
+			kube.Traced(cfg)
 			spoke, err := spokeDynamic(cfg)
 			if err != nil {
 				return err
