@@ -174,7 +174,7 @@ func TestFirmwareCatalogCommands(t *testing.T) {
 	csv := kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v5.1.0", map[string]any{
 		"spec": map[string]any{"version": "5.1.0"}, "status": map[string]any{"phase": "Succeeded"},
 	})
-	catalog := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "", "dell", map[string]any{
+	catalog := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "oran-o2ims", "dell", map[string]any{
 		"spec": map[string]any{"images": []any{
 			map[string]any{"name": "dell-bios-2.7.5", "component": "bios", "version": "2.7.5"},
 		}},
@@ -182,7 +182,7 @@ func TestFirmwareCatalogCommands(t *testing.T) {
 	})
 	useClients(t, kubetest.Clients([]runtime.Object{}, csv, catalog))
 	out := mustRun(t, "firmware", "catalog", "list")
-	if !strings.Contains(out, "dell") || !strings.Contains(out, "1") {
+	if !strings.Contains(out, "dell") || !strings.Contains(out, "NAMESPACE") || !strings.Contains(out, "oran-o2ims") {
 		t.Errorf("list:\n%s", out)
 	}
 	var catalogs []ocloud.FirmwareCatalogInfo
@@ -195,6 +195,12 @@ func TestFirmwareCatalogCommands(t *testing.T) {
 	out = mustRun(t, "firmware", "catalog", "show", "dell")
 	if !strings.Contains(out, "dell-bios-2.7.5") || !strings.Contains(out, "valid=true") {
 		t.Errorf("show:\n%s", out)
+	}
+	// The namespace defaults to the one O-Cloud Manager is installed in.
+	mustRun(t, "firmware", "catalog", "show", "dell", "-n", "oran-o2ims")
+	if _, err := run(t, "firmware", "catalog", "show", "dell", "-n", "other-ns"); err == nil ||
+		!strings.Contains(err.Error(), "found in oran-o2ims") {
+		t.Errorf("other namespace: %v", err)
 	}
 	mustRun(t, "firmware", "catalog", "show", "dell", "-o", "json")
 	mustRun(t, "firmware", "catalog", "show", "dell", "-o", "yaml")

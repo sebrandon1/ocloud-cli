@@ -146,3 +146,10 @@ func DetectOCM(ctx context.Context, dyn dynamic.Interface) (Component, []string)
 	}
 	return comp, warnings
 }
+
+// OCMNamespace is the namespace O-Cloud Manager is installed in, the default
+// for the namespaced resources it ships.
+func OCMNamespace(ctx context.Context, dyn dynamic.Interface) string {
+	comp, _ := DetectOCM(ctx, dyn)
+	return comp.Namespace
+}

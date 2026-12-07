@@ -328,7 +328,7 @@ func TestHardwareProfileExamples(t *testing.T) {
 
 func TestFirmwareCatalogs(t *testing.T) {
 	ctx := context.Background()
-	catalog := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "", "dell", map[string]any{
+	catalog := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "oran-o2ims", "dell", map[string]any{
 		"spec": map[string]any{"images": []any{
 			map[string]any{"name": "dell-bios-2.7.5", "component": "bios", "version": "2.7.5"},
 			"not-a-map",
@@ -343,20 +343,36 @@ func TestFirmwareCatalogs(t *testing.T) {
 	if err != nil || len(catalogs) != 1 {
 		t.Fatalf("catalogs = %+v, %v", catalogs, err)
 	}
+	if catalogs[0].Namespace != "oran-o2ims" {
+		t.Errorf("namespace = %q", catalogs[0].Namespace)
+	}
 	if len(catalogs[0].Images) != 1 || catalogs[0].Images[0].Component != "bios" || catalogs[0].Status["dell-bios-2.7.5"] != "valid=true" {
 		t.Errorf("catalog = %+v", catalogs[0])
 	}
-	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "dell"); err != nil {
+	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "oran-o2ims", "dell"); err != nil {
 		t.Errorf("get: %v", err)
 	}
-	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "absent"); err == nil || !strings.Contains(err.Error(), "no FirmwareCatalog") {
+	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "oran-o2ims", "absent"); err == nil || !strings.Contains(err.Error(), "no FirmwareCatalog absent in namespace oran-o2ims") {
 		t.Errorf("absent: %v", err)
+	}
+	// A namespaced Get reports a catalog in another namespace as missing, so
+	// the error says where it was found.
+	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "other-ns", "dell"); err == nil || !strings.Contains(err.Error(), "found in oran-o2ims") {
+		t.Errorf("other namespace: %v", err)
+	}
+	// A miss whose cluster-wide lookup also fails still names the namespace.
+	if _, err := GetFirmwareCatalog(ctx, failingList(t, "firmwarecatalogs"), "oran-o2ims", "dell"); err == nil ||
+		!strings.Contains(err.Error(), "no FirmwareCatalog dell in namespace oran-o2ims") {
+		t.Errorf("miss with failed lookup: %v", err)
 	}
 	if _, err := ListFirmwareCatalogs(ctx, failingList(t, "firmwarecatalogs")); err == nil {
 		t.Error("list error: expected an error")
 	}
-	second := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "", "a-catalog", nil)
-	if catalogs, err := ListFirmwareCatalogs(ctx, kubetest.Clients(nil, catalog, second).Dyn); err != nil || len(catalogs) != 2 || catalogs[0].Name != "a-catalog" {
+	// The namespace sorts first, then the name within it.
+	sameNS := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "oran-o2ims", "abc", nil)
+	otherNS := kubetest.Obj("clcm.openshift.io/v1alpha1", "FirmwareCatalog", "zzz-ns", "a-catalog", nil)
+	if catalogs, err := ListFirmwareCatalogs(ctx, kubetest.Clients(nil, catalog, otherNS, sameNS).Dyn); err != nil ||
+		len(catalogs) != 3 || catalogs[0].Name != "abc" || catalogs[1].Name != "dell" || catalogs[2].Name != "a-catalog" {
 		t.Errorf("sorted = %+v, %v", catalogs, err)
 	}
 	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
@@ -366,7 +382,7 @@ func TestFirmwareCatalogs(t *testing.T) {
 	d.PrependReactor("get", "firmwarecatalogs", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(kube.GVRFirmwareCatalog.GroupResource(), "", nil)
 	})
-	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "dell"); err == nil {
+	if _, err := GetFirmwareCatalog(ctx, c.Dyn, "oran-o2ims", "dell"); err == nil {
 		t.Error("get error: expected an error")
 	}
 }

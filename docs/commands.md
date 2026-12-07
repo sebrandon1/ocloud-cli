@@ -479,12 +479,19 @@ ocloud hwprofile delete example-sno --confirm
 ## firmware
 
 ```sh
-ocloud firmware catalog list      # 5.x only
-ocloud firmware catalog show dell-xr8620t
+ocloud firmware catalog list                          # 5.x only, every namespace
+ocloud firmware catalog show dell-xr8620t             # in the O-Cloud Manager namespace
+ocloud firmware catalog show dell-xr8620t -n oran-o2ims
 ```
 
 `firmware catalog` reads the `FirmwareCatalog` CRD, which exists only in
 O-Cloud Manager 5.x. On 4.22 the command says so and exits non-zero.
+
+The catalog is namespaced: each namespace holds the catalog its
+HardwareProfiles reference. `show` looks in `-n`, defaulting to the namespace
+O-Cloud Manager is installed in; when the name is not there, the error says
+where it was found. `list` stays cluster-wide and its `NAMESPACE` column says
+which namespace each catalog belongs to.
 
 ## lab (lab-only)
 
