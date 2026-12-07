@@ -5,7 +5,25 @@ It inspects the installation on an OpenShift hub, onboards bare-metal servers,
 validates ClusterTemplates, provisions clusters through ProvisioningRequests,
 and talks to the O2 IMS REST APIs.
 
+## Install
+
+[Releases](https://github.com/sebrandon1/ocloud-cli/releases) carry tarballs
+for linux and macOS, amd64 and arm64, with a `SHA256SUMS` beside them:
+
+```sh
+tar xzf ocloud_v1.0.0_linux_amd64.tar.gz
+./ocloud version
+```
+
+Or build from source with the Go toolchain:
+
+```sh
+go install github.com/sebrandon1/ocloud-cli@latest
+```
+
 ## Build
+
+For working on the repository:
 
 ```sh
 make build
