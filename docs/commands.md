@@ -31,6 +31,13 @@ ocloud hub info --kubeconfig ~/.kube/config
 ocloud hub info --ca-file /path/to/hub-ca.pem -o json
 ```
 
+The report is grouped under `Hub`, `Components`, `Inventory` and `Pods`.
+Pods that have already completed, such as the cleanup jobs the operator
+schedules, are counted in the `Pods` line and left out of the table; add
+`--completed` to list them. The `NODE` column appears only when the pods run
+on more than one node, so a single-node hub does not repeat the same host
+name on every row.
+
 A partially installed hub still produces a report: a missing component is
 shown as not found and a warning is written to stderr. The command exits
 non-zero only when the API server cannot be reached.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -158,5 +159,140 @@ func TestHubInfoEmptyPods(t *testing.T) {
 	out := mustRun(t, "hub", "info")
 	if !strings.Contains(out, "(none)") {
 		t.Errorf("empty-pod table =\n%s", out)
+	}
+}
+
+// hubPod is one pod of the fake O-Cloud Manager namespace.
+func hubPod(name, node string, phase corev1.PodPhase, ready bool) *corev1.Pod {
+	status := corev1.PodStatus{Phase: phase}
+	if ready {
+		status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	}
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "oran-o2ims", Labels: map[string]string{"app": "o2ims"}},
+		Spec:       corev1.PodSpec{NodeName: node},
+		Status:     status,
+	}
+}
+
+func useHubPods(t *testing.T, pods ...runtime.Object) {
+	t.Helper()
+	prev := newClients
+	newClients = func(_, _, _ string) (*kube.Clients, error) { return kubetest.Clients(pods), nil }
+	t.Cleanup(func() { newClients = prev })
+}
+
+func TestHubInfoHidesCompletedPods(t *testing.T) {
+	useHubPods(t,
+		hubPod("o2ims-server", "node-a", corev1.PodRunning, true),
+		hubPod("cleanup-job", "node-a", corev1.PodSucceeded, false),
+	)
+
+	out := mustRun(t, "hub", "info")
+	if strings.Contains(out, "cleanup-job") {
+		t.Errorf("completed pod listed without --completed:\n%s", out)
+	}
+	if !strings.Contains(out, "1 completed job hidden") {
+		t.Errorf("summary does not report the hidden job:\n%s", out)
+	}
+	if !strings.Contains(out, "Pods  1 ready") {
+		t.Errorf("summary does not count ready pods:\n%s", out)
+	}
+
+	out = mustRun(t, "hub", "info", "--completed")
+	if !strings.Contains(out, "cleanup-job") {
+		t.Errorf("--completed did not list the completed pod:\n%s", out)
+	}
+	if strings.Contains(out, "hidden") {
+		t.Errorf("--completed still reports hidden jobs:\n%s", out)
+	}
+
+	// Two hidden jobs read in the plural.
+	useHubPods(t,
+		hubPod("o2ims-server", "node-a", corev1.PodRunning, true),
+		hubPod("cleanup-job-1", "node-a", corev1.PodSucceeded, false),
+		hubPod("cleanup-job-2", "node-a", corev1.PodSucceeded, false),
+	)
+	if out := mustRun(t, "hub", "info"); !strings.Contains(out, "2 completed jobs hidden") {
+		t.Errorf("plural summary =\n%s", out)
+	}
+}
+
+// A pod that is not ready yet makes the summary say how many of the listed
+// pods are ready.
+func TestHubInfoPartiallyReady(t *testing.T) {
+	useHubPods(t,
+		hubPod("ready", "node-a", corev1.PodRunning, true),
+		hubPod("pending", "node-a", corev1.PodPending, false),
+	)
+	if out := mustRun(t, "hub", "info"); !strings.Contains(out, "1 of 2 ready") {
+		t.Errorf("partially-ready summary =\n%s", out)
+	}
+}
+
+// A pod with no node assigned must not add a host name to the summary.
+func TestHubInfoPodWithoutNode(t *testing.T) {
+	useHubPods(t, hubPod("pending", "", corev1.PodPending, false))
+	out := mustRun(t, "hub", "info")
+	if strings.Contains(out, "all on") || strings.Contains(out, "on 0 nodes") {
+		t.Errorf("summary names a node for an unscheduled pod:\n%s", out)
+	}
+}
+
+// Every write between the header and the last table propagates its error.
+func TestPrintHubInfoWriteErrors(t *testing.T) {
+	info := &ocloud.HubInfo{
+		Context:       "ctx",
+		ServerVersion: "v1.35.9",
+		Inventory:     &ocloud.InventoryInfo{Name: "default", Ready: true},
+		Pods: []ocloud.PodInfo{
+			{Name: "a", Phase: "Running", Ready: true, Node: "node-a"},
+			{Name: "b", Phase: "Running", Ready: true, Node: "node-b"},
+		},
+	}
+	// Fail at each successive write until the whole report goes through, so
+	// every error path is taken. tabwriter flushes line by line, hence the
+	// upper bound rather than a fixed count.
+	failed := 0
+	for after := 0; after < 1000; after++ {
+		cmd := &cobra.Command{}
+		cmd.SetOut(&failingWriter{after: after})
+		if err := printHubInfo(cmd, info, false); err == nil {
+			break
+		}
+		failed++
+	}
+	if failed < 8 {
+		t.Errorf("only %d write positions returned an error", failed)
+	}
+}
+
+func TestHubInfoPodNodeColumn(t *testing.T) {
+	useHubPods(t,
+		hubPod("a", "node-a", corev1.PodRunning, true),
+		hubPod("b", "node-b", corev1.PodRunning, true),
+	)
+	out := mustRun(t, "hub", "info")
+	if !strings.Contains(out, "NODE") || !strings.Contains(out, "on 2 nodes") {
+		t.Errorf("multi-node hub hides the node column:\n%s", out)
+	}
+
+	useHubPods(t, hubPod("a", "node-a", corev1.PodRunning, true))
+	out = mustRun(t, "hub", "info")
+	if strings.Contains(out, "NODE") {
+		t.Errorf("single-node hub still prints a node column:\n%s", out)
+	}
+	if !strings.Contains(out, "all on node-a") {
+		t.Errorf("summary does not name the single node:\n%s", out)
+	}
+}
+
+func TestHubInfoSectionHeadings(t *testing.T) {
+	useFakeHub(t)
+	out := mustRun(t, "hub", "info")
+	for _, want := range []string{"Hub  ", "Kubernetes", "Components\n", "Inventory\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
 	}
 }
