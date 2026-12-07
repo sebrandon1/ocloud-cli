@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -10,7 +11,9 @@ import (
 //	OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub \
 //	  OCLOUD_LIVE_CA=./hub-ca.pem go test ./cmd -run TestLive
 //
-// They use only read-only commands.
+// They use only read-only commands. TestLiveTemplateValidate,
+// TestLiveVerifyCluster and TestLiveO2 need the extra variables named in
+// their comments.
 func liveFlags(t *testing.T) []string {
 	t.Helper()
 	if os.Getenv("OCLOUD_LIVE") != "1" {
@@ -40,6 +43,8 @@ func TestLiveReadOnlyCommands(t *testing.T) {
 		{"nar", "list"},
 		{"node", "list"},
 		{"firmware", "catalog", "list"}, // 5.x hubs only; a clean 4.22 refusal is fine
+		// The walkthrough's onboarding step, against the example hierarchy.
+		{"infra", "apply", "--dry-run", "-f", filepath.Join("..", "examples", "lab.yaml")},
 	} {
 		out, err := run(t, append(args, flags...)...)
 		allowedFailure := len(args) > 1 && (args[1] == "catalog" ||
@@ -65,6 +70,33 @@ func TestLiveTemplateValidate(t *testing.T) {
 	out, err := run(t, append([]string{"template", "validate", ref, "--skip-image-check"}, flags...)...)
 	if err != nil {
 		t.Errorf("template validate: %v\n%s", err, out)
+	}
+}
+
+// TestLiveVerifyCluster runs the walkthrough's proof step against a cluster
+// that O-Cloud Manager provisioned. Set OCLOUD_LIVE_CLUSTER to its name;
+// OCLOUD_LIVE_NODE_IP and OCLOUD_LIVE_CONSOLE_CA enable the certificate
+// comparison and the console check. verify exits non-zero on any FAIL, so a
+// clean exit is the assertion.
+func TestLiveVerifyCluster(t *testing.T) {
+	flags := liveFlags(t)
+	cluster := os.Getenv("OCLOUD_LIVE_CLUSTER")
+	if cluster == "" {
+		t.Skip("set OCLOUD_LIVE_CLUSTER=<cluster> to run the verify checks")
+	}
+	args := []string{"verify", "cluster", cluster}
+	if ip := os.Getenv("OCLOUD_LIVE_NODE_IP"); ip != "" {
+		args = append(args, "--node-ip", ip)
+	}
+	if ca := os.Getenv("OCLOUD_LIVE_CONSOLE_CA"); ca != "" {
+		args = append(args, "--console-ca", ca)
+	}
+	out, err := run(t, append(args, flags...)...)
+	if err != nil {
+		t.Errorf("verify cluster: %v\n%s", err, out)
+	}
+	if out == "" {
+		t.Error("verify cluster printed no checks")
 	}
 }
 
