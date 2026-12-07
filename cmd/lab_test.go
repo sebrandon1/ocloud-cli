@@ -98,7 +98,7 @@ func TestLabExtraIPsApplySuccess(t *testing.T) {
 	if !strings.Contains(out, "MachineConfig") {
 		t.Errorf("apply:\n%s", out)
 	}
-	if _, err := spoke.Dyn.Resource(kube.GVRMachineConfig).Get(context.Background(), "99-master-extra-ips-spoke", metav1.GetOptions{}); err != nil {
+	if _, err := spoke.Dyn.Resource(kube.GVRMachineConfig).Get(context.Background(), "99-master-extra-ips", metav1.GetOptions{}); err != nil {
 		t.Errorf("MachineConfig not created: %v", err)
 	}
 	if len(configs) != 1 || configs[0].Host != "https://api.spoke.example.com:6443" || configs[0].WrapTransport == nil {

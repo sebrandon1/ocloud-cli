@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
+	sigsyaml "sigs.k8s.io/yaml"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 )
@@ -129,9 +130,24 @@ func TestExtraIPMachineConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mc.GetName() != "99-master-extra-ips-spoke" ||
+	if mc.GetName() != "99-master-extra-ips" ||
 		mc.GetLabels()["machineconfiguration.openshift.io/role"] != "master" {
 		t.Errorf("metadata = %v", mc.Object["metadata"])
+	}
+	// The day-0 and day-2 forms must agree on the name, or applying the day-2
+	// form to a cluster provisioned with --from-dns adds a second
+	// MachineConfig that declares the same unit.
+	cm, err := ExtraIPsConfigMap("spoke-extra-ips", "ns", []string{"192.0.2.10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _, _ := unstructured.NestedString(cm.Object, "data", "99-master-extra-ips.yaml")
+	var day0 map[string]any
+	if err := sigsyaml.Unmarshal([]byte(body), &day0); err != nil {
+		t.Fatal(err)
+	}
+	if name, _, _ := unstructured.NestedString(day0, "metadata", "name"); name != mc.GetName() {
+		t.Errorf("day-0 name %q != day-2 name %q", name, mc.GetName())
 	}
 	units, _, _ := unstructured.NestedSlice(mc.Object, "spec", "config", "systemd", "units")
 	if len(units) != 1 {
