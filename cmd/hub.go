@@ -22,7 +22,10 @@ func newHubCommand(opts *options) *cobra.Command {
 }
 
 func newHubInfoCommand(opts *options) *cobra.Command {
-	var namespace string
+	var (
+		namespace string
+		completed bool
+	)
 	cmd := &cobra.Command{
 		Use:   "info",
 		Short: "Report the O-Cloud Manager CSV, ACM/MCE, pods and the Inventory CR",
@@ -39,9 +42,10 @@ func newHubInfoCommand(opts *options) *cobra.Command {
 			for _, warning := range info.Warnings {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", warning)
 			}
-			return printHubInfo(cmd, info)
+			return printHubInfo(cmd, info, completed)
 		},
 	}
 	cmd.Flags().StringVar(&namespace, "namespace", ocloud.DefaultOCMNamespace, "namespace of the O-Cloud Manager operator")
+	cmd.Flags().BoolVar(&completed, "completed", false, "also list pods that have completed, such as cleanup jobs")
 	return cmd
 }
