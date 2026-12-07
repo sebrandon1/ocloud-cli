@@ -102,9 +102,16 @@ func contains(items []string, want string) bool { return slices.Contains(items, 
 // ExtraIPMachineConfig renders the master MachineConfig that re-adds the
 // extra /32 addresses on br-ex after OVN-Kubernetes rebuilds the bridge,
 // and ARPs for them so the network forgets the old MAC.
+//
+// The name matches the one the day-0 ConfigMap form uses, so applying this to
+// a cluster provisioned with --from-dns updates that MachineConfig instead of
+// adding a second one that declares the same unit.
 func ExtraIPMachineConfig(cluster string, ips []string) (*unstructured.Unstructured, error) {
-	return extraIPMachineConfig("99-master-extra-ips-"+cluster, cluster, ips)
+	return extraIPMachineConfig(extraIPMachineConfigName, cluster, ips)
 }
+
+// extraIPMachineConfigName is the MachineConfig both forms render.
+const extraIPMachineConfigName = "99-master-extra-ips"
 
 // extraIPManifestsKey is the key the MachineConfig is expected under in an
 // extra-manifests ConfigMap.
@@ -116,7 +123,7 @@ const extraIPManifestsKey = "99-master-extra-ips.yaml"
 // before install, so the addresses answer before ACM imports the cluster and
 // no second reboot is needed.
 func ExtraIPsConfigMap(cmName, namespace string, ips []string) (*unstructured.Unstructured, error) {
-	mc, err := extraIPMachineConfig("99-master-extra-ips", cmName, ips)
+	mc, err := extraIPMachineConfig(extraIPMachineConfigName, cmName, ips)
 	if err != nil {
 		return nil, err
 	}

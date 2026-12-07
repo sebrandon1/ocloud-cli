@@ -193,6 +193,25 @@ func TestManagedClusterImportFailure(t *testing.T) {
 		strings.Contains(s.Progress(), "import failed") {
 		t.Errorf("unreported import: %+v, progress %q", s.ManagedCluster, s.Progress())
 	}
+
+	// ACM reports the condition as False while the import simply waits for
+	// the spoke API, which is the whole installation, not a failure.
+	objs[len(objs)-1] = kubetest.Obj("cluster.open-cluster-management.io/v1", "ManagedCluster", "", "example", map[string]any{
+		"status": map[string]any{"conditions": []any{
+			map[string]any{
+				"type": conditionMCImport, "status": "False", "reason": reasonMCImportPending,
+				"message": "Wait for importing",
+			},
+		}},
+	})
+	s, err = GetProvisionStatus(context.Background(), kubetest.Clients(nil, objs...).Dyn, prUUID, p422)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ManagedCluster.ImportFailed() || s.ManagedCluster.Guidance != "" ||
+		strings.Contains(s.Progress(), "import failed") {
+		t.Errorf("waiting import reported as failed: %+v, progress %q", s.ManagedCluster, s.Progress())
+	}
 }
 
 func TestGetProvisionStatusEarly(t *testing.T) {

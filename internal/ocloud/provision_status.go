@@ -67,15 +67,23 @@ type ManagedClusterStatus struct {
 	Available       string `json:"available" yaml:"available"`
 	Joined          string `json:"joined" yaml:"joined"`
 	ImportSucceeded string `json:"importSucceeded,omitempty" yaml:"importSucceeded,omitempty"`
+	ImportReason    string `json:"importReason,omitempty" yaml:"importReason,omitempty"`
 	ImportMessage   string `json:"importMessage,omitempty" yaml:"importMessage,omitempty"`
 	Guidance        string `json:"guidance,omitempty" yaml:"guidance,omitempty"`
 	TemplateID      string `json:"templateId,omitempty" yaml:"templateId,omitempty"`
 }
 
+// reasonMCImportPending is the condition reason ACM sets while the import has
+// simply not started yet. It reports the condition as False, but nothing has
+// failed: the import waits for the spoke API to answer.
+const reasonMCImportPending = "ManagedClusterWaitForImporting"
+
 // ImportFailed reports whether ACM has failed to import the cluster, which
-// leaves the ProvisioningRequest short of ConfigurationApplied.
+// leaves the ProvisioningRequest short of ConfigurationApplied. A condition
+// that is False only because the import is still waiting is not a failure;
+// during a normal install it stays that way for the whole installation.
 func (m *ManagedClusterStatus) ImportFailed() bool {
-	return m.ImportSucceeded == string(metav1.ConditionFalse)
+	return m.ImportSucceeded == string(metav1.ConditionFalse) && m.ImportReason != reasonMCImportPending
 }
 
 // issue is the shortest useful reason the import is stuck.
@@ -195,6 +203,7 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 		}
 		if c := findCondition(mc, conditionMCImport); c != nil {
 			status.ImportSucceeded, _ = c["status"].(string)
+			status.ImportReason, _ = c["reason"].(string)
 			status.ImportMessage, _ = c["message"].(string)
 			if status.ImportFailed() {
 				status.Guidance = importGuidance(status.ImportMessage)
