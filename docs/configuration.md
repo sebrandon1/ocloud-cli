@@ -1,0 +1,103 @@
+# Configuration
+
+Connection flags, version profiles, the O2 token, permissions, and the
+variables the live tests read. The commands themselves are in
+[commands.md](commands.md).
+
+## Connection flags
+
+Every command accepts:
+
+| Flag | Meaning |
+|---|---|
+| `--kubeconfig` | Path to the kubeconfig. Defaults to `$KUBECONFIG`, then `~/.kube/config`. |
+| `--context` | Kubeconfig context to use. |
+| `--ca-file` | PEM CA bundle to use instead of the kubeconfig's certificate authority. |
+| `-o, --output` | `table` (default), `yaml` or `json`. |
+
+There is no `--insecure` flag: hubs with a custom serving certificate are
+reached with `--ca-file`, which [hub ca fetch](commands.md#ocloud-hub-ca-fetch)
+writes.
+
+Many commands also take `--namespace`/`-n` to choose the namespace they read
+(the O-Cloud Manager operator namespace for `hub`, the hierarchy namespace for
+`infra`, the BareMetalHost's for `server`, and a listing filter for
+`hwprofile` and `template`); `--help` names the exact meaning.
+
+## Version profiles
+
+ocloud picks a profile from the O-Cloud Manager CSV version (`hub info` shows
+it). A profile records what changes between releases:
+
+| Release | Nodes in ClusterInstance defaults / PR | O2 token audience | Verified on a hub |
+|---|---|---|---|
+| 4.22 | top-level `nodes` | API server default | yes |
+| 5.1 | `nodeGroups[].nodes`, merged by name | one per O2 service | not yet |
+
+A release without a profile is reported by `hub info` and refused by commands
+that render templates or ProvisioningRequests.
+
+## O2 endpoint and token
+
+```sh
+ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/o2-client
+ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
+```
+
+`o2 login` saves a token at mode 600 (default
+`~/.config/ocloud/o2-token.yaml`). With `--service-account namespace/name`,
+the token comes from the TokenRequest API on the hub — the default audience
+matches 4.22; pass `--audience` for 5.x per-service audiences. `--token`
+saves a token from an OAuth flow instead. The saved token is what every
+other `o2` command, and `verify cluster --o2-endpoint`, uses unless
+`--token` or `--token-cache` says otherwise.
+
+`--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
+system does not know; there is no skip-verify option. `--o2-server-name`
+verifies the certificate under its own name when the endpoint is reached by
+IP, such as through `oc port-forward`:
+
+```sh
+oc port-forward -n oran-o2ims svc/resource-server 18443:8443 &
+ocloud o2 pools --endpoint https://127.0.0.1:18443 \
+  --o2-server-name resource-server.oran-o2ims.svc \
+  --o2-ca service-ca.pem --token "$(oc create token test-client -n oran-o2ims)"
+```
+
+The endpoint is shown by `hub info` (the Inventory's ingress host, prefixed
+with `https://`); `--endpoint` overrides it.
+
+## Required permissions
+
+`hub info` needs:
+
+```text
+get,list  clusterserviceversions.operators.coreos.com
+          subscriptions.operators.coreos.com
+get,list  inventories.ocloud.openshift.io  (namespace oran-o2ims)
+list      pods                            (namespace oran-o2ims)
+```
+
+Cluster-wide read access to CSVs improves detection when a component is
+installed outside its default namespace; without it the command degrades to
+warnings.
+
+The other commands need the permissions their resources require; the O2
+commands additionally need a token, and the hub runs a `SubjectAccessReview`
+for it (see `config/rbac/oran_o2ims_user_roles.yaml` in oran-o2ims).
+
+## Live tests
+
+`cmd/live_test.go` runs read-only commands against a real hub only when
+`OCLOUD_LIVE=1`:
+
+```sh
+OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub OCLOUD_LIVE_CA=./hub-ca.pem \
+  go test ./cmd -run TestLive
+```
+
+- `TestLiveVerifyCluster` needs `OCLOUD_LIVE_CLUSTER=<name>` plus, optionally,
+  `OCLOUD_LIVE_NODE_IP` and `OCLOUD_LIVE_CONSOLE_CA`
+- `TestLiveTemplateValidate` needs `OCLOUD_LIVE_TEMPLATE=namespace/name.version`
+- `TestLiveO2` needs `OCLOUD_LIVE_O2_ENDPOINT` and `OCLOUD_LIVE_O2_TOKEN`
+  (and `OCLOUD_LIVE_O2_CA` / `OCLOUD_LIVE_O2_SERVER_NAME` for a lab endpoint)
