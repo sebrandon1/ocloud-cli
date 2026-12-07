@@ -65,12 +65,13 @@ Without --node-ip (multi-node), VIPs are expected and any answer is accepted.`,
 
 func newLabExtraIPsCommand(opts *options) *cobra.Command {
 	var (
-		cluster string
-		ips     string
-		day0    bool
-		apply   bool
-		wait    bool
-		timeout time.Duration
+		cluster  string
+		ips      string
+		day0     bool
+		apply    bool
+		wait     bool
+		serverIP string
+		timeout  time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "extra-ips",
@@ -83,6 +84,12 @@ that re-adds each address as a /32 on br-ex and ARPs for it.
   (default)  print the MachineConfig
   --day0     print a ConfigMap for the ClusterTemplate's extraManifestsRefs (no reboot)
   --apply    create it on the spoke and wait for the master pool (one reboot)
+
+--apply reads the spoke's admin kubeconfig from the hub, whose server is the
+API DNS name. When that name or its VIP is what is broken, pass --server-ip
+with the node's address: the server is rewritten to https://<ip>:6443 and
+tls-server-name keeps the certificate checked against the DNS name, the same
+rewrite as "ocloud spoke kubeconfig --server-ip" does.
 
 This is a lab workaround; the clean fix is proper DNS records.`,
 		Args: cobra.NoArgs,
@@ -118,6 +125,11 @@ This is a lab workaround; the clean fix is proper DNS records.`,
 			if err != nil {
 				return err
 			}
+			if serverIP != "" {
+				if data, err = ocloud.RewriteServer(data, serverIP); err != nil {
+					return err
+				}
+			}
 			cfg, err := clientcmd.RESTConfigFromKubeConfig(data)
 			if err != nil {
 				return fmt.Errorf("reading the spoke kubeconfig: %w", err)
@@ -141,6 +153,8 @@ This is a lab workaround; the clean fix is proper DNS records.`,
 	f.StringVar(&ips, "ips", "", "extra addresses, comma-separated")
 	f.BoolVar(&day0, "day0", false, "print a ConfigMap for extraManifestsRefs instead of the MachineConfig")
 	f.BoolVar(&apply, "apply", false, "create the MachineConfig on the spoke")
+	f.StringVar(&serverIP, "server-ip", "",
+		"with --apply, reach the spoke at this node IP instead of its API DNS name (keeps tls-server-name)")
 	f.BoolVar(&wait, "wait", false, "with --apply, wait for the master MachineConfigPool")
 	f.DurationVar(&timeout, "timeout", time.Hour, "how long --wait waits")
 	return cmd

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,6 +24,7 @@ const (
 	labelAgentClusterNamespace = "agent-install.openshift.io/clusterdeployment-namespace"
 	conditionMCAvailable       = "ManagedClusterConditionAvailable"
 	conditionMCJoined          = "ManagedClusterJoined"
+	conditionMCImport          = "ManagedClusterImportSucceeded"
 	conditionProvisioned       = "Provisioned"
 )
 
@@ -61,9 +64,46 @@ type AgentStatus struct {
 
 // ManagedClusterStatus is the ACM import state.
 type ManagedClusterStatus struct {
-	Available  string `json:"available" yaml:"available"`
-	Joined     string `json:"joined" yaml:"joined"`
-	TemplateID string `json:"templateId,omitempty" yaml:"templateId,omitempty"`
+	Available       string `json:"available" yaml:"available"`
+	Joined          string `json:"joined" yaml:"joined"`
+	ImportSucceeded string `json:"importSucceeded,omitempty" yaml:"importSucceeded,omitempty"`
+	ImportMessage   string `json:"importMessage,omitempty" yaml:"importMessage,omitempty"`
+	Guidance        string `json:"guidance,omitempty" yaml:"guidance,omitempty"`
+	TemplateID      string `json:"templateId,omitempty" yaml:"templateId,omitempty"`
+}
+
+// ImportFailed reports whether ACM has failed to import the cluster, which
+// leaves the ProvisioningRequest short of ConfigurationApplied.
+func (m *ManagedClusterStatus) ImportFailed() bool {
+	return m.ImportSucceeded == string(metav1.ConditionFalse)
+}
+
+// issue is the shortest useful reason the import is stuck.
+func (m *ManagedClusterStatus) issue() string {
+	if m.Guidance != "" {
+		return m.Guidance
+	}
+	if m.ImportMessage != "" {
+		return m.ImportMessage
+	}
+	return "the hub did not import the cluster"
+}
+
+// dialTarget picks the address out of a client-go dial error, such as
+// "dial tcp 192.0.2.10:6443: i/o timeout".
+var dialTarget = regexp.MustCompile(`dial tcp (\S+?): `)
+
+// importGuidance turns a failed import into the next step. A dial timeout is
+// the common case: the hub cannot reach the spoke API, usually because the API
+// name or VIP does not answer on the node.
+func importGuidance(message string) string {
+	if strings.Contains(message, "no such host") {
+		return "the spoke API name does not resolve; check DNS with `ocloud lab dns-check`"
+	}
+	if m := dialTarget.FindStringSubmatch(message); m != nil {
+		return fmt.Sprintf("the hub cannot reach the spoke API at %s; check DNS and VIPs with `ocloud lab dns-check`", m[1])
+	}
+	return ""
 }
 
 // ProvisionStatus is everything `provision status` shows for one request.
@@ -89,6 +129,9 @@ func (s *ProvisionStatus) Progress() string {
 	}
 	if s.ManagedCluster != nil {
 		line += " | managed cluster available=" + s.ManagedCluster.Available
+		if s.ManagedCluster.ImportFailed() {
+			line += " | import failed: " + s.ManagedCluster.issue()
+		}
 	}
 	return line
 }
@@ -145,11 +188,19 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 		})
 	}
 	if mc := g.get(kube.GVRManagedCluster, "", cluster, false); mc != nil {
-		s.ManagedCluster = &ManagedClusterStatus{
+		status := &ManagedClusterStatus{
 			Available:  conditionStatus(mc, conditionMCAvailable),
 			Joined:     conditionStatus(mc, conditionMCJoined),
 			TemplateID: mc.GetLabels()[p.TemplateIDLabel],
 		}
+		if c := findCondition(mc, conditionMCImport); c != nil {
+			status.ImportSucceeded, _ = c["status"].(string)
+			status.ImportMessage, _ = c["message"].(string)
+			if status.ImportFailed() {
+				status.Guidance = importGuidance(status.ImportMessage)
+			}
+		}
+		s.ManagedCluster = status
 	}
 	return s, nil
 }

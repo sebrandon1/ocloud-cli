@@ -11,6 +11,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -235,6 +236,35 @@ func TestProvisionStatusMinimal(t *testing.T) {
 	if !strings.Contains(out, "phase:    - (-)") || strings.Contains(out, "Install:") || strings.Contains(out, "Managed cluster") ||
 		!strings.Contains(out, "warning: agents: boom") {
 		t.Errorf("minimal:\n%s", out)
+	}
+}
+
+func TestProvisionStatusImportFailed(t *testing.T) {
+	objs := provisionedObjects("progressing")
+	for _, o := range objs {
+		u, ok := o.(*unstructured.Unstructured)
+		if !ok || u.GetKind() != "ManagedCluster" {
+			continue
+		}
+		_ = unstructured.SetNestedSlice(u.Object, []any{
+			condTrue("ManagedClusterConditionAvailable"),
+			map[string]any{
+				"type": "ManagedClusterImportSucceeded", "status": "False", "reason": "ManagedClusterImportFailed",
+				"message": "failed to apply manifest: dial tcp 192.0.2.32:6443: i/o timeout",
+			},
+		}, "status", "conditions")
+	}
+	useClients(t, kubetest.Clients(nil, objs...))
+	out := mustRun(t, "provision", "status")
+	for _, want := range []string{
+		"import:    False",
+		"reason:    failed to apply manifest: dial tcp 192.0.2.32:6443: i/o timeout",
+		"next step: the hub cannot reach the spoke API at 192.0.2.32:6443",
+		"ocloud lab dns-check",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status missing %q:\n%s", want, out)
+		}
 	}
 }
 

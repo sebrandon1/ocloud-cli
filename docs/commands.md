@@ -314,6 +314,13 @@ is safe, and a request whose spec differs from the file is refused.
 - the Agents (found by label in the pool namespace)
 - the ManagedCluster's availability and its `templateId` label
 
+When ACM cannot import the cluster, the ManagedCluster's
+`ManagedClusterImportSucceeded` condition and its message are printed, with a
+next step for the common causes. A dial timeout — the hub cannot reach the
+spoke API — names the address and points at `ocloud lab dns-check`;
+`--watch` carries the same line, so a stalled install no longer looks like a
+slow one.
+
 `--watch` prints a line whenever progress changes. It exits 0 once the
 request is fulfilled. O-Cloud Manager retries a failed request by itself once
 the cause is fixed, for example a missing `ztp-<namespace>`, so `--watch`
@@ -493,6 +500,7 @@ ocloud lab dns-check --cluster example-sno --domain example.com --node-ip 192.0.
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10,192.0.2.11            # print
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --day0                # extra-manifest ConfigMap
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --apply --wait        # one reboot
+ocloud lab extra-ips --cluster example-sno --ips 192.0.2.11 --apply --server-ip 192.0.2.10
 ```
 
 These are lab workarounds for DNS records written for a multi-node install.
@@ -509,6 +517,13 @@ with `arping`, because OVN-Kubernetes drops non-primary addresses after
 install. `--day0` prints the ConfigMap for the template's
 `extraManifestsRefs`; `--apply` creates the MachineConfig on the spoke and
 waits for the `master` pool.
+
+`--apply` reads the spoke's kubeconfig from the hub, where the server is the
+API DNS name — which is exactly what is broken when this command is needed.
+`--server-ip` rewrites the server to the node's address and keeps
+`tls-server-name` set to the DNS name, the same rewrite
+`ocloud spoke kubeconfig --server-ip` performs, so the certificate is still
+verified.
 
 ## o2
 
