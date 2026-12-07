@@ -1,6 +1,7 @@
 package ocloud
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -10,12 +11,32 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 func route(name, host string) runtime.Object {
 	return kubetest.Obj("route.openshift.io/v1", "Route", observabilityNamespace, name, map[string]any{
 		"spec": map[string]any{"host": host},
 	})
+}
+
+func TestThanosQueryTrace(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"result":[{"value":[1,"3"]}]}}`))
+	}))
+	defer srv.Close()
+	var b bytes.Buffer
+	trace.Enable(&b)
+	thanos := &Thanos{Endpoint: srv.URL, Token: "tok"}
+	if _, err := thanos.Query(context.Background(), "up"); err != nil {
+		t.Fatal(err)
+	}
+	trace.Flush()
+	// The PromQL query stays in the query string, which is not rendered.
+	if want := "→ GET " + srv.URL + "/api/v1/query\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
+	}
 }
 
 func TestMetricsEndpoint(t *testing.T) {

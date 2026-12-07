@@ -85,10 +85,14 @@ func TestLabExtraIPsApplySuccess(t *testing.T) {
 	useClients(t, verifyHub("t"))
 	prev := spokeDynamic
 	spoke := kubetest.Clients(nil)
-	spokeDynamic = func(*rest.Config) (dynamic.Interface, error) { return spoke.Dyn, nil }
+	var gotCfg *rest.Config
+	spokeDynamic = func(cfg *rest.Config) (dynamic.Interface, error) { gotCfg = cfg; return spoke.Dyn, nil }
 	t.Cleanup(func() { spokeDynamic = prev })
 
 	out := mustRun(t, "lab", "extra-ips", "--cluster", "spoke", "--ips", "192.0.2.10", "--apply")
+	if gotCfg == nil || gotCfg.WrapTransport == nil {
+		t.Error("the spoke client is not wrapped for tracing")
+	}
 	if !strings.Contains(out, "MachineConfig") {
 		t.Errorf("apply:\n%s", out)
 	}

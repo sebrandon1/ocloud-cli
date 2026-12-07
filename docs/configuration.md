@@ -14,10 +14,38 @@ Every command accepts:
 | `--context` | Kubeconfig context to use. |
 | `--ca-file` | PEM CA bundle to use instead of the kubeconfig's certificate authority. |
 | `-o, --output` | `table` (default), `yaml` or `json`. |
+| `-v, --verbose` | Trace the API requests ocloud makes, on stderr. |
 
 There is no `--insecure` flag: hubs with a custom serving certificate are
 reached with `--ca-file`, which [hub ca fetch](commands.md#ocloud-hub-ca-fetch)
 writes.
+
+## Tracing
+
+`-v` prints every API request as it happens, named the way `kubectl` would
+name it, and every other HTTP request as its method and URL:
+
+```console
+$ ocloud provision status <uuid> -v
+→ get provisioningrequests <uuid>
+→ get provisioningrequests <uuid> (x12)
+→ get managedclusters.cluster.open-cluster-management.io <cluster>
+→ get agentclusterinstalls.extensions.hive.openshift.io <cluster> -n <ns>
+```
+
+Requests to the BMC, the O2 endpoint, a registry and the hub's console are
+shown as `→ GET https://host/path`. The trace goes to stderr only, so `-o
+json` stays pipeable, and it carries no color. It never prints a request
+body, a header, a token, a kubeconfig or TLS material, and it drops query
+strings, where a registry scope or a PromQL query would appear.
+
+A repeated request is counted rather than repeated: a wait that polls every
+two seconds prints the line once and then `(x31)` when the wait ends. A run
+of one or two identical requests is not counted.
+
+Because `-v` is now verbose, cobra gives `--version` no shorthand: `ocloud
+--version` and `ocloud version` are unchanged, but `ocloud -v` at the root
+enables tracing instead of printing the version.
 
 Many commands also take `--namespace`/`-n` to choose the namespace they read
 (the O-Cloud Manager operator namespace for `hub`, the hierarchy namespace for

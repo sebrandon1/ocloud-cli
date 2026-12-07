@@ -1,6 +1,7 @@
 package o2
 
 import (
+	"bytes"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // server serves the inventory paths and records the auth header.
@@ -207,5 +210,60 @@ func TestWithServerName(t *testing.T) {
 	// A name the certificate does not carry must fail verification.
 	if _, err := c.WithServerName("wrong.example.net").ResourcePools(context.Background()); err == nil {
 		t.Error("wrong server name: expected a verification error")
+	}
+}
+
+func TestWithServerNameWithoutNewTransport(t *testing.T) {
+	srv, _ := server(t)
+	// A Client built by hand has no stored transport; WithServerName falls
+	// back to the default one instead of panicking.
+	c := &Client{BaseURL: srv.URL, HTTP: &http.Client{}}
+	if _, err := c.WithServerName("example.com").ResourcePools(context.Background()); err != nil {
+		t.Errorf("hand-built client: %v", err)
+	}
+}
+
+func TestTrace(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv, _ := server(t)
+	c, err := New(srv.URL, "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if _, err := c.ResourcePools(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	trace.Flush()
+	got := b.String()
+	if want := "→ GET " + srv.URL + InventoryPrefix + "/resourcePools\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if strings.Contains(got, "tok") {
+		t.Errorf("the token appears in %q", got)
+	}
+}
+
+func TestTraceSurvivesServerName(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer srv.Close()
+	c, err := NewWithCA(srv.URL, "", pemFor(srv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	trace.Enable(&b)
+	// WithServerName replaces the transport; the CA and the trace must both
+	// survive, or the request fails verification.
+	if _, err := c.WithServerName("example.com").ResourcePools(context.Background()); err != nil {
+		t.Fatalf("named: %v", err)
+	}
+	trace.Flush()
+	if !strings.Contains(b.String(), "→ GET "+srv.URL+InventoryPrefix+"/resourcePools") {
+		t.Errorf("got %q", b.String())
 	}
 }

@@ -1,6 +1,7 @@
 package kube_test
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -8,14 +9,20 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // writeCA writes a valid self-signed certificate: the clientset loads the CA
@@ -91,6 +98,9 @@ func TestNewSelectsContext(t *testing.T) {
 	if c.Config.Host != "https://two.example.com" {
 		t.Errorf("Host = %q", c.Config.Host)
 	}
+	if c.Config.WrapTransport == nil {
+		t.Error("the transport is not wrapped for tracing")
+	}
 }
 
 func TestNewCAFileOverride(t *testing.T) {
@@ -142,6 +152,76 @@ func TestServerVersion(t *testing.T) {
 	}
 	if got != "v1.35.9" {
 		t.Errorf("ServerVersion = %q, want v1.35.9", got)
+	}
+}
+
+// versionServer answers the discovery request Traced uses.
+func versionServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/version" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"major":"1","minor":"35","gitVersion":"v1.35.0"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestTracedTransport(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := versionServer(t)
+	cfg := &rest.Config{Host: srv.URL}
+	kube.Traced(cfg)
+	client, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Disabled: the request works and nothing is traced.
+	if _, err := client.Discovery().ServerVersion(); err != nil {
+		t.Fatalf("ServerVersion: %v", err)
+	}
+
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if _, err := client.Discovery().ServerVersion(); err != nil {
+		t.Fatalf("ServerVersion: %v", err)
+	}
+	trace.Flush()
+	if got := b.String(); got != "→ GET /version\n" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestTracedTransportKeepsAnExistingWrapper(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := versionServer(t)
+	chained := false
+	cfg := &rest.Config{
+		Host: srv.URL,
+		WrapTransport: func(rt http.RoundTripper) http.RoundTripper {
+			chained = true
+			return rt
+		},
+	}
+	kube.Traced(cfg)
+	client, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if _, err := client.Discovery().ServerVersion(); err != nil {
+		t.Fatalf("ServerVersion: %v", err)
+	}
+	trace.Flush()
+	if !chained {
+		t.Error("the wrapper already on the config was replaced")
+	}
+	if !strings.Contains(b.String(), "→ GET /version") {
+		t.Errorf("got %q", b.String())
 	}
 }
 

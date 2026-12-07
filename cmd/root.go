@@ -7,6 +7,8 @@ import (
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/cobrautil"
 	"github.com/spf13/cobra"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // options holds the flags shared by every command.
@@ -15,6 +17,7 @@ type options struct {
 	kubeconfig  string
 	kubeContext string
 	caFile      string
+	verbose     bool
 }
 
 // NewRootCommand builds the command tree. It's a constructor, not a global,
@@ -30,11 +33,16 @@ It inspects the O-Cloud Manager installation on an OpenShift hub and, in later
 releases, onboards servers, validates ClusterTemplates and provisions clusters
 through ProvisioningRequests.`,
 		SilenceUsage: true,
-		PersistentPreRunE: func(*cobra.Command, []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cliout.ValidateFormat(opts.output, cliout.FormatTable, cliout.FormatYAML, cliout.FormatJSON); err != nil {
 				return err
 			}
 			opts.output = strings.ToLower(opts.output)
+			if opts.verbose {
+				trace.Enable(cmd.ErrOrStderr())
+			} else {
+				trace.Disable()
+			}
 			return nil
 		},
 	}
@@ -44,6 +52,7 @@ through ProvisioningRequests.`,
 	pf.StringVar(&opts.kubeContext, "context", "", "kubeconfig context to use")
 	pf.StringVar(&opts.caFile, "ca-file", "", "PEM CA bundle to use instead of the kubeconfig's certificate authority")
 	pf.StringVarP(&opts.output, "output", "o", cliout.FormatTable, "output format: table, yaml or json")
+	pf.BoolVarP(&opts.verbose, "verbose", "v", false, "trace the API requests ocloud makes on stderr")
 
 	cobrautil.SetVersion(root, version)
 	root.AddCommand(
@@ -69,5 +78,6 @@ through ProvisioningRequests.`,
 
 // Execute runs the CLI with signal-aware cancellation.
 func Execute(version string) error {
+	defer trace.Flush()
 	return cobrautil.Execute(NewRootCommand(version))
 }

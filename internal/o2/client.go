@@ -17,6 +17,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 // InventoryPrefix is the O2 infrastructure inventory API root.
@@ -31,6 +33,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// transport is the unwrapped transport, so WithServerName can clone it
+	// after HTTP.Transport has been wrapped for tracing.
+	transport *http.Transport
 	// ServerName overrides the TLS server name, for reaching a service by
 	// IP through a port-forward while still verifying its certificate.
 	ServerName string
@@ -60,8 +65,8 @@ func NewWithCA(baseURL, token string, ca []byte) (*Client, error) {
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
-	return &Client{BaseURL: strings.TrimSuffix(baseURL, "/"), Token: token,
-		HTTP: &http.Client{Timeout: 30 * time.Second, Transport: transport}}, nil
+	return &Client{BaseURL: strings.TrimSuffix(baseURL, "/"), Token: token, transport: transport,
+		HTTP: &http.Client{Timeout: 30 * time.Second, Transport: trace.HTTP(transport)}}, nil
 }
 
 // get fetches path into out, with the token and optional query.
@@ -74,17 +79,17 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 // certificate, and returns the client for chaining.
 func (c *Client) WithServerName(name string) *Client {
 	c.ServerName = name
-	c.HTTP.Transport = c.transportWithName()
+	c.HTTP.Transport = trace.HTTP(c.transportWithName())
 	return c
 }
 
 // transportWithName returns the transport with the server name applied.
-func (c *Client) transportWithName() http.RoundTripper {
-	transport, ok := c.HTTP.Transport.(*http.Transport)
-	if !ok {
-		transport = http.DefaultTransport.(*http.Transport).Clone()
+func (c *Client) transportWithName() *http.Transport {
+	base := c.transport
+	if base == nil {
+		base = http.DefaultTransport.(*http.Transport)
 	}
-	cloned := transport.Clone()
+	cloned := base.Clone()
 	if cloned.TLSClientConfig == nil {
 		cloned.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	} else {

@@ -5,6 +5,19 @@ connection flags, version profiles and O2 token setup, see
 [configuration.md](configuration.md); for the order a provisioning run uses
 them in, see [walkthrough-sno.md](walkthrough-sno.md).
 
+## Tracing API requests
+
+Add `-v`/`--verbose` to any command to print the requests it makes on stderr,
+as `kubectl`-style lines for the Kubernetes API (`→ get pods -n example`) and
+as `→ GET https://host/path` for the BMC, O2 and registry clients. Repeated
+identical requests collapse to `line (xN)`, so a long wait stays readable.
+Nothing sensitive is printed: no headers, bodies, tokens or query strings.
+See [configuration.md](configuration.md#tracing) for the details.
+
+```sh
+ocloud provision status <uuid> --watch -v
+```
+
 ## version
 
 ```sh

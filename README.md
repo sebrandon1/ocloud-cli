@@ -61,6 +61,10 @@ ocloud $OCLOUD_HUB provision status --watch
 ocloud $OCLOUD_HUB verify cluster <cluster> --node-ip <node-ip>
 ```
 
+Add `-v` to any command to trace the requests it makes on stderr, as
+`kubectl`-style lines (`→ get provisioningrequests <uuid>`), with repeats
+collapsed to `(xN)`.
+
 [The walkthrough](docs/walkthrough-sno.md) is the full path, starting with the
 hardware and ending with a teardown.
 

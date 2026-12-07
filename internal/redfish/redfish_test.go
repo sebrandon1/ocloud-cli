@@ -1,12 +1,15 @@
 package redfish
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 func TestNormalize(t *testing.T) {
@@ -173,5 +176,26 @@ func TestIdentity(t *testing.T) {
 	}
 	if _, err := Identity("not a url"); err == nil {
 		t.Error("expected an error")
+	}
+}
+
+func TestTrace(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := fakeBMC(t, "On", true)
+	c := clientFor(t, srv, "/redfish/v1/Systems/1")
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if _, err := c.Ping(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	trace.Flush()
+	got := b.String()
+	if want := "→ GET " + srv.URL + "/redfish/v1\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, secret := range []string{"admin", "hunter2"} {
+		if strings.Contains(got, secret) {
+			t.Errorf("%q leaked into %q", secret, got)
+		}
 	}
 }

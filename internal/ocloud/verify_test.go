@@ -1,6 +1,7 @@
 package ocloud
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/pem"
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/trace"
 )
 
 func verifyMC(label, available string) *unstructured.Unstructured {
@@ -345,6 +347,45 @@ func TestCheckHostsMissing(t *testing.T) {
 	checks := checkHosts(ctx, kubetest.Clients(nil, pr, an), "spoke")
 	if checks[0].Status != CheckFail || !strings.Contains(checks[0].Detail, "reading BareMetalHost pool/absent") {
 		t.Errorf("checks = %+v", checks)
+	}
+}
+
+func TestDefaultHTTPProbeTraces(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if code, err := DefaultHTTPProbe(context.Background(), srv.URL+"/console"); err != nil || code != http.StatusNoContent {
+		t.Errorf("code = %d, %v", code, err)
+	}
+	trace.Flush()
+	if want := "→ GET " + srv.URL + "/console\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
+	}
+}
+
+func TestHTTPProbeWithCATraces(t *testing.T) {
+	t.Cleanup(trace.Disable)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	probe, err := HTTPProbeWithCA(caPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	trace.Enable(&b)
+	if code, err := probe(context.Background(), srv.URL); err != nil || code != http.StatusNoContent {
+		t.Errorf("code = %d, %v", code, err)
+	}
+	trace.Flush()
+	if want := "→ GET " + srv.URL + "\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
 	}
 }
 
