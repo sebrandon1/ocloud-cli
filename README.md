@@ -545,14 +545,19 @@ warnings.
 ## Walkthrough
 
 [docs/walkthrough-sno.md](docs/walkthrough-sno.md) is the end-to-end path: ca
-fetch, doctor, template scaffold and validate, provision and watch, nar/node,
-spoke kubeconfig and verify, day-2 diffs, and teardown. A gated live test runs
-the read-only commands:
+fetch, doctor, infra and server onboarding, template scaffold and validate,
+provision and watch, nar/node, spoke kubeconfig and verify, day-2 diffs, and
+teardown. A gated live test runs the read-only commands:
 
 ```sh
 OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub OCLOUD_LIVE_CA=./hub-ca.pem \
   go test ./cmd -run TestLive
 ```
+
+`TestLiveVerifyCluster` needs `OCLOUD_LIVE_CLUSTER=<name>` plus, optionally,
+`OCLOUD_LIVE_NODE_IP` and `OCLOUD_LIVE_CONSOLE_CA`; `TestLiveTemplateValidate`
+needs `OCLOUD_LIVE_TEMPLATE=namespace/name.version`; `TestLiveO2` needs
+`OCLOUD_LIVE_O2_ENDPOINT` and `OCLOUD_LIVE_O2_TOKEN`.
 
 ## Development
 
@@ -573,7 +578,7 @@ same rule applies to files, where `hack/check-fixtures.sh` enforces it.
 ```sh
 make test            # unit tests with the race detector
 make lint            # golangci-lint
-make check-coverage  # fails below 80%
+make check-coverage  # fails below 95%
 make check-fixtures  # fails if examples carry lab data or credentials
 make smoke           # offline build and version check
 ```

@@ -5,7 +5,8 @@ step says what a good result looks like. Replace the placeholders with your
 own values; nothing here is specific to a lab.
 
 Required: a hub with O-Cloud Manager installed, ACM with at least one
-imported cluster, inspected servers, and a kubeconfig for the hub.
+imported cluster, and a kubeconfig for the hub. The servers are onboarded in
+step 2.
 
 ```sh
 export OCLOUD_HUB="--kubeconfig ~/.kube/hub --ca-file ./hub-ca.pem"
@@ -35,10 +36,61 @@ ocloud hub doctor
 ```
 
 Expected: every line `OK` except possibly `pruned image sets`, which names
-image sets that no longer exist; pick a different one in step 2.
+image sets that no longer exist; pick a different one in step 3.
 `WARN` lines are explained in their fix hint.
 
-## 2. Write a ClusterTemplate
+## 2. Onboard the hardware
+
+The hierarchy and the hosts come first: O-Cloud Manager only allocates servers
+that are in one of its resource pools. `lab.yaml` describes both (see
+`examples/lab.yaml`).
+
+```sh
+ocloud infra apply -f ./lab.yaml --dry-run
+ocloud infra apply -f ./lab.yaml
+```
+
+Expected: one line per object with `created` (or `unchanged` on a re-run).
+
+Hosts that still belong to a GitOps ZTP spoke have to be released first, or
+`server add` refuses because the same BMC address is already in use:
+
+```sh
+ocloud ztp backup <old-cluster> --out ./ztp-backup
+ocloud ztp teardown <old-cluster> --dry-run
+```
+
+The two ways to onboard a host:
+
+```sh
+# Reuse the hosts of an existing ClusterInstance (the usual reprovision path)
+ocloud server import --from-clusterinstance <ns>/<clusterinstance> \
+  --pool <pool> --server-type <type> --dry-run
+ocloud server import --from-clusterinstance <ns>/<clusterinstance> \
+  --pool <pool> --server-type <type>
+
+# Or add them from lab.yaml, which carries the BMC address and the network
+ocloud server add -f ./lab.yaml --dry-run
+ocloud server add -f ./lab.yaml
+```
+
+Then wait for inspection. This prints the hardware summary (CPU, RAM, disks,
+NICs) when the host reaches `available`:
+
+```sh
+ocloud server inspect-wait <host> --namespace <pool>
+```
+
+Expected: `available` and `inspected`, then the summary. The by-path disk
+names are the ones to use for `rootDeviceHints.deviceName` in the template
+defaults.
+
+If the new cluster reuses DNS records that point at a different node IP, render
+the lab-only extra-address MachineConfig with `ocloud lab extra-ips --cluster
+<cluster> --ips <ip>` (or `--day0` to ship it through the template instead);
+the clean fix is correct DNS records.
+
+## 3. Write a ClusterTemplate
 
 ```sh
 cp examples/template-values.yaml ./values.yaml
@@ -52,7 +104,7 @@ Expected: `template validate` prints `OK` for the defaults, the
 `cluster-version` label, the image set version, the release image, the policy
 defaults and the policy namespace, then `OK operator validation`.
 
-## 3. Provision
+## 4. Provision
 
 Write `provision-values.yaml` (see `examples/provision-values.yaml`), with
 `templateName`, `templateVersion` and the `templateParameters` from
@@ -70,7 +122,7 @@ Expected: `provision status` shows the phase moving through `progressing` to
 prints a line per change and exits 0 on `fulfilled`. A `failed` phase that
 clears within `--grace` is normal (the operator retries).
 
-## 4. Prove it is managed, and reachable
+## 5. Prove it is managed, and reachable
 
 ```sh
 ocloud nar list
@@ -86,7 +138,7 @@ prints `OK` for the managed cluster (operator-set templateId), the hosts, the
 API certificate match and the console, and, with `--o2-endpoint`, that the O2
 node cluster is listed.
 
-## 5. Day-2 (optional)
+## 6. Day-2 (optional)
 
 ```sh
 ocloud provision update <uuid> -f changed-params.yaml --dry-run
@@ -97,7 +149,7 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile <pr
 Each prints only a diff; drop `--dry-run` to apply, and add `--watch` to wait
 for the matching condition.
 
-## 6. Tear down (optional, destructive)
+## 7. Tear down (optional, destructive)
 
 ```sh
 ocloud ztp teardown <cluster> --dry-run
