@@ -64,6 +64,25 @@ checks:
 
 `--skip-image-check` skips the registry lookups.
 
+### `ocloud hub images`
+
+Lists the ClusterImageSets a template can name, with the release image and
+the version read from the set's name (`img4.22.24-x86-64-appsub`), or from
+the image tag when the name carries none.
+
+```sh
+ocloud hub images
+ocloud hub images --version 4.22
+ocloud hub images --version 4.22 --check
+```
+
+`--version` keeps the sets whose version starts with the value. `--check`
+asks each image's registry whether it still exists, using the hub's
+`openshift-config/pull-secret`, and marks the ones that do not `pruned`. CI
+nightly tags are pruned on a rolling basis, so that is the check to run
+before a template names one. It is the same lookup `hub doctor` does for
+every image set; `--check` after `--version` keeps it quick.
+
 ### `ocloud hub ca fetch`
 
 ```sh

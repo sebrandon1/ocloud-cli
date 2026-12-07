@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -168,24 +167,7 @@ func checkImageSets(ctx context.Context, c *kube.Clients, opts DoctorOptions) []
 		}
 		imageSets[image] = append(imageSets[image], list.Items[i].GetName())
 	}
-	bad := map[string]error{}
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-	for _, image := range images {
-		wg.Add(1)
-		go func(image string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			if err := opts.Images(ctx, image, opts.PullSecret); err != nil {
-				mu.Lock()
-				bad[image] = err
-				mu.Unlock()
-			}
-		}(image)
-	}
-	wg.Wait()
+	bad := pullableImages(ctx, images, opts.Images, opts.PullSecret)
 
 	checks := []Check{ok("cluster image sets", fmt.Sprintf("%d image sets, %d of %d release images pullable",
 		len(list.Items), len(images)-len(bad), len(images)))}

@@ -17,7 +17,8 @@ func newHubCommand(opts *options) *cobra.Command {
 		Use:   "hub",
 		Short: "Inspect the O-Cloud Manager hub",
 	}
-	cmd.AddCommand(newHubInfoCommand(opts), newHubDoctorCommand(opts), newHubCACommand(opts), newHubInventoryCommand(opts))
+	cmd.AddCommand(newHubInfoCommand(opts), newHubDoctorCommand(opts), newHubCACommand(opts),
+		newHubInventoryCommand(opts), newHubImagesCommand(opts))
 	return cmd
 }
 
