@@ -142,12 +142,18 @@ func TestExtraIPMachineConfig(t *testing.T) {
 	for _, want := range []string{
 		"After=ovs-configuration.service",
 		"Before=kubelet.service",
+		"TimeoutStartSec=30",
 		"ip addr replace 192.0.2.10/32 dev br-ex",
-		"arping -U -I br-ex 192.0.2.11",
+		"arping -U -c 1 -w 2 -I br-ex 192.0.2.11",
 	} {
 		if !strings.Contains(contents, want) {
 			t.Errorf("unit missing %q:\n%s", want, contents)
 		}
+	}
+	// arping without a count never exits, and this unit runs before kubelet,
+	// so an unbounded arping leaves the node without a kubelet.
+	if strings.Contains(contents, "arping -U -I br-ex") {
+		t.Errorf("arping without -c hangs the unit and blocks kubelet:\n%s", contents)
 	}
 	// Duplicates appear once.
 	if strings.Count(contents, "192.0.2.10/32") != 1 {
