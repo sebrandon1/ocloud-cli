@@ -61,6 +61,11 @@ ocloud $OCLOUD_HUB provision status --watch
 ocloud $OCLOUD_HUB verify cluster <cluster> --node-ip <node-ip>
 ```
 
+The `values.yaml` and `provision-values.yaml` the block reads are copies of
+[`examples/template-values.yaml`](examples/template-values.yaml) and
+[`examples/provision-values.yaml`](examples/provision-values.yaml). Edit the
+copies, not the examples.
+
 Add `-v` to any command to trace the requests it makes on stderr, as
 `kubectl`-style lines (`→ get provisioningrequests <uuid>`), with repeats
 collapsed to `(xN)`.
@@ -99,7 +104,8 @@ check-fixtures` enforces this in CI.
 Never put lab or customer infrastructure details in commits, PR descriptions
 or issue comments: no hostnames, IP addresses, cluster names or internal
 domains. Describe a test run as "a 4.22.3 lab hub", not by its name. The
-same rule applies to files, where `hack/check-fixtures.sh` enforces it.
+same rule applies to files, where
+[`hack/check-fixtures.sh`](hack/check-fixtures.sh) enforces it.
 
 ## License
 

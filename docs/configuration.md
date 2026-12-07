@@ -112,12 +112,14 @@ warnings.
 
 The other commands need the permissions their resources require; the O2
 commands additionally need a token, and the hub runs a `SubjectAccessReview`
-for it (see `config/rbac/oran_o2ims_user_roles.yaml` in oran-o2ims).
+for it (see
+[`config/rbac/oran_o2ims_user_roles.yaml`](https://github.com/openshift-kni/oran-o2ims/blob/main/config/rbac/oran_o2ims_user_roles.yaml)
+in oran-o2ims).
 
 ## Live tests
 
-`cmd/live_test.go` runs read-only commands against a real hub only when
-`OCLOUD_LIVE=1`:
+[`cmd/live_test.go`](../cmd/live_test.go) runs read-only commands against a
+real hub only when `OCLOUD_LIVE=1`:
 
 ```sh
 OCLOUD_LIVE=1 OCLOUD_LIVE_KUBECONFIG=~/.kube/hub OCLOUD_LIVE_CA=./hub-ca.pem \

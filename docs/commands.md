@@ -323,7 +323,8 @@ defaults ConfigMaps to a new version, since validated defaults are immutable.
 
 ### `ocloud provision create`, `list`, `status`, `logs`
 
-Create and follow ProvisioningRequests:
+Create and follow ProvisioningRequests, starting from
+[`examples/provision-values.yaml`](../examples/provision-values.yaml):
 
 ```sh
 ocloud provision create -f examples/provision-values.yaml --dry-run
