@@ -159,7 +159,13 @@ func extraIPMachineConfig(mcName, desc string, ips []string) (*unstructured.Unst
 	}
 	commands := make([]string, 0, len(clean))
 	for _, ip := range clean {
-		commands = append(commands, fmt.Sprintf("ip addr replace %s/32 dev br-ex; arping -U -I br-ex %s", ip, ip))
+		// arping without a count sends unsolicited ARPs forever, because
+		// nothing answers for the node's own address. The unit is ordered
+		// before kubelet, so a hung arping stops kubelet from ever starting.
+		// The address is configured either way, so a failed gratuitous ARP
+		// must not fail the unit.
+		commands = append(commands, fmt.Sprintf(
+			"ip addr replace %s/32 dev br-ex; arping -U -c 1 -w 2 -I br-ex %s || true", ip, ip))
 	}
 	unit := fmt.Sprintf(`[Unit]
 Description=Extra IP addresses on br-ex for %s
@@ -169,6 +175,7 @@ Before=kubelet.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+TimeoutStartSec=30
 ExecStart=/bin/bash -c '%s'
 
 [Install]
