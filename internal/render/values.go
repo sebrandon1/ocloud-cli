@@ -33,6 +33,11 @@ type Values struct {
 	SSHPublicKeyFile string `yaml:"sshPublicKeyFile"`
 	PullSecretFile   string `yaml:"pullSecretFile"`
 
+	// ExtraIPs are addresses the node must keep answering on at day 0, such
+	// as the API and ingress VIPs a multi-node DNS record points at. They are
+	// rendered as an extra-manifests ConfigMap the template references.
+	ExtraIPs []string `yaml:"extraIPs"`
+
 	// Loaded from the files above; never written back out.
 	SSHPublicKey string `yaml:"-"`
 	PullSecret   string `yaml:"-"`

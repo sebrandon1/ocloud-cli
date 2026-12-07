@@ -105,6 +105,9 @@ against its templateParameterSchema before anything is created.`,
 			if err := ocloud.PrepareProvision(ctx, clients.Dyn, values); err != nil {
 				return err
 			}
+			for _, warning := range ocloud.SNODNSPreflight(ctx, clients, values) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", warning)
+			}
 			id, _, err := ocloud.ResolveUUID(ctx, clients.Dyn, values, state.Requests[values.Name])
 			if err != nil {
 				return err

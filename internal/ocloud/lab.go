@@ -103,6 +103,56 @@ func contains(items []string, want string) bool { return slices.Contains(items, 
 // extra /32 addresses on br-ex after OVN-Kubernetes rebuilds the bridge,
 // and ARPs for them so the network forgets the old MAC.
 func ExtraIPMachineConfig(cluster string, ips []string) (*unstructured.Unstructured, error) {
+	return extraIPMachineConfig("99-master-extra-ips-"+cluster, cluster, ips)
+}
+
+// extraIPManifestsKey is the key the MachineConfig is expected under in an
+// extra-manifests ConfigMap.
+const extraIPManifestsKey = "99-master-extra-ips.yaml"
+
+// ExtraIPsConfigMap is the day-0 form of ExtraIPMachineConfig: a ConfigMap
+// named cmName in the ClusterTemplate's namespace, referenced by the
+// template's extraManifestsRefs. The operator copies it into the cluster
+// before install, so the addresses answer before ACM imports the cluster and
+// no second reboot is needed.
+func ExtraIPsConfigMap(cmName, namespace string, ips []string) (*unstructured.Unstructured, error) {
+	mc, err := extraIPMachineConfig("99-master-extra-ips", cmName, ips)
+	if err != nil {
+		return nil, err
+	}
+	body, err := yamlx.Marshal(mc.Object)
+	if err != nil {
+		return nil, err
+	}
+	return configMapObject(namespace, cmName, map[string]string{extraIPManifestsKey: string(body)}), nil
+}
+
+// ExtraIPsFromDNS resolves the names the cluster must serve and returns the
+// addresses that are not the node's: on an SNO those are the API and ingress
+// VIPs a multi-node DNS record still points at, which the node has to keep
+// answering on. Lookup failures are warnings, so an offline render still
+// works.
+func ExtraIPsFromDNS(cluster, baseDomain, nodeIP string) ([]string, []string) {
+	seen := map[string]bool{nodeIP: true}
+	var ips, warnings []string
+	for _, name := range ClusterNames(cluster, baseDomain) {
+		addrs, err := LookupHost(name)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s does not resolve: %v", name, err))
+			continue
+		}
+		for _, addr := range addrs {
+			if !seen[addr] {
+				seen[addr] = true
+				ips = append(ips, addr)
+			}
+		}
+	}
+	sort.Strings(ips)
+	return ips, warnings
+}
+
+func extraIPMachineConfig(mcName, desc string, ips []string) (*unstructured.Unstructured, error) {
 	clean, err := validateIPs(ips)
 	if err != nil {
 		return nil, err
@@ -123,12 +173,12 @@ ExecStart=/bin/bash -c '%s'
 
 [Install]
 WantedBy=multi-user.target
-`, cluster, strings.Join(commands, "; "))
+`, desc, strings.Join(commands, "; "))
 	mc := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "machineconfiguration.openshift.io/v1",
 		"kind":       "MachineConfig",
 		"metadata": map[string]any{
-			"name":   "99-master-extra-ips-" + cluster,
+			"name":   mcName,
 			"labels": map[string]any{"machineconfiguration.openshift.io/role": "master"},
 		},
 		"spec": map[string]any{
