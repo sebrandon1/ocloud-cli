@@ -42,8 +42,8 @@ image sets that no longer exist; pick a different one in step 3.
 ## 2. Onboard the hardware
 
 The hierarchy and the hosts come first: O-Cloud Manager only allocates servers
-that are in one of its resource pools. `lab.yaml` describes both (see
-`examples/lab.yaml`).
+that are in one of its resource pools. `lab.yaml` describes both — start from
+[`examples/lab.yaml`](../examples/lab.yaml).
 
 ```sh
 ocloud infra apply -f ./lab.yaml --dry-run
@@ -109,6 +109,9 @@ records.
 
 ## 3. Write a ClusterTemplate
 
+Copy [`examples/template-values.yaml`](../examples/template-values.yaml) and
+edit it:
+
 ```sh
 cp examples/template-values.yaml ./values.yaml
 $EDITOR ./values.yaml        # name, namespace, release, image set, base domain, ...
@@ -123,7 +126,8 @@ defaults and the policy namespace, then `OK operator validation`.
 
 ## 4. Provision
 
-Write `provision-values.yaml` (see `examples/provision-values.yaml`), with
+Write `provision-values.yaml` (see
+[`examples/provision-values.yaml`](../examples/provision-values.yaml)), with
 `templateName`, `templateVersion` and the `templateParameters` from
 `ocloud template schema`:
 
