@@ -319,6 +319,7 @@ func LoadHardwareProfile(path string) (*unstructured.Unstructured, error) {
 // FirmwareCatalogInfo is the readable view of a FirmwareCatalog.
 type FirmwareCatalogInfo struct {
 	Name       string            `json:"name" yaml:"name"`
+	Namespace  string            `json:"namespace" yaml:"namespace"`
 	Images     []FirmwareImage   `json:"images,omitempty" yaml:"images,omitempty"`
 	Status     map[string]string `json:"imageStatus,omitempty" yaml:"imageStatus,omitempty"`
 	Spec       any               `json:"spec,omitempty" yaml:"spec,omitempty"`
@@ -342,25 +343,49 @@ func ListFirmwareCatalogs(ctx context.Context, dyn dynamic.Interface) ([]Firmwar
 	for i := range list.Items {
 		out = append(out, firmwareCatalogInfo(&list.Items[i]))
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+		return out[i].Name < out[j].Name
+	})
 	return out, nil
 }
 
-// GetFirmwareCatalog reads one catalog by name (cluster-scoped).
-func GetFirmwareCatalog(ctx context.Context, dyn dynamic.Interface, name string) (*FirmwareCatalogInfo, error) {
-	u, err := dyn.Resource(kube.GVRFirmwareCatalog).Get(ctx, name, metav1.GetOptions{})
+// GetFirmwareCatalog reads one catalog by name. The CRD is namespaced: each
+// namespace holds the catalog its HardwareProfiles reference.
+func GetFirmwareCatalog(ctx context.Context, dyn dynamic.Interface, namespace, name string) (*FirmwareCatalogInfo, error) {
+	u, err := dyn.Resource(kube.GVRFirmwareCatalog).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("no FirmwareCatalog %s on the hub", name)
+		return nil, firmwareCatalogMissing(ctx, dyn, namespace, name)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading FirmwareCatalog %s: %w", name, err)
+		return nil, fmt.Errorf("reading FirmwareCatalog %s in namespace %s: %w", name, namespace, err)
 	}
 	info := firmwareCatalogInfo(u)
 	return &info, nil
 }
 
+// firmwareCatalogMissing explains a 404: the catalog of that name may exist in
+// another namespace, which a namespaced Get reports as missing.
+func firmwareCatalogMissing(ctx context.Context, dyn dynamic.Interface, namespace, name string) error {
+	var elsewhere []string
+	if list, err := dyn.Resource(kube.GVRFirmwareCatalog).List(ctx, metav1.ListOptions{}); err == nil {
+		for i := range list.Items {
+			if item := &list.Items[i]; item.GetName() == name && item.GetNamespace() != namespace {
+				elsewhere = append(elsewhere, item.GetNamespace())
+			}
+		}
+	}
+	if len(elsewhere) == 0 {
+		return fmt.Errorf("no FirmwareCatalog %s in namespace %s", name, namespace)
+	}
+	sort.Strings(elsewhere)
+	return fmt.Errorf("no FirmwareCatalog %s in namespace %s; found in %s", name, namespace, strings.Join(elsewhere, ", "))
+}
+
 func firmwareCatalogInfo(u *unstructured.Unstructured) FirmwareCatalogInfo {
-	info := FirmwareCatalogInfo{Name: u.GetName(), Spec: u.Object["spec"], Conditions: conditionsOf(u)}
+	info := FirmwareCatalogInfo{Name: u.GetName(), Namespace: u.GetNamespace(), Spec: u.Object["spec"], Conditions: conditionsOf(u)}
 	if images, _, _ := unstructured.NestedSlice(u.Object, "spec", "images"); len(images) > 0 {
 		for _, i := range images {
 			m, ok := i.(map[string]any)
