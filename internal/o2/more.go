@@ -84,6 +84,10 @@ func (p *ProvisioningRequest) UnmarshalJSON(b []byte) error {
 			InfrastructureResourceIDs []string `json:"infrastructureResourceIds"`
 			NodeClusterID             string   `json:"nodeClusterId"`
 		} `json:"provisionedResourceSet"`
+		Status struct {
+			UpdateTime string `json:"updateTime"`
+			Message    string `json:"message"`
+		} `json:"status"`
 	}
 	if err := json.Unmarshal(b, &nested); err != nil {
 		return err
@@ -99,6 +103,10 @@ func (p *ProvisioningRequest) UnmarshalJSON(b []byte) error {
 	}
 	p.NodeClusterID = nested.Resources.NodeClusterID
 	p.ResourceIDs = nested.Resources.InfrastructureResourceIDs
+	if nested.Status.UpdateTime != "" {
+		p.UpdateTime = nested.Status.UpdateTime
+		p.Message = nested.Status.Message
+	}
 	return nil
 }
 
@@ -112,6 +120,41 @@ type AlarmEventRecord struct {
 	AlarmAcknowledged     bool   `json:"alarmAcknowledged,omitempty" yaml:"alarmAcknowledged,omitempty"`
 	AlarmAcknowledgedTime string `json:"alarmAcknowledgedTime,omitempty" yaml:"alarmAcknowledgedTime,omitempty"`
 	ProbableCauseID       string `json:"probableCauseID,omitempty" yaml:"probableCauseID,omitempty"`
+}
+
+// UnmarshalJSON accepts both monitoring API spellings. v1 (4.22) names the
+// alarm's subject resourceID/resourceTypeID and its probable cause
+// probableCauseID, with alarmAcknowledgedTime; v2 (5.x) calls the subject
+// objectId/objectTypeId (objectClass names its kind) and spells the rest
+// alarmDefinitionId, probableCauseId and alarmAcknowledgeTime. An alarm's
+// object is the resource it is about, so the object fields fill the resource
+// fields.
+func (a *AlarmEventRecord) UnmarshalJSON(b []byte) error {
+	type flat AlarmEventRecord
+	var v struct {
+		flat
+		ProbableCauseID      string `json:"probableCauseId"`
+		ObjectID             string `json:"objectId"`
+		ObjectTypeID         string `json:"objectTypeId"`
+		AlarmAcknowledgeTime string `json:"alarmAcknowledgeTime"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*a = AlarmEventRecord(v.flat)
+	if a.ResourceID == "" {
+		a.ResourceID = v.ObjectID
+	}
+	if a.ResourceTypeID == "" {
+		a.ResourceTypeID = v.ObjectTypeID
+	}
+	if a.ProbableCauseID == "" {
+		a.ProbableCauseID = v.ProbableCauseID
+	}
+	if a.AlarmAcknowledgedTime == "" {
+		a.AlarmAcknowledgedTime = v.AlarmAcknowledgeTime
+	}
+	return nil
 }
 
 // Subscription is an inventory or cluster subscription.
