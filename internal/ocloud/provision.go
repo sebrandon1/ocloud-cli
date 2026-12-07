@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -293,4 +295,72 @@ func PrepareProvision(ctx context.Context, dyn dynamic.Interface, v *ProvisionVa
 			ct.GetNamespace(), ct.GetName(), ct.GetNamespace(), ct.GetName())
 	}
 	return ValidateParameters(ct, v.TemplateParameters)
+}
+
+// SNODNSPreflight warns when a single-node template's DNS is written for a
+// multi-node install. An SNO serves the API and the console from its own
+// address, so api and the console name on different addresses means the hub
+// cannot import the cluster unless the node carries those addresses before
+// install. It never fails a create: the names may resolve only after the
+// cluster exists, and a wrong record is cheaper to fix once it is seen.
+func SNODNSPreflight(ctx context.Context, c *kube.Clients, v *ProvisionValues) []string {
+	ct, err := FindTemplate(ctx, c.Dyn, v.TemplateName, v.TemplateVersion)
+	if err != nil {
+		return nil
+	}
+	defaults, check := readDefaults(ctx, c, ct)
+	if check.Status == CheckFail {
+		return nil
+	}
+	if clusterType, _, _ := unstructured.NestedString(defaults, "clusterType"); clusterType != "SNO" {
+		return nil
+	}
+	baseDomain, _, _ := unstructured.NestedString(defaults, "baseDomain")
+	cluster, _, _ := unstructured.NestedString(v.TemplateParameters, "clusterInstanceParameters", "clusterName")
+	if cluster == "" {
+		cluster, _, _ = unstructured.NestedString(v.TemplateParameters, "nodeClusterName")
+	}
+	if cluster == "" || baseDomain == "" {
+		return nil
+	}
+
+	names := ClusterNames(cluster, baseDomain)
+	api, apiErr := LookupHost(names[0])
+	console, consoleErr := LookupHost(names[2])
+	if apiErr != nil && consoleErr != nil {
+		// No DNS for this cluster yet: there is nothing to judge.
+		return nil
+	}
+	var warnings []string
+	if apiErr != nil {
+		warnings = append(warnings, fmt.Sprintf("%s does not resolve: %v", names[0], apiErr))
+	}
+	if consoleErr != nil {
+		warnings = append(warnings, fmt.Sprintf("%s does not resolve: %v", names[2], consoleErr))
+	}
+	// A template that ships extra manifests is already adding the addresses on
+	// the node at day 0, so the multi-node shape is handled.
+	if refs, _, _ := unstructured.NestedSlice(defaults, "extraManifestsRefs"); len(refs) > 0 {
+		return warnings
+	}
+	if apiErr == nil && consoleErr == nil && !sameAddresses(api, console) {
+		warnings = append(warnings, fmt.Sprintf(
+			"api resolves to %s but the console to %s, the multi-node shape; this is a single-node template, so the hub cannot import the cluster unless the node carries both addresses: render them with `ocloud template scaffold --from-dns`, or add them with `ocloud lab extra-ips`",
+			strings.Join(sortedCopy(api), ", "), strings.Join(sortedCopy(console), ", ")))
+	}
+	return warnings
+}
+
+// sameAddresses compares two DNS answers irrespective of order.
+func sameAddresses(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return slices.Equal(sortedCopy(a), sortedCopy(b))
+}
+
+func sortedCopy(items []string) []string {
+	out := append([]string(nil), items...)
+	sort.Strings(out)
+	return out
 }

@@ -118,6 +118,32 @@ func TestRenderSNOShape(t *testing.T) {
 	}
 }
 
+func TestRenderExtraIPs(t *testing.T) {
+	p := version.Profiles["4.22"]
+	v := sampleValues(SNO)
+	v.ExtraIPs = []string{"192.0.2.32", "192.0.2.48"}
+	out := marshalAll(t, mustRender(t, v, p))
+	if !strings.Contains(out, "extraManifestsRefs:") || !strings.Contains(out, "example-extra-ips") {
+		t.Errorf("extraManifestsRefs missing:\n%s", out)
+	}
+	if !strings.Contains(out, "holdInstallation: false") {
+		t.Errorf("defaults not rendered:\n%s", out)
+	}
+	// Without extra IPs the defaults are unchanged.
+	if out := marshalAll(t, mustRender(t, sampleValues(SNO), p)); strings.Contains(out, "extraManifestsRefs") {
+		t.Errorf("unexpected extraManifestsRefs:\n%s", out)
+	}
+}
+
+func mustRender(t *testing.T, v *Values, p version.Profile) []*unstructured.Unstructured {
+	t.Helper()
+	objs, err := Render(v, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return objs
+}
+
 func TestParseTopology(t *testing.T) {
 	for _, tp := range Topologies {
 		if got, err := ParseTopology(string(tp)); err != nil || got != tp {

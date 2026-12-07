@@ -122,6 +122,20 @@ func TestDetectOCM(t *testing.T) {
 	}
 }
 
+func TestOCMNamespace(t *testing.T) {
+	ctx := context.Background()
+	// The namespace the CSV was found in.
+	c := kubetest.Clients(nil,
+		csvObj("custom-ns", "oran-o2ims.v4.22.3", "4.22.3", "Succeeded"))
+	if ns := OCMNamespace(ctx, c.Dyn); ns != "custom-ns" {
+		t.Errorf("namespace = %q, want custom-ns", ns)
+	}
+	// No CSV: the default install namespace.
+	if ns := OCMNamespace(ctx, kubetest.Clients(nil).Dyn); ns != "oran-o2ims" {
+		t.Errorf("default namespace = %q, want oran-o2ims", ns)
+	}
+}
+
 func TestDetectOCMUnknownProfile(t *testing.T) {
 	c := kubetest.Clients(nil,
 		csvObj("oran-o2ims", "oran-o2ims.v4.23.0", "4.23.0", "Succeeded"))

@@ -85,10 +85,27 @@ Expected: `available` and `inspected`, then the summary. The by-path disk
 names are the ones to use for `rootDeviceHints.deviceName` in the template
 defaults.
 
-If the new cluster reuses DNS records that point at a different node IP, render
-the lab-only extra-address MachineConfig with `ocloud lab extra-ips --cluster
-<cluster> --ips <ip>` (or `--day0` to ship it through the template instead);
-the clean fix is correct DNS records.
+If the new cluster reuses DNS records that point at a different node IP — lab
+DNS written for a multi-node install — the node has to answer on those
+addresses too. OVN-Kubernetes moves only the primary address to `br-ex`, so do
+this at day 0, in the template, rather than repairing the cluster afterwards:
+
+```sh
+# detect them: api, api-int and the console name minus the node's own address
+ocloud template scaffold -f ./values.yaml --from-dns --node-ip <node-ip> --cluster <cluster>
+
+# or name them, when the addresses are known but not yet in DNS
+ocloud template scaffold -f ./values.yaml --extra-ips <api-vip>,<ingress-vip>
+```
+
+`--cluster` defaults to the values name; the DNS records carry the cluster's
+name, which is not always the template's.
+
+Both render an extra-manifests ConfigMap and reference it from the template's
+`extraManifestsRefs`, which the operator copies into the cluster before
+install, so no second reboot is needed. `ocloud lab extra-ips` is the day-2
+repair for a cluster that is already installed; the clean fix is correct DNS
+records.
 
 ## 3. Write a ClusterTemplate
 

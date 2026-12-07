@@ -209,7 +209,7 @@ func requireFirmwareCatalog(profileRelease string, has bool) error {
 func newFirmwareCatalogListCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List FirmwareCatalogs",
+		Short: "List FirmwareCatalogs in every namespace",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -234,18 +234,19 @@ func newFirmwareCatalogListCommand(opts *options) *cobra.Command {
 			}
 			rows := make([][]string, 0, len(catalogs))
 			for _, c := range catalogs {
-				rows = append(rows, []string{c.Name, fmt.Sprint(len(c.Images)), fmt.Sprint(len(c.Status))})
+				rows = append(rows, []string{c.Name, dash(c.Namespace), fmt.Sprint(len(c.Images)), fmt.Sprint(len(c.Status))})
 			}
 			if len(rows) == 0 {
-				rows = append(rows, []string{"(none)", "-", "-"})
+				rows = append(rows, []string{"(none)", "-", "-", "-"})
 			}
-			return cliout.PrintTable(out, []string{"NAME", "IMAGES", "STATUSES"}, rows)
+			return cliout.PrintTable(out, []string{"NAME", "NAMESPACE", "IMAGES", "STATUSES"}, rows)
 		},
 	}
 }
 
 func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
-	return &cobra.Command{
+	var namespace string
+	cmd := &cobra.Command{
 		Use:   "show NAME",
 		Short: "Show a FirmwareCatalog and its image validation",
 		Args:  cobra.ExactArgs(1),
@@ -259,7 +260,11 @@ func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
 			if err := requireFirmwareCatalog(p.Release, p.FirmwareCatalog); err != nil {
 				return err
 			}
-			catalog, err := ocloud.GetFirmwareCatalog(ctx, clients.Dyn, args[0])
+			ns := namespace
+			if ns == "" {
+				ns = ocloud.OCMNamespace(ctx, clients.Dyn)
+			}
+			catalog, err := ocloud.GetFirmwareCatalog(ctx, clients.Dyn, ns, args[0])
 			if err != nil {
 				return err
 			}
@@ -277,4 +282,7 @@ func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
 			return cliout.PrintTable(out, []string{"IMAGE", "COMPONENT", "VERSION", "STATUS"}, rows)
 		},
 	}
+	cmd.Flags().StringVarP(&namespace, "namespace", "n", "",
+		"namespace holding the catalog (default: the O-Cloud Manager namespace)")
+	return cmd
 }

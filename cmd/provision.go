@@ -105,6 +105,9 @@ against its templateParameterSchema before anything is created.`,
 			if err := ocloud.PrepareProvision(ctx, clients.Dyn, values); err != nil {
 				return err
 			}
+			for _, warning := range ocloud.SNODNSPreflight(ctx, clients, values) {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", warning)
+			}
 			id, _, err := ocloud.ResolveUUID(ctx, clients.Dyn, values, state.Requests[values.Name])
 			if err != nil {
 				return err
@@ -285,6 +288,17 @@ func printProvisionStatus(cmd *cobra.Command, s *ocloud.ProvisionStatus) error {
 	}
 	if mc := s.ManagedCluster; mc != nil {
 		w.printf("\nManaged cluster: available=%s joined=%s templateId=%s\n", mc.Available, mc.Joined, dash(mc.TemplateID))
+		if mc.ImportSucceeded != "" {
+			w.printf("  import:    %s\n", mc.ImportSucceeded)
+		}
+		if mc.ImportFailed() {
+			if mc.ImportMessage != "" {
+				w.printf("  reason:    %s\n", mc.ImportMessage)
+			}
+			if mc.Guidance != "" {
+				w.printf("  next step: %s\n", mc.Guidance)
+			}
+		}
 	}
 	for _, warning := range s.Warnings {
 		w.printf("warning: %s\n", warning)

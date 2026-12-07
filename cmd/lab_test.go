@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 
@@ -85,19 +87,34 @@ func TestLabExtraIPsApplySuccess(t *testing.T) {
 	useClients(t, verifyHub("t"))
 	prev := spokeDynamic
 	spoke := kubetest.Clients(nil)
-	var gotCfg *rest.Config
-	spokeDynamic = func(cfg *rest.Config) (dynamic.Interface, error) { gotCfg = cfg; return spoke.Dyn, nil }
+	var configs []*rest.Config
+	spokeDynamic = func(cfg *rest.Config) (dynamic.Interface, error) {
+		configs = append(configs, cfg)
+		return spoke.Dyn, nil
+	}
 	t.Cleanup(func() { spokeDynamic = prev })
 
 	out := mustRun(t, "lab", "extra-ips", "--cluster", "spoke", "--ips", "192.0.2.10", "--apply")
-	if gotCfg == nil || gotCfg.WrapTransport == nil {
-		t.Error("the spoke client is not wrapped for tracing")
-	}
 	if !strings.Contains(out, "MachineConfig") {
 		t.Errorf("apply:\n%s", out)
 	}
 	if _, err := spoke.Dyn.Resource(kube.GVRMachineConfig).Get(context.Background(), "99-master-extra-ips-spoke", metav1.GetOptions{}); err != nil {
 		t.Errorf("MachineConfig not created: %v", err)
+	}
+	if len(configs) != 1 || configs[0].Host != "https://api.spoke.example.com:6443" || configs[0].WrapTransport == nil {
+		t.Errorf("default server = %+v", configs)
+	}
+
+	// --server-ip reaches the node instead of the (possibly dead) API name,
+	// and the certificate is still checked against that name.
+	mustRun(t, "lab", "extra-ips", "--cluster", "spoke", "--ips", "192.0.2.10", "--apply", "--server-ip", "192.0.2.10")
+	if len(configs) != 2 || configs[1].Host != "https://192.0.2.10:6443" ||
+		configs[1].ServerName != "api.spoke.example.com" {
+		t.Errorf("rewritten server = %+v", configs)
+	}
+	if _, err := run(t, "lab", "extra-ips", "--cluster", "spoke", "--ips", "192.0.2.10", "--apply", "--server-ip", "nope"); err == nil ||
+		!strings.Contains(err.Error(), "not an IP address") {
+		t.Errorf("bad server IP: %v", err)
 	}
 
 	// A failing client builder surfaces its error.
@@ -112,6 +129,18 @@ func TestLabExtraIPsDay0JSON(t *testing.T) {
 	var cm map[string]any
 	if err := json.Unmarshal([]byte(out), &cm); err != nil || cm["kind"] != "ConfigMap" {
 		t.Errorf("json = %v, %v", cm, err)
+	}
+}
+
+func TestLabExtraIPsBadSpokeKubeconfig(t *testing.T) {
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "spoke", Name: "spoke-admin-kubeconfig"},
+		Data:       map[string][]byte{"kubeconfig": []byte("clusters: [")},
+	}
+	useClients(t, kubetest.Clients([]runtime.Object{secret}))
+	if _, err := run(t, "lab", "extra-ips", "--cluster", "spoke", "--ips", "192.0.2.10", "--apply"); err == nil ||
+		!strings.Contains(err.Error(), "reading the spoke kubeconfig") {
+		t.Errorf("bad kubeconfig: %v", err)
 	}
 }
 

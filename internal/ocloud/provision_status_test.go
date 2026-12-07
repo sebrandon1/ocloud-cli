@@ -117,6 +117,84 @@ func TestGetProvisionStatus(t *testing.T) {
 	}
 }
 
+func TestImportGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		name, message, want string
+	}{
+		{
+			"dial timeout",
+			"failed to apply manifest: dial tcp 192.0.2.32:6443: i/o timeout",
+			"the hub cannot reach the spoke API at 192.0.2.32:6443; check DNS and VIPs with `ocloud lab dns-check`",
+		},
+		{
+			"unresolvable name",
+			"dial tcp: lookup api.example.com on 192.0.2.53:53: no such host",
+			"the spoke API name does not resolve; check DNS with `ocloud lab dns-check`",
+		},
+		{"another cause", "manifest apply failed: forbidden", ""},
+	} {
+		if got := importGuidance(tc.message); got != tc.want {
+			t.Errorf("%s: guidance = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestManagedClusterIssue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mc   ManagedClusterStatus
+		want string
+	}{
+		{"guidance", ManagedClusterStatus{Guidance: "next step"}, "next step"},
+		{"message only", ManagedClusterStatus{ImportMessage: "boom"}, "boom"},
+		{"neither", ManagedClusterStatus{}, "the hub did not import the cluster"},
+	} {
+		if got := tc.mc.issue(); got != tc.want {
+			t.Errorf("%s: issue = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestManagedClusterImportFailure(t *testing.T) {
+	objs := provisionedHub()
+	objs[len(objs)-1] = kubetest.Obj("cluster.open-cluster-management.io/v1", "ManagedCluster", "", "example", map[string]any{
+		"status": map[string]any{"conditions": []any{
+			map[string]any{"type": conditionMCAvailable, "status": "Unknown", "reason": "ManagedClusterLeaseUpdateStopped"},
+			map[string]any{
+				"type": conditionMCImport, "status": "False", "reason": "ManagedClusterImportFailed",
+				"message": "failed to apply manifest: dial tcp 192.0.2.32:6443: i/o timeout",
+			},
+		}},
+	})
+	s, err := GetProvisionStatus(context.Background(), kubetest.Clients(nil, objs...).Dyn, prUUID, p422)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mc := s.ManagedCluster
+	if mc == nil || !mc.ImportFailed() || mc.ImportSucceeded != "False" {
+		t.Fatalf("mc = %+v", mc)
+	}
+	if !strings.Contains(mc.ImportMessage, "dial tcp 192.0.2.32:6443") ||
+		!strings.Contains(mc.Guidance, "cannot reach the spoke API at 192.0.2.32:6443") {
+		t.Errorf("mc = %+v", mc)
+	}
+	// The watch digest says why the install is not moving.
+	if got := s.Progress(); !strings.Contains(got, "import failed: the hub cannot reach the spoke API") {
+		t.Errorf("progress = %q", got)
+	}
+
+	// An import that has not finished is not a failure.
+	objs[len(objs)-1] = managedCluster("Unknown")
+	s, err = GetProvisionStatus(context.Background(), kubetest.Clients(nil, objs...).Dyn, prUUID, p422)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ManagedCluster.ImportSucceeded != "" || s.ManagedCluster.ImportFailed() ||
+		strings.Contains(s.Progress(), "import failed") {
+		t.Errorf("unreported import: %+v, progress %q", s.ManagedCluster, s.Progress())
+	}
+}
+
 func TestGetProvisionStatusEarly(t *testing.T) {
 	// A request that has only just been created: nothing else exists yet.
 	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhasePending))

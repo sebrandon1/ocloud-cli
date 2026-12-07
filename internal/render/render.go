@@ -67,6 +67,7 @@ type data struct {
 	TemplateName            string
 	ClusterInstanceDefaults string
 	PolicyTemplateDefaults  string
+	ExtraIPsConfigMap       string
 }
 
 // newData computes the template inputs. v must already be validated.
@@ -105,8 +106,15 @@ func newData(v *Values, p version.Profile) *data {
 	for range workers {
 		d.Nodes = append(d.Nodes, Node{Role: "worker"})
 	}
+	if len(v.ExtraIPs) > 0 {
+		d.ExtraIPsConfigMap = ExtraIPsConfigMapName(v.Name)
+	}
 	return d
 }
+
+// ExtraIPsConfigMapName is the ConfigMap a template's extraManifestsRefs point
+// at to re-add the node's extra addresses at day 0.
+func ExtraIPsConfigMapName(name string) string { return name + "-extra-ips" }
 
 // Render renders the template set for a release profile.
 func Render(v *Values, p version.Profile) ([]*unstructured.Unstructured, error) {

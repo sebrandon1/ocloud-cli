@@ -30,8 +30,7 @@ func inventoryNamespace(ctx context.Context, opts *options, namespace string) (s
 	if err != nil {
 		return "", err
 	}
-	comp, _ := ocloud.DetectOCM(ctx, clients.Dyn)
-	return comp.Namespace, nil
+	return ocloud.OCMNamespace(ctx, clients.Dyn), nil
 }
 
 func newHubInventoryShowCommand(opts *options) *cobra.Command {

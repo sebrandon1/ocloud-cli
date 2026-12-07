@@ -269,6 +269,28 @@ Manager makes them immutable once the template is validated, so `scaffold`
 refuses to change a validated template or its ConfigMaps. Render a new
 `version` instead.
 
+`--from-dns` and `--extra-ips` cover lab DNS written for a multi-node install:
+an SNO has no VIPs, so `api`, `api-int` and the console name must resolve to
+the node itself.
+
+```sh
+ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip>
+ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip> --cluster <cluster>
+ocloud template scaffold -f values.yaml --extra-ips <api-vip>,<ingress-vip>
+```
+
+`--from-dns` resolves the three names and renders every address that is not
+the node's. It resolves the `--cluster` name, which defaults to the values
+name — the DNS records carry the cluster's name, not the template's, so pass
+`--cluster` when the two differ. `--extra-ips` takes the addresses directly,
+for when they are known but not yet in DNS. Either way the addresses become an
+extra-manifests ConfigMap the template references through
+`extraManifestsRefs`; O-Cloud Manager copies it into the cluster before
+install, where a oneshot unit re-adds each address on `br-ex` after
+`ovs-configuration.service`. A lookup failure is a warning, not an error, so
+an offline render still works. For a cluster that is already installed,
+`ocloud lab extra-ips` is the day-2 equivalent.
+
 ### `ocloud template list`, `show`, `schema`, `validate`, `bump`
 
 Managing templates on the hub:
@@ -319,6 +341,13 @@ existing request for the same cluster, or `.ocloud/state.yaml` next to the
 values file, or it is newly generated and saved there. Re-running `create`
 is safe, and a request whose spec differs from the file is refused.
 
+For a single-node template, `create` also resolves `api` and the console name
+and warns when they answer on different addresses: that is the multi-node
+shape, and an SNO can only serve both if the node carries them, so the hub
+would fail to import the cluster. The warning names the addresses and points
+at `ocloud template scaffold --from-dns` and `ocloud lab extra-ips`. It never
+blocks the create — the names may resolve only later.
+
 `status` shows on one screen:
 - the phase and every condition
 - each allocated node with its BareMetalHost and hostname
@@ -326,6 +355,13 @@ is safe, and a request whose spec differs from the file is refused.
 - the AgentClusterInstall state and percentage
 - the Agents (found by label in the pool namespace)
 - the ManagedCluster's availability and its `templateId` label
+
+When ACM cannot import the cluster, the ManagedCluster's
+`ManagedClusterImportSucceeded` condition and its message are printed, with a
+next step for the common causes. A dial timeout — the hub cannot reach the
+spoke API — names the address and points at `ocloud lab dns-check`;
+`--watch` carries the same line, so a stalled install no longer looks like a
+slow one.
 
 `--watch` prints a line whenever progress changes. It exits 0 once the
 request is fulfilled. O-Cloud Manager retries a failed request by itself once
@@ -492,12 +528,19 @@ ocloud hwprofile delete example-sno --confirm
 ## firmware
 
 ```sh
-ocloud firmware catalog list      # 5.x only
-ocloud firmware catalog show dell-xr8620t
+ocloud firmware catalog list                          # 5.x only, every namespace
+ocloud firmware catalog show dell-xr8620t             # in the O-Cloud Manager namespace
+ocloud firmware catalog show dell-xr8620t -n oran-o2ims
 ```
 
 `firmware catalog` reads the `FirmwareCatalog` CRD, which exists only in
 O-Cloud Manager 5.x. On 4.22 the command says so and exits non-zero.
+
+The catalog is namespaced: each namespace holds the catalog its
+HardwareProfiles reference. `show` looks in `-n`, defaulting to the namespace
+O-Cloud Manager is installed in; when the name is not there, the error says
+where it was found. `list` stays cluster-wide and its `NAMESPACE` column says
+which namespace each catalog belongs to.
 
 ## lab (lab-only)
 
@@ -506,6 +549,7 @@ ocloud lab dns-check --cluster example-sno --domain example.com --node-ip 192.0.
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10,192.0.2.11            # print
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --day0                # extra-manifest ConfigMap
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --apply --wait        # one reboot
+ocloud lab extra-ips --cluster example-sno --ips 192.0.2.11 --apply --server-ip 192.0.2.10
 ```
 
 These are lab workarounds for DNS records written for a multi-node install.
@@ -522,6 +566,13 @@ with `arping`, because OVN-Kubernetes drops non-primary addresses after
 install. `--day0` prints the ConfigMap for the template's
 `extraManifestsRefs`; `--apply` creates the MachineConfig on the spoke and
 waits for the `master` pool.
+
+`--apply` reads the spoke's kubeconfig from the hub, where the server is the
+API DNS name — which is exactly what is broken when this command is needed.
+`--server-ip` rewrites the server to the node's address and keeps
+`tls-server-name` set to the DNS name, the same rewrite
+`ocloud spoke kubeconfig --server-ip` performs, so the certificate is still
+verified.
 
 ## o2
 
