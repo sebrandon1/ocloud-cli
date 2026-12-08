@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,6 +17,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,17 +36,27 @@ jobs:
       - name: Vet
         run: make vet
 
-      - name: Test
-        run: make test
-
-      - name: Coverage threshold
-        run: make check-coverage
+      # One run of the suite: make test writes the profile with -race, and
+      # check-coverage reads it. Running them separately executes everything
+      # twice for the same answer. GitHub's bash shell sets -o pipefail, so a
+      # failing gate is not masked by tee.
+      - name: Test and coverage
+        run: make check-coverage | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke test
         run: make smoke
 
+      # The release workflow builds these only on a tag, so a cross-compile
+      # break today surfaces at release time instead of on the PR that caused it.
+      - name: Cross-compile the release assets
+        run: |
+          make dist VERSION=ci
+          test -s dist/SHA256SUMS
+          for f in dist/ocloud_ci_*.tar.gz; do test -s "$f"; done
+
   golangci-lint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,4 +69,11 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
+          # Pinned: .golangci.yml speaks the v2 schema, and a linter release
+          # should arrive as a commit rather than as an unexpected red main.
+          version: v2.15.0
           args: --timeout 5m
+
+      # Dependabot PRs are exactly where a known-vulnerable bump would merge.
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

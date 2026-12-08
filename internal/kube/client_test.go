@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -17,8 +18,12 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	fakediscovery "k8s.io/client-go/discovery/fake"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
@@ -233,4 +238,32 @@ func TestHasAPIGroup(t *testing.T) {
 	if ok {
 		t.Error("the empty fake cluster should not serve the group")
 	}
+
+	// A group the server serves.
+	fd := &fakediscovery.FakeDiscovery{Fake: &k8stesting.Fake{}}
+	fd.Resources = []*metav1.APIResourceList{{GroupVersion: "ocloud.openshift.io/v1"}}
+	if ok, err := kube.HasAPIGroup(fd, "ocloud.openshift.io"); err != nil || !ok {
+		t.Errorf("served group: ok=%v, err=%v", ok, err)
+	}
+
+	// Discovery failing is not the group being absent: a 4.x hub refuses the
+	// O-Cloud group cleanly, an unreachable one must not look the same.
+	fd = &fakediscovery.FakeDiscovery{Fake: &k8stesting.Fake{}}
+	fd.PrependReactor("get", "group", failedDiscovery)
+	if _, err := kube.HasAPIGroup(fd, "ocloud.openshift.io"); err == nil {
+		t.Error("discovery error: expected an error")
+	}
+}
+
+func TestServerVersionError(t *testing.T) {
+	fd := &fakediscovery.FakeDiscovery{Fake: &k8stesting.Fake{}}
+	fd.PrependReactor("get", "version", failedDiscovery)
+	c := &kube.Clients{Discovery: fd}
+	if _, err := c.ServerVersion(); err == nil || !strings.Contains(err.Error(), "cluster version") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func failedDiscovery(k8stesting.Action) (bool, runtime.Object, error) {
+	return true, nil, errors.New("discovery unavailable")
 }

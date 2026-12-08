@@ -30,12 +30,22 @@ scan() {
   return 0
 }
 
-if scan "$broad" examples testdata docs README.md; then
+if scan "$broad" examples docs README.md; then
   status=1
 fi
-if scan "$narrow" templates api; then
+# The embedded templates and the render goldens are shipped sources, but they
+# are not prose: the narrow tier is what applies to them.
+if scan "$narrow" api internal/render/templates internal/render/testdata; then
   status=1
 fi
+
+# A zero-byte file under api/ is a broken sync artifact, not an empty
+# document: hack/o2-sync.sh writes the O2 specs there and refuses silently when
+# an argument is wrong.
+while IFS= read -r -d '' empty; do
+  echo "empty file: $empty" >&2
+  status=1
+done < <(find api -type f -empty -print0 2>/dev/null)
 
 if [ "$status" -ne 0 ]; then
   echo "fixture check failed: remove the matches above" >&2
