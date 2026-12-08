@@ -305,8 +305,8 @@ func newO2SubscriptionsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if outputFormat(cmd) == cliout.FormatJSON {
-				return cliout.PrintJSON(cmd.OutOrStdout(), created)
+			if done, err := printStructured(cmd, created); done {
+				return err
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "created subscription %s\n", created.SubscriptionID)
 			return nil

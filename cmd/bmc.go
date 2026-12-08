@@ -50,6 +50,33 @@ func bmcClient(ctx context.Context, opts *options, namespace, name string, insec
 	return client, server, address, nil
 }
 
+type bmcStatus struct {
+	Server  string `json:"server" yaml:"server"`
+	Address string `json:"address" yaml:"address"`
+	Redfish string `json:"redfish,omitempty" yaml:"redfish,omitempty"`
+	Power   string `json:"power,omitempty" yaml:"power,omitempty"`
+}
+
+type bmcPowerResult struct {
+	Server    string `json:"server" yaml:"server"`
+	Action    string `json:"action" yaml:"action"`
+	ResetType string `json:"resetType" yaml:"resetType"`
+	DryRun    bool   `json:"dryRun" yaml:"dryRun"`
+}
+
+func printBMCPower(cmd *cobra.Command, r bmcPowerResult) error {
+	if done, err := printStructured(cmd, r); done {
+		return err
+	}
+	action := r.Action
+	if r.DryRun {
+		action = "would " + action
+	}
+	return cliout.PrintTable(cmd.OutOrStdout(),
+		[]string{"SERVER", "ACTION", "RESET TYPE"},
+		[][]string{{r.Server, action, r.ResetType}})
+}
+
 func newBMCPingCommand(opts *options) *cobra.Command {
 	var (
 		namespace   string
@@ -70,7 +97,10 @@ func newBMCPingCommand(opts *options) *cobra.Command {
 			}
 			power, err := client.PowerState(cmd.Context())
 			if err != nil {
-				power = "-"
+				power = ""
+			}
+			if done, err := printStructured(cmd, bmcStatus{Server: server.Name, Address: address, Redfish: version, Power: power}); done {
+				return err
 			}
 			return cliout.PrintTable(cmd.OutOrStdout(),
 				[]string{"SERVER", "ADDRESS", "REDFISH", "POWER"},
@@ -123,10 +153,9 @@ func newBMCPowerCommand(opts *options) *cobra.Command {
 				return err
 			}
 
+			result := bmcPowerResult{Server: server.Name, Action: actionName, ResetType: resetType, DryRun: dryRun}
 			if dryRun {
-				return cliout.PrintTable(cmd.OutOrStdout(),
-					[]string{"SERVER", "ACTION", "RESET TYPE"},
-					[][]string{{server.Name, "would " + actionName, resetType}})
+				return printBMCPower(cmd, result)
 			}
 			if state != "on" && !confirm {
 				return fmt.Errorf("refusing to %s without --confirm", actionName)
@@ -134,9 +163,7 @@ func newBMCPowerCommand(opts *options) *cobra.Command {
 			if err := client.SetPower(cmd.Context(), resetType); err != nil {
 				return err
 			}
-			return cliout.PrintTable(cmd.OutOrStdout(),
-				[]string{"SERVER", "ACTION", "RESET TYPE"},
-				[][]string{{server.Name, actionName, resetType}})
+			return printBMCPower(cmd, result)
 		},
 	}
 	cmd.Flags().StringVar(&namespace, "namespace", "", "namespace of the BareMetalHost (searched if empty)")

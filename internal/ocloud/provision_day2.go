@@ -162,14 +162,14 @@ func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, id, version st
 }
 
 // ChangeHardwareProfile sets the hardware profile of one node group's
-// AllocatedNodes. It returns the nodes it changed.
-func ChangeHardwareProfile(ctx context.Context, c *kube.Clients, id, group, profile string, dryRun bool) ([]string, string, error) {
+// AllocatedNodes. It returns the diff and the nodes in it.
+func ChangeHardwareProfile(ctx context.Context, c *kube.Clients, id, group, profile string, dryRun bool) ([]string, []types.NamespacedName, string, error) {
 	nodes, err := ListAllocatedNodes(ctx, c.Dyn, id)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if _, err := GetHardwareProfile(ctx, c.Dyn, profile); err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	var targets []AllocatedNodeInfo
 	for _, n := range nodes {
@@ -178,39 +178,38 @@ func ChangeHardwareProfile(ctx context.Context, c *kube.Clients, id, group, prof
 		}
 	}
 	if len(targets) == 0 {
-		return nil, "", fmt.Errorf("ProvisioningRequest %s has no nodes in group %q", id, group)
+		return nil, nil, "", fmt.Errorf("ProvisioningRequest %s has no nodes in group %q", id, group)
 	}
 	var diff []string
-	var changed []string
+	var changed []types.NamespacedName
 	for _, n := range targets {
 		an, err := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace(n.Namespace).Get(ctx, n.Name, metav1.GetOptions{})
 		if err != nil {
-			return nil, "", fmt.Errorf("reading AllocatedNode %s: %w", n.Name, err)
+			return nil, nil, "", fmt.Errorf("reading AllocatedNode %s: %w", n.Name, err)
 		}
 		current := str(an, "spec", "hwProfile")
 		if current == profile {
 			continue
 		}
 		diff = append(diff, fmt.Sprintf("~ change spec.hwProfile of AllocatedNode %s: %s -> %s", n.Name, dashValue(current), profile))
-		changed = append(changed, n.Namespace+"/"+n.Name)
+		changed = append(changed, types.NamespacedName{Namespace: n.Namespace, Name: n.Name})
 	}
 	if len(diff) == 0 {
-		return nil, "unchanged", nil
+		return nil, nil, "unchanged", nil
 	}
 	if dryRun {
-		return diff, "would update", nil
+		return diff, changed, "would update", nil
 	}
 	for _, ref := range changed {
-		ns, name, _ := strings.Cut(ref, "/")
 		patch, err := json.Marshal(map[string]any{"spec": map[string]any{"hwProfile": profile}})
 		if err != nil {
-			return diff, "", err
+			return diff, changed, "", err
 		}
-		if _, err := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace(ns).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-			return diff, "", fmt.Errorf("patching AllocatedNode %s: %w", ref, err)
+		if _, err := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace(ref.Namespace).Patch(ctx, ref.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+			return diff, changed, "", fmt.Errorf("patching AllocatedNode %s: %w", ref, err)
 		}
 	}
-	return diff, "updated", nil
+	return diff, changed, "updated", nil
 }
 
 // ConditionTransitions records when each condition last changed.
