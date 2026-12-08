@@ -19,7 +19,11 @@ Or build from source with the Go toolchain:
 
 ```sh
 go install github.com/sebrandon1/ocloud-cli@latest
+# installs "ocloud-cli"; the command this documentation names is "ocloud"
+mv "$(go env GOPATH)/bin/ocloud-cli" "$(go env GOPATH)/bin/ocloud"
 ```
+
+In a checkout, `make install` does this for you and keeps the name `ocloud`.
 
 ## Build
 
