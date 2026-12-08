@@ -138,6 +138,39 @@ func TestSystemDiscovery(t *testing.T) {
 	}
 }
 
+func TestSystemDiscoveryEmpty(t *testing.T) {
+	// A BMC with no computer systems, or one whose member has no path, is an
+	// error rather than an empty path that later requests would 404 on.
+	for _, body := range []string{`{"Members":[]}`, `{"Members":[{}]}`} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/redfish/v1/Systems" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		if _, err := clientFor(t, srv, "").SystemPath(context.Background()); err == nil {
+			t.Errorf("%s: expected an error", body)
+		}
+	}
+}
+
+func TestPowerStateError(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("boom"))
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := clientFor(t, srv, "/redfish/v1/Systems/1").PowerState(context.Background()); err == nil {
+		t.Error("power state: expected an error")
+	}
+	// Without a system path the discovery request itself fails.
+	if err := clientFor(t, srv, "").SetPower(context.Background(), "On"); err == nil {
+		t.Error("system discovery: expected an error")
+	}
+}
+
 func TestSetPower(t *testing.T) {
 	srv := fakeBMC(t, "On", false)
 	c := clientFor(t, srv, "/redfish/v1/Systems/1")

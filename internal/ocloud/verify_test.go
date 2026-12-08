@@ -411,15 +411,28 @@ func TestHTTPProbeWithCA(t *testing.T) {
 }
 
 func TestVerifyClusterDefaultsTLSProbe(t *testing.T) {
-	// Only Get is set: VerifyCluster fills in the TLS probe, which fails
-	// against the DNS name.
+	// Only Get is set: VerifyCluster must fill in DefaultTLSProbe. Swap the
+	// default for a recorder, so the test proves the wiring without resolving
+	// or dialling the cluster name.
+	prev := DefaultTLSProbe
+	var dialed string
+	DefaultTLSProbe = func(_ context.Context, addr, _ string) (CertInfo, error) {
+		dialed = addr
+		return CertInfo{}, errors.New("probe refused")
+	}
+	t.Cleanup(func() { DefaultTLSProbe = prev })
+
 	c := kubetest.Clients(nil, verifyMC("t", "True"), verifyCI("example.com"))
 	checks := VerifyCluster(context.Background(), c, "spoke", p422, VerifyOptions{
 		Get:        func(context.Context, string) (int, error) { return 200, nil },
 		ConsoleURL: "https://console.example.com",
 	})
-	if api := checkNamed(checks, "api reachable"); api == nil || api.Status != CheckFail {
+	api := checkNamed(checks, "api reachable")
+	if api == nil || api.Status != CheckFail || !strings.Contains(api.Detail, "probe refused") {
 		t.Errorf("api = %+v", api)
+	}
+	if dialed != "api.spoke.example.com:6443" {
+		t.Errorf("default probe dialled %q", dialed)
 	}
 }
 

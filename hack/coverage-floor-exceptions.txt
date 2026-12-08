@@ -1,0 +1,13 @@
+# Packages exempt from the per-package coverage floor enforced by
+# hack/check-coverage.sh. One import path per line; text after # is a comment.
+#
+# Keep this list short and justified. Adding an entry weakens CI for a whole
+# package, so fix the tests instead when the package is testable.
+
+# package main is a thin wrapper around cmd.Execute; its behaviour is tested
+# through the cmd package.
+github.com/sebrandon1/ocloud-cli
+
+# kubetest only builds fakes for other packages' tests. It compiles into no
+# binary and has no test binary of its own for the profile to instrument.
+github.com/sebrandon1/ocloud-cli/internal/kube/kubetest

@@ -3,6 +3,7 @@ APP_NAME := ocloud
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COVERAGE_FILE := coverage.out
 COVERAGE_THRESHOLD ?= 95
+COVERAGE_FLOOR ?= 85
 DIST_DIR := dist
 PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 # Linux CI has sha256sum; macOS ships shasum instead.
@@ -44,23 +45,20 @@ vet: ## Run go vet
 lint: ## Run golangci-lint
 	golangci-lint run ./...
 
-test: check-fixtures ## Run the unit tests (CI runs this)
-	$(GO) test ./... -race
+test: check-fixtures ## Run the unit tests once, writing the coverage profile
+	$(GO) test ./... -race -count=1 -covermode=atomic -coverprofile=$(COVERAGE_FILE)
 
 tidy-check: ## Fail if go.mod or go.sum is not tidy
 	$(GO) mod tidy -diff
 
-coverage: ## Print total coverage
-	$(GO) test ./... -coverprofile=$(COVERAGE_FILE) -covermode=atomic
-	$(GO) tool cover -func=$(COVERAGE_FILE) | tail -1
+coverage: test ## Print total and per-package coverage
+	@./hack/check-coverage.sh --report $(COVERAGE_FILE)
 
-coverage-funcs: coverage ## List functions under 100% coverage
+coverage-funcs: test ## List functions under 100% coverage
 	@$(GO) tool cover -func=$(COVERAGE_FILE) | awk '$$3 != "100.0%" && $$1 != "total:"'
 
-check-coverage: coverage ## Fail below COVERAGE_THRESHOLD
-	@total=$$($(GO) tool cover -func=$(COVERAGE_FILE) | tail -1 | awk '{print $$3}' | tr -d '%'); \
-	echo "total coverage: $$total%"; \
-	awk -v total="$$total" -v min="$(COVERAGE_THRESHOLD)" 'BEGIN { if (total+0 < min+0) { printf "coverage %.1f%% below threshold %d%%\n", total, min; exit 1 } }'
+check-coverage: test ## Fail below COVERAGE_THRESHOLD overall or COVERAGE_FLOOR per package
+	@./hack/check-coverage.sh --threshold $(COVERAGE_THRESHOLD) --floor $(COVERAGE_FLOOR) $(COVERAGE_FILE)
 
 check-fixtures: ## Fail if fixtures contain lab data or secrets
 	./hack/check-fixtures.sh
@@ -68,3 +66,4 @@ check-fixtures: ## Fail if fixtures contain lab data or secrets
 smoke: build ## Run the offline smoke test
 	./$(APP_NAME) version
 	./$(APP_NAME) --help >/dev/null
+	./$(APP_NAME) completion bash >/dev/null

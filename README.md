@@ -80,22 +80,30 @@ hardware and ending with a teardown.
 | [Walkthrough](docs/walkthrough-sno.md) | An SNO provisioned through O-Cloud Manager, step by step |
 | [Command reference](docs/commands.md) | Every command, what it prints, and what it refuses |
 | [Configuration](docs/configuration.md) | Connection flags, version profiles, O2 tokens, permissions, live tests |
+| [CI](docs/ci.md) | What a pull request runs, the coverage gates, and how to run them locally |
 
 ## Development
 
-The coverage gate is 95%. `make coverage-funcs` lists the functions still
-under 100%, so a new function can be driven to full coverage before the gate
-has to catch it. `ocloud.Upsert` is the one create/update path for simply
-mutable objects; objects that refuse a change (validated templates) or need
-a three-way merge keep their own logic.
+The coverage gates are 95% overall and 85% per package; a package that cannot
+be covered goes in
+[`hack/coverage-floor-exceptions.txt`](hack/coverage-floor-exceptions.txt)
+with a reason. `make coverage-funcs` lists the functions still under 100%, so a
+new function can be driven to full coverage before the gate has to catch it.
+`ocloud.Upsert` is the one create/update path for simply mutable objects;
+objects that refuse a change (validated templates) or need a three-way merge
+keep their own logic.
 
 ```sh
-make test            # unit tests with the race detector
+make test            # unit tests with the race detector; writes coverage.out
 make lint            # golangci-lint
-make check-coverage  # fails below 95%
+make check-coverage  # test once, then enforce both coverage gates
 make check-fixtures  # fails if examples carry lab data or credentials
-make smoke           # offline build and version check
+make smoke           # builds, then version, help and completion checks
+make dist VERSION=ci # cross-compile the release assets
 ```
+
+What runs on a pull request, and how to reproduce each step, is in
+[CI](docs/ci.md).
 
 Examples and documentation use RFC 5737 addresses (`192.0.2.0/24`,
 `198.51.100.0/24`, `203.0.113.0/24`) and `example.com` only. `make
