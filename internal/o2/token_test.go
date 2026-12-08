@@ -88,3 +88,18 @@ func TestServiceAccountToken(t *testing.T) {
 		t.Error("forbidden: expected an error")
 	}
 }
+
+func TestTokenFor(t *testing.T) {
+	cache := &TokenCache{Endpoint: "https://o2.example.com/", Token: "t"}
+	for endpoint, want := range map[string]string{
+		"https://o2.example.com":       "t",
+		"https://o2.example.com/":      "t",
+		"https://o2.example.com.other": "",
+		"https://other.example.com":    "",
+		"":                             "",
+	} {
+		if got := cache.TokenFor(endpoint); got != want {
+			t.Errorf("TokenFor(%q) = %q, want %q", endpoint, got, want)
+		}
+	}
+}

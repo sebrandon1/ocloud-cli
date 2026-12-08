@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -206,7 +207,12 @@ func TestVerifyClusterWithO2(t *testing.T) {
 	mux.HandleFunc("/O2ims_infrastructureInventory/v2/subscriptions", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"subscriptions":[]}`))
 	})
-	srv := httptest.NewServer(mux)
+	var auth string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		mux.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
 	out := mustRun(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token", "t")
@@ -221,6 +227,44 @@ func TestVerifyClusterWithO2(t *testing.T) {
 	}
 	if _, err := run(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token-cache", cache); err != nil {
 		t.Errorf("cached token: %v", err)
+	}
+
+	// A trailing slash on either side still finds the token.
+	if err := o2.SaveTokenCache(cache, &o2.TokenCache{Endpoint: srv.URL + "/", Token: "slashed"}); err != nil {
+		t.Fatal(err)
+	}
+	if mustRun(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token-cache", cache); auth != "Bearer slashed" {
+		t.Errorf("Authorization = %q", auth)
+	}
+
+	// A cache that does not parse is reported, not skipped.
+	corrupt := filepath.Join(t.TempDir(), "corrupt.yaml")
+	if err := os.WriteFile(corrupt, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "verify", "cluster", "spoke", "--o2-endpoint", srv.URL, "--o2-token-cache", corrupt); err == nil ||
+		!strings.Contains(err.Error(), "corrupt.yaml") {
+		t.Errorf("corrupt cache: %v", err)
+	}
+
+	// A lab CA and a server name, as through a port-forward.
+	tlsSrv := httptest.NewTLSServer(handler)
+	defer tlsSrv.Close()
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsSrv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--o2-ca", "--o2-ca-file"} {
+		out = mustRun(t, "verify", "cluster", "spoke", "--o2-endpoint", tlsSrv.URL, "--o2-token", "t",
+			flag, ca, "--o2-server-name", "example.com")
+		if strings.Contains(out, "FAIL") {
+			t.Errorf("%s:\n%s", flag, out)
+		}
+	}
+	out, _ = run(t, "verify", "cluster", "spoke", "--o2-endpoint", tlsSrv.URL, "--o2-token", "t",
+		"--o2-ca", ca, "--o2-server-name", "wrong.example.net")
+	if !strings.Contains(out, "FAIL") {
+		t.Errorf("wrong server name passed:\n%s", out)
 	}
 
 	// A bad CA file is reported before any request.

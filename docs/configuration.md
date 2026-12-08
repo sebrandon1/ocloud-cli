@@ -77,8 +77,10 @@ ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 the token comes from the TokenRequest API on the hub — the default audience
 matches 4.22; pass `--audience` for 5.x per-service audiences. `--token`
 saves a token from an OAuth flow instead. The saved token is what every
-other `o2` command, and `verify cluster --o2-endpoint`, uses unless
-`--token` or `--token-cache` says otherwise.
+other `o2` command uses unless `--token` or `--token-cache` says otherwise.
+`verify cluster --o2-endpoint` uses it too; its own flags for the same
+settings are `--o2-token` and `--o2-token-cache`. A saved token is only sent
+to the endpoint it was saved for.
 
 `--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
 system does not know; there is no skip-verify option. `--o2-server-name`
