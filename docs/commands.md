@@ -243,6 +243,38 @@ sending it. Use `--bmc-insecure-tls` for a self-signed BMC certificate.
 
 ## template
 
+### `ocloud template init`
+
+Writes a values file. The O-Cloud Manager release, image sets and server types
+are read from the hub, your SSH public key is found in `~/.ssh`, and the rest
+is asked for.
+
+```sh
+ocloud template init -f values.yaml
+```
+
+Questions are asked only on a terminal. With `--non-interactive` the file is
+built from flags (`--help` lists one per key) and a missing value is an error.
+Running it again offers the file's values as defaults. It writes the file and
+stops.
+
+### `ocloud template check`
+
+Finds what would otherwise surface after the objects exist, when a template
+version is already spent:
+
+```sh
+ocloud template check -f values.yaml --node-ip <node-ip> --from-dns
+ocloud template check -f values.yaml --offline     # the file alone
+```
+
+It checks that the values load and are complete, that the pull secret and SSH
+key parse, that `--node-ip` is in `machineNetwork`, with `--from-dns` that the
+cluster's names resolve (on a single node, to the node or an extra IP), and on
+the hub that the image set exists, matches `release` and is pullable, and that
+the O-Cloud Manager release matches `ocmVersion`. Nothing is written. The
+command exits non-zero on any FAIL.
+
 ### `ocloud template scaffold`
 
 Renders everything a ClusterTemplate needs from one values file (see
@@ -264,10 +296,17 @@ ocloud template scaffold -f values.yaml --dry-run            # compare with the 
 ocloud template scaffold -f values.yaml --apply
 ```
 
+A key the values file does not have is an error, so a misspelling cannot be
+silently dropped. The file carries a `yaml-language-server` schema comment
+([template-values.schema.json](../examples/template-values.schema.json)) for
+completion in editors.
+
 The `topology` key in the values file is `sno`, `compact` (3 control-plane
 nodes) or `std` (plus workers). The node layout follows the O-Cloud Manager
-release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.1. With
-`--apply` or `--dry-run` the release is read from the hub.
+release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.1.
+`--ocm-version` sets the release; otherwise `--apply` and `--dry-run` read it
+from the hub, and then the file's `ocmVersion` is used. A release other than
+4.22 is saved to the file.
 
 The defaults ConfigMaps are named after the template version. O-Cloud
 Manager makes them immutable once the template is validated, so `scaffold`
@@ -283,6 +322,11 @@ ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip>
 ocloud template scaffold -f values.yaml --from-dns --node-ip <node-ip> --cluster <cluster>
 ocloud template scaffold -f values.yaml --extra-ips <api-vip>,<ingress-vip>
 ```
+
+Addresses from these flags are saved to the values file as `extraIPs`, so a
+later scaffold without the flag renders the same template. Flags that disagree
+with a saved `extraIPs` are an error: edit the file. Nothing is saved by
+`--dry-run`, or when a name did not resolve.
 
 `--from-dns` resolves the three names and renders every address that is not
 the node's. It resolves the `--cluster` name, which defaults to the values

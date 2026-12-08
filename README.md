@@ -41,7 +41,7 @@ make build
 | [`hub`](docs/commands.md#hub) | Install state, pre-flight checks, serving CA, the Inventory CR |
 | [`infra`](docs/commands.md#infra) | The O-Cloud hierarchy: Location, OCloudSite, ResourcePool |
 | [`server`](docs/commands.md#server) | Bare-metal hosts: add, import, inspect, remove; BMC power over Redfish |
-| [`template`](docs/commands.md#template) | Scaffold, validate, bump and inspect ClusterTemplates |
+| [`template`](docs/commands.md#template) | Write and check values files; scaffold, validate, bump and inspect ClusterTemplates |
 | [`provision`](docs/commands.md#provision) | Create, watch and debug ProvisioningRequests; day-2 changes |
 | [`ztp`](docs/commands.md#ztp) | Back up, tear down, power off and restore a GitOps ZTP spoke |
 | [`spoke`](docs/commands.md#spoke) | Write a spoke's admin kubeconfig |

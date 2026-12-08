@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/sebrandon1/ocloud-cli/main/examples/provision-values.schema.json
 # Values for `ocloud provision create -f`. templateParameters must satisfy
 # the ClusterTemplate's schema (`ocloud template schema <ns>/<name>`).
 # uuid is optional: see `ocloud provision create --help`.

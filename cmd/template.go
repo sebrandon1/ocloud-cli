@@ -3,8 +3,10 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/sebrandon1/go-toolbox/cliout"
@@ -25,6 +27,8 @@ func newTemplateCommand(opts *options) *cobra.Command {
 	}
 	cmd.AddCommand(
 		newTemplateScaffoldCommand(opts),
+		newTemplateCheckCommand(opts),
+		newTemplateInitCommand(opts),
 		newTemplateListCommand(opts),
 		newTemplateGetCommand(opts, "show", "Print a ClusterTemplate"),
 		newTemplateGetCommand(opts, "schema", "Print the templateParameterSchema a ProvisioningRequest must satisfy",
@@ -66,15 +70,25 @@ as an extra-manifests ConfigMap the template references. The operator copies
 it into the cluster before install, so lab DNS written for a multi-node
 install works from the first boot instead of being repaired afterwards.
 --from-dns resolves the --cluster name (the values name by default), which is
-the name in the DNS records, not necessarily the template's.`,
+the name in the DNS records, not necessarily the template's.
+
+The values file is the record of the render. Addresses from those flags are
+saved in it as extraIPs, and an O-Cloud Manager layout other than the default
+as ocmVersion, so scaffold can be re-run from the file alone. Flags that
+disagree with the file's extraIPs are an error. --dry-run saves nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			values, err := render.LoadValues(file)
 			if err != nil {
 				return err
 			}
-			if err := (extraIPsFlags{extraIPs: extraIPs, fromDNS: fromDNS, nodeIP: nodeIP, cluster: cluster}).
-				apply(values, cmd.ErrOrStderr()); err != nil {
+			declaresIPs, err := render.Declares(file, "extraIPs")
+			if err != nil {
+				return err
+			}
+			saveIPs, err := (extraIPsFlags{extraIPs: extraIPs, fromDNS: fromDNS, nodeIP: nodeIP, cluster: cluster}).
+				apply(values, declaresIPs, cmd.ErrOrStderr())
+			if err != nil {
 				return err
 			}
 			hub := apply || dryRun
@@ -86,7 +100,11 @@ the name in the DNS records, not necessarily the template's.`,
 				if ocmVersion == "" {
 					comp, _ := ocloud.DetectOCM(cmd.Context(), clients.Dyn)
 					ocmVersion = comp.Version
+					warnLayout(cmd.ErrOrStderr(), values.OCMVersion, comp.Version)
 				}
+			}
+			if ocmVersion == "" {
+				ocmVersion = values.OCMVersion
 			}
 			if ocmVersion == "" {
 				ocmVersion = version.Default
@@ -106,6 +124,9 @@ the name in the DNS records, not necessarily the template's.`,
 					return err
 				}
 				objs = append(objs, cm)
+			}
+			if !dryRun {
+				saveRender(cmd.ErrOrStderr(), file, values, profile, saveIPs)
 			}
 
 			if outDir != "" {
@@ -148,36 +169,111 @@ type extraIPsFlags struct {
 	cluster  string
 }
 
-// apply fills values.ExtraIPs from the flags. --from-dns resolves the cluster's
-// names; a failed lookup is a warning, so a render still works offline.
-func (f extraIPsFlags) apply(values *render.Values, warn io.Writer) error {
+// apply sets values.ExtraIPs from the flags. --from-dns resolves the cluster's
+// names; a failed lookup is a warning, so a render still works offline. When
+// the file declares extraIPs the flags must agree with it. It reports whether
+// the addresses should be saved to the file.
+func (f extraIPsFlags) apply(values *render.Values, declared bool, warn io.Writer) (bool, error) {
+	var ips []string
 	if f.extraIPs != "" {
-		values.ExtraIPs = append(values.ExtraIPs, strings.Split(f.extraIPs, ",")...)
+		ips = strings.Split(f.extraIPs, ",")
 	}
-	if !f.fromDNS {
-		return nil
-	}
-	if values.Topology != string(render.SNO) {
+	// complete is false when some name did not resolve, so ips may lack some.
+	complete := true
+	switch {
+	case !f.fromDNS:
+		if f.extraIPs == "" {
+			return false, nil
+		}
+	case values.Topology != string(render.SNO):
 		_, _ = fmt.Fprintf(warn, "note: --from-dns is for single-node installs; %s has VIPs, so nothing is detected\n", values.Topology)
-		return nil
+		if f.extraIPs == "" {
+			return false, nil
+		}
+	case f.nodeIP == "":
+		return false, fmt.Errorf("--from-dns needs --node-ip: every address the names resolve to except the node's is added")
+	default:
+		// The DNS records name the cluster, which is not always the template.
+		cluster := f.cluster
+		if cluster == "" {
+			cluster = values.Name
+		}
+		found, warnings := ocloud.ExtraIPsFromDNS(cluster, values.BaseDomain, f.nodeIP)
+		for _, w := range warnings {
+			_, _ = fmt.Fprintf(warn, "warning: %s\n", w)
+		}
+		if len(found) == 0 && len(warnings) == 0 {
+			_, _ = fmt.Fprintf(warn, "note: %s already resolves to the node; no extra addresses rendered\n", cluster)
+		}
+		complete = len(warnings) == 0
+		ips = append(ips, found...)
 	}
-	if f.nodeIP == "" {
-		return fmt.Errorf("--from-dns needs --node-ip: every address the names resolve to except the node's is added")
+
+	given := canonicalIPs(ips)
+	if declared {
+		have := canonicalIPs(values.ExtraIPs)
+		unknown := slices.ContainsFunc(given, func(ip string) bool { return !slices.Contains(have, ip) })
+		if unknown || (complete && len(given) != len(have)) {
+			return false, fmt.Errorf("the values file has extraIPs %v but the flags give %v; edit the file or drop the flags", have, given)
+		}
+		return false, nil
 	}
-	// The DNS records name the cluster, which is not always the template.
-	cluster := f.cluster
-	if cluster == "" {
-		cluster = values.Name
+	values.ExtraIPs = given
+	if !complete && len(given) > 0 {
+		_, _ = fmt.Fprintln(warn, "warning: extraIPs not saved to the values file: not every name resolved")
 	}
-	ips, warnings := ocloud.ExtraIPsFromDNS(cluster, values.BaseDomain, f.nodeIP)
-	for _, w := range warnings {
-		_, _ = fmt.Fprintf(warn, "warning: %s\n", w)
+	return complete && len(given) > 0, nil
+}
+
+// canonicalIPs sorts and de-duplicates addresses. Text that is not an address
+// is kept, for the render to reject by name.
+func canonicalIPs(ips []string) []string {
+	var out []string
+	for _, raw := range ips {
+		ip := strings.TrimSpace(raw)
+		if ip == "" {
+			continue
+		}
+		if parsed := net.ParseIP(ip); parsed != nil {
+			ip = parsed.String()
+		}
+		out = append(out, ip)
 	}
-	if len(ips) == 0 && len(warnings) == 0 {
-		_, _ = fmt.Fprintf(warn, "note: %s already resolves to the node; no extra addresses rendered\n", cluster)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// warnLayout says so when the hub's release renders differently from the one
+// the values file records.
+func warnLayout(w io.Writer, recorded, hub string) {
+	want, ok := version.ProfileFor(recorded)
+	got, found := version.ProfileFor(hub)
+	if ok && found && want.Release != got.Release {
+		_, _ = fmt.Fprintf(w, "warning: the values file says ocmVersion %s but the hub runs %s; rendering for the hub\n", recorded, got.Release)
 	}
-	values.ExtraIPs = append(values.ExtraIPs, ips...)
-	return nil
+}
+
+// saveRender records in the values file what a later scaffold without flags
+// or a hub needs to render the same objects. A file that cannot be written is
+// a warning: the render itself is still right.
+func saveRender(w io.Writer, file string, values *render.Values, profile version.Profile, saveIPs bool) {
+	var fields []render.Field
+	if saveIPs {
+		fields = append(fields, render.Field{Key: "extraIPs", Value: values.ExtraIPs})
+	}
+	if values.OCMVersion == "" && profile.Release != version.Default {
+		fields = append(fields, render.Field{Key: "ocmVersion", Value: profile.Release})
+	}
+	if len(fields) == 0 {
+		return
+	}
+	if _, err := render.SetValues(file, fields); err != nil {
+		_, _ = fmt.Fprintf(w, "warning: not saved to the values file: %v\n", err)
+		return
+	}
+	for _, f := range fields {
+		_, _ = fmt.Fprintf(w, "note: saved %s to %s\n", f.Key, file)
+	}
 }
 
 // printObjects writes objects as a YAML stream, or a JSON/YAML list.

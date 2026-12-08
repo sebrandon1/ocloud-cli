@@ -1,0 +1,115 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/sebrandon1/ocloud-cli/main/examples/template-values.schema.json",
+  "title": "ocloud template scaffold values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "release",
+    "imageSet",
+    "baseDomain",
+    "machineNetwork",
+    "serverType",
+    "bootInterface",
+    "pullSecretFile"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "ClusterTemplate spec.name",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 63
+    },
+    "version": {
+      "type": "string",
+      "description": "Template version; also names the defaults ConfigMaps",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 63
+    },
+    "namespace": {
+      "type": "string",
+      "description": "Template namespace; default: name",
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+      "maxLength": 63
+    },
+    "topology": {
+      "type": "string",
+      "description": "Cluster shape; default: sno",
+      "enum": [
+        "sno",
+        "compact",
+        "std"
+      ]
+    },
+    "release": {
+      "type": "string",
+      "description": "OpenShift release; must equal the ClusterImageSet version"
+    },
+    "imageSet": {
+      "type": "string",
+      "description": "ClusterImageSet name; see `ocloud hub images`"
+    },
+    "clusterVersion": {
+      "type": "string",
+      "description": "ManagedCluster cluster-version label; default: version"
+    },
+    "baseDomain": {
+      "type": "string",
+      "description": "Cluster base domain"
+    },
+    "machineNetwork": {
+      "type": "string",
+      "description": "Node network CIDR"
+    },
+    "ntpSources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "NTP servers"
+    },
+    "serverType": {
+      "type": "string",
+      "description": "Matches the BareMetalHost server-type label"
+    },
+    "bootInterface": {
+      "type": "string",
+      "description": "Boot interface name"
+    },
+    "rootDisk": {
+      "type": "string",
+      "description": "Root disk, ideally /dev/disk/by-path/...",
+      "pattern": "^/dev/"
+    },
+    "workers": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Worker count, std only"
+    },
+    "installTimeout": {
+      "type": "string",
+      "description": "Install timeout; default: 150m"
+    },
+    "sshPublicKeyFile": {
+      "type": "string",
+      "description": "SSH public key file; default: your ~/.ssh/id_*.pub"
+    },
+    "pullSecretFile": {
+      "type": "string",
+      "description": "dockerconfigjson pull secret file"
+    },
+    "extraIPs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Addresses the node must also answer on at day 0"
+    },
+    "ocmVersion": {
+      "type": "string",
+      "description": "O-Cloud Manager release whose layout to render"
+    }
+  }
+}
