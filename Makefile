@@ -45,8 +45,10 @@ vet: ## Run go vet
 lint: ## Run golangci-lint
 	golangci-lint run ./...
 
+TEST_FLAGS ?= -race -count=1
+
 test: check-fixtures ## Run the unit tests once, writing the coverage profile
-	$(GO) test ./... -race -count=1 -covermode=atomic -coverprofile=$(COVERAGE_FILE)
+	$(GO) test ./... $(TEST_FLAGS) -covermode=atomic -coverprofile=$(COVERAGE_FILE)
 
 tidy-check: ## Fail if go.mod or go.sum is not tidy
 	$(GO) mod tidy -diff

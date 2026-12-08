@@ -1,0 +1,100 @@
+name: Nightly
+
+# What a pull request cannot see: tests in a different order, a stale test
+# cache, the dependency graph against the vulnerability database, and long
+# fuzzing.
+#
+# Scheduled workflows run only on the default branch, and GitHub disables the
+# schedule after 60 days without repository activity: run this workflow by hand
+# (workflow_dispatch) to re-enable it.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hardening:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # -shuffle=on finds order dependence and -count=1 ignores the test cache,
+      # which the PR job reuses between runs. The coverage gates stay in the
+      # Makefile, so nightly cannot drift from the PR job.
+      - name: Test in a random order and check coverage
+        run: make check-coverage TEST_FLAGS='-race -shuffle=on -count=1'
+
+      - name: Upload the coverage profile
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage.out
+          if-no-files-found: error
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Cross-compile the release assets
+        run: make dist VERSION=nightly
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          args: --timeout 5m
+
+  # The CLI ships darwin binaries, but every PR runs on Linux.
+  darwin:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./... -count=1
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Fuzz the template renderer
+        run: go test ./internal/render -run '^$' -fuzz FuzzRenderValues -fuzztime 30s
+
+      - name: Fuzz the hardware profile validator
+        run: go test ./internal/ocloud -run '^$' -fuzz FuzzValidateHardwareProfile -fuzztime 30s
+
+      # A crash writes its input into the package's testdata/fuzz directory;
+      # that input is the reproduction, so keep it.
+      - name: Upload the failing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus
+          path: |
+            internal/render/testdata/fuzz
+            internal/ocloud/testdata/fuzz
+          if-no-files-found: ignore
