@@ -109,6 +109,18 @@ func breakList(t *testing.T, c *kube.Clients, resource string) {
 	})
 }
 
+// breakGet makes gets of resource on c fail.
+func breakGet(t *testing.T, c *kube.Clients, resource string) {
+	t.Helper()
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("get", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewInternalError(errors.New("boom"))
+	})
+}
+
 func kinds(objs []*unstructured.Unstructured) string {
 	var out []string
 	for _, o := range objs {
@@ -355,6 +367,45 @@ func TestTeardownZTPWait(t *testing.T) {
 	}
 	if want := "BareMetalHosts in " + ztpCluster + " deleted|ManagedCluster " + ztpCluster + " deleted|namespace " + ztpCluster + " deleted"; strings.Join(lines, "|") != want {
 		t.Errorf("lines = %v", lines)
+	}
+}
+
+func TestTeardownZTPNoApplication(t *testing.T) {
+	ctx := context.Background()
+	unmanaged := func() *kube.Clients {
+		c := ztpHub()
+		if err := c.Dyn.Resource(kube.GVRApplication).Namespace(argoNS).Delete(ctx, "clusters", metav1.DeleteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	for _, dryRun := range []bool{true, false} {
+		c := unmanaged()
+		res, err := TeardownZTP(ctx, c, ztpCluster, TeardownOptions{ArgoNamespace: argoNS, DryRun: dryRun}, nil)
+		if err == nil || !strings.Contains(err.Error(), "--no-argo") || len(res) != 0 {
+			t.Errorf("dryRun=%v: res = %s, err = %v", dryRun, actions(res), err)
+		}
+		if _, err := c.Dyn.Resource(kube.GVRManagedCluster).Get(ctx, ztpCluster, metav1.GetOptions{}); err != nil {
+			t.Errorf("dryRun=%v: ManagedCluster deleted: %v", dryRun, err)
+		}
+	}
+
+	c := unmanaged()
+	opts := TeardownOptions{ArgoNamespace: argoNS, NoArgo: true}
+	res, err := TeardownZTP(ctx, c, ztpCluster, opts, nil)
+	if err != nil || actions(res) != "ClusterInstance:deleted,ManagedCluster:deleted" {
+		t.Fatalf("--no-argo: res = %s, err = %v", actions(res), err)
+	}
+	// A re-run after the ClusterInstance is gone needs no flag.
+	opts.NoArgo = false
+	if _, err := TeardownZTP(ctx, c, ztpCluster, opts, nil); err != nil {
+		t.Errorf("re-run: %v", err)
+	}
+
+	c = unmanaged()
+	breakGet(t, c, "clusterinstances")
+	if _, err := TeardownZTP(ctx, c, ztpCluster, opts, nil); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("unreadable ClusterInstance: %v", err)
 	}
 }
 
