@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynfake "k8s.io/client-go/dynamic/fake"
@@ -276,32 +277,95 @@ func TestApplyExtraIPs(t *testing.T) {
 	}
 }
 
-func TestWaitMasterPool(t *testing.T) {
-	ctx := context.Background()
-	mcp := func(updated, updating string) *unstructured.Unstructured {
-		return kubetest.Obj("machineconfiguration.openshift.io/v1", "MachineConfigPool", "", "master", map[string]any{
-			"status": map[string]any{"conditions": []any{
+// mcpObj is a master pool running rendered, built from the given sources.
+func mcpObj(updated, updating, rendered string, sources ...string) *unstructured.Unstructured {
+	list := []any{}
+	for _, s := range sources {
+		list = append(list, map[string]any{"name": s})
+	}
+	return kubetest.Obj("machineconfiguration.openshift.io/v1", "MachineConfigPool", "", "master", map[string]any{
+		"status": map[string]any{
+			"configuration": map[string]any{"name": rendered, "source": list},
+			"conditions": []any{
 				map[string]any{"type": "Updated", "status": updated},
 				map[string]any{"type": "Updating", "status": updating},
-			}},
-		})
+			},
+		},
+	})
+}
+
+func TestWaitMasterPool(t *testing.T) {
+	ctx := context.Background()
+	wait := func(pool *unstructured.Unstructured, previous string) error {
+		return waitMasterPool(ctx, kubetest.Clients(nil, pool).Dyn, extraIPMachineConfigName, previous,
+			time.Millisecond, 20*time.Millisecond, func(string) {})
 	}
-	var lines []string
-	if err := waitMasterPool(ctx, kubetest.Clients(nil, mcp("True", "False")).Dyn, time.Millisecond, time.Second,
-		func(l string) { lines = append(lines, l) }); err != nil || len(lines) != 1 {
-		t.Errorf("done = %v, lines = %v", err, lines)
+	done := mcpObj("True", "False", "rendered-2", extraIPMachineConfigName)
+	if err := wait(done, "rendered-1"); err != nil {
+		t.Errorf("done: %v", err)
 	}
-	// Updated but still updating: keep waiting, then time out.
-	if err := waitMasterPool(ctx, kubetest.Clients(nil, mcp("True", "True")).Dyn, time.Millisecond, 20*time.Millisecond, func(string) {}); err == nil {
-		t.Error("updating: expected a timeout")
+	for name, err := range map[string]error{
+		"not updated":          wait(mcpObj("False", "False", "rendered-2", extraIPMachineConfigName), ""),
+		"still updating":       wait(mcpObj("True", "True", "rendered-2", extraIPMachineConfigName), ""),
+		"change not picked up": wait(mcpObj("True", "False", "rendered-1", extraIPMachineConfigName), "rendered-1"),
+		"not rendered in":      wait(mcpObj("True", "False", "rendered-1", "00-master"), ""),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
-	if err := waitMasterPool(ctx, kubetest.Clients(nil).Dyn, time.Millisecond, time.Second, func(string) {}); err == nil {
+	if err := waitMasterPool(ctx, kubetest.Clients(nil).Dyn, "mc", "", time.Millisecond, time.Second, func(string) {}); err == nil {
 		t.Error("absent pool: expected an error")
 	}
-	withWait := kubetest.Clients(nil, mcp("True", "False"))
+}
+
+func TestWaitMasterPoolReadErrors(t *testing.T) {
+	ctx := context.Background()
+	// The API goes away during the reboot and comes back.
+	c := kubetest.Clients(nil, mcpObj("True", "False", "rendered-2", extraIPMachineConfigName))
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	failures := 2
+	d.PrependReactor("get", "machineconfigpools", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if failures == 0 {
+			return false, nil, nil
+		}
+		failures--
+		return true, nil, errors.New("connection refused")
+	})
+	var lines []string
+	if err := waitMasterPool(ctx, c.Dyn, extraIPMachineConfigName, "", time.Millisecond, time.Second,
+		func(l string) { lines = append(lines, l) }); err != nil || len(lines) != 2 || !strings.Contains(lines[0], "connection refused") {
+		t.Errorf("err = %v, lines = %v", err, lines)
+	}
+
+	d.PrependReactor("get", "machineconfigpools", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewUnauthorized("expired")
+	})
+	if err := waitMasterPool(ctx, c.Dyn, extraIPMachineConfigName, "", time.Millisecond, time.Minute, func(string) {}); !apierrors.IsUnauthorized(err) {
+		t.Errorf("unauthorized: %v", err)
+	}
+}
+
+func TestApplyExtraIPsWaitsForTheChange(t *testing.T) {
+	ctx := context.Background()
 	mc, _ := ExtraIPMachineConfig("spoke", []string{"192.0.2.10"})
-	if _, err := ApplyExtraIPs(ctx, withWait.Dyn, mc, true, time.Millisecond, time.Second, func(string) {}); err != nil {
-		t.Errorf("apply with wait: %v", err)
+	c := kubetest.Clients(nil, mcpObj("True", "False", "rendered-1", extraIPMachineConfigName))
+	// Created: the pool already lists the name in this fake, so it is done.
+	if _, err := ApplyExtraIPs(ctx, c.Dyn, mc, true, time.Millisecond, time.Second, func(string) {}); err != nil {
+		t.Errorf("create: %v", err)
+	}
+	// Updated: a pool still on the old rendered config is not done.
+	changed, _ := ExtraIPMachineConfig("spoke", []string{"192.0.2.11"})
+	res, err := ApplyExtraIPs(ctx, c.Dyn, changed, true, time.Millisecond, 20*time.Millisecond, func(string) {})
+	if res.Action != ActionUpdated || err == nil {
+		t.Errorf("stale pool: %+v, %v", res, err)
+	}
+	// Unchanged: nothing to render.
+	if _, err := ApplyExtraIPs(ctx, c.Dyn, changed, true, time.Millisecond, time.Second, func(string) {}); err != nil {
+		t.Errorf("unchanged: %v", err)
 	}
 }
 
