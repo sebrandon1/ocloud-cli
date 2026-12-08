@@ -102,6 +102,40 @@ func TestListAllocatedNodes(t *testing.T) {
 	}
 }
 
+func TestAllocatedNodeHostnameFromRequest(t *testing.T) {
+	ctx := context.Background()
+	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", "n1", map[string]any{
+		"status": map[string]any{"extensions": map[string]any{"allocatedNodeHostMap": map[string]any{
+			"node-a": "a.example.com", "node-b": "ignored.example.com",
+		}}},
+	})
+	reported := allocatedObj("node-b", "n1", "pool", "host-b")
+	if err := unstructured.SetNestedField(reported.Object, "b.example.com", "status", "hostname"); err != nil {
+		t.Fatal(err)
+	}
+	c := kubetest.Clients(nil, pr, allocatedObj("node-a", "n1", "pool", "host-a"), reported, allocatedObj("node-c", "gone", "", ""))
+
+	all, err := ListAllocatedNodes(ctx, c.Dyn, "")
+	if err != nil || len(all) != 3 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	for i, want := range []string{"a.example.com", "b.example.com", ""} {
+		if all[i].Hostname != want {
+			t.Errorf("%s hostname = %q, want %q", all[i].Name, all[i].Hostname, want)
+		}
+	}
+	node, _, err := GetAllocatedNode(ctx, c.Dyn, "node-a")
+	if err != nil || node.Hostname != "a.example.com" {
+		t.Errorf("node = %+v, %v", node, err)
+	}
+
+	// Unreadable requests leave the hostname empty rather than failing.
+	broken := failingList(t, "provisioningrequests", allocatedObj("node-a", "n1", "pool", "host-a"))
+	if all, err := ListAllocatedNodes(ctx, broken, ""); err != nil || len(all) != 1 || all[0].Hostname != "" {
+		t.Errorf("broken list: %+v, %v", all, err)
+	}
+}
+
 func TestGetAllocatedNode(t *testing.T) {
 	ctx := context.Background()
 	c := kubetest.Clients(nil, allocatedObj("node-a", "n1", "pool", "host-a"))
