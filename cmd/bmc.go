@@ -102,7 +102,8 @@ func newBMCPowerCommand(opts *options) *cobra.Command {
 		Short: "Power a server on, off or reset it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			action, ok := powerActions[strings.ToLower(state)]
+			state = strings.ToLower(state)
+			action, ok := powerActions[state]
 			if !ok {
 				return fmt.Errorf("--state must be one of on, off or reset, got %q", state)
 			}
