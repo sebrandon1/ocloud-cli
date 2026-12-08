@@ -306,6 +306,9 @@ ocloud template scaffold -f values.yaml --dry-run            # compare with the 
 ocloud template scaffold -f values.yaml --apply
 ```
 
+The files and the ConfigMaps cover day 0 only: no ACM policies and no
+`upgradeDefaults`.
+
 A key the values file does not have is an error, so a misspelling cannot be
 silently dropped. The file carries a `yaml-language-server` schema comment
 ([template-values.schema.json](../examples/template-values.schema.json)) for
@@ -449,9 +452,9 @@ Nothing is forced; O-Cloud Manager's finalizer does the cleanup.
 
 ```sh
 ocloud provision update <uuid> -f params.yaml --dry-run
-ocloud provision update <uuid> -f params.yaml --watch
-ocloud provision upgrade <uuid> --template-version v4-22-2 --watch
-ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --watch
+ocloud provision update <uuid> -f params.yaml
+ocloud provision upgrade <uuid> --template-version v4-22-2
+ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --dry-run
 ```
 
 - **`update`** diffs `templateParameters` (dotted paths, list indexes
@@ -460,14 +463,17 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile exa
 - **`upgrade`** moves `spec.templateVersion` to another ClusterTemplate
   version, which must exist and be validated, and with `--watch` waits for
   `UpgradeCompleted`.
-- **`hwprofile-change`** sets `spec.hwProfile` on each AllocatedNode of the
-  node group, which must name an existing HardwareProfile, and with `--watch`
-  waits for each node's `Provisioned` condition to be reported again.
+- **`hwprofile-change`** does not change the hardware yet
+  ([#91](https://github.com/sebrandon1/ocloud-cli/issues/91)): it sets
+  `spec.hwProfile` on each AllocatedNode of the node group, which O-Cloud
+  Manager does not act on. Set `hwMgmtParameters` with `update` instead, as in
+  the [walkthrough](walkthrough-sno.md#6-day-2-optional).
 
 Every command takes `--dry-run`, which prints the diff and writes nothing.
-`--watch` exits non-zero when the condition reports `Failed`, with the same
-grace-free semantics as `provision status --watch` (these conditions only
-appear after the patch, so no grace is needed).
+Leave out `--watch` for now
+([#92](https://github.com/sebrandon1/ocloud-cli/issues/92)): it waits for
+condition changes that do not happen, so it can run to its timeout even when
+the change succeeded.
 
 ## ztp
 
@@ -522,7 +528,7 @@ ocloud verify cluster example-sno --node-ip 192.0.2.10 --console-ca ./router-ca.
 ocloud verify metrics example-sno --token "$TOKEN" --baremetal
 ```
 
-`verify cluster` prints PASS/WARN/FAIL with evidence and exits non-zero on any
+`verify cluster` prints OK/WARN/FAIL with evidence and exits non-zero on any
 FAIL:
 - the ManagedCluster has the operator-set `templateId` label and `Available=True`
 - every BareMetalHost of the cluster is `provisioned` and not marked detached.
@@ -653,7 +659,7 @@ with `https://`).
 ### Login
 
 ```sh
-ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/o2-client
+ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/test-client
 ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 ```
 

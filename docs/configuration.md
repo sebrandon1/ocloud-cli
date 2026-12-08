@@ -62,21 +62,34 @@ it). A profile records what changes between releases:
 | 4.22 | top-level `nodes` | API server default | yes |
 | 5.1 | `nodeGroups[].nodes`, merged by name | one per O2 service | not yet |
 
+O-Cloud Manager 5.0 has no profile yet
+([#97](https://github.com/sebrandon1/ocloud-cli/issues/97)).
+
 A release without a profile is reported by `hub info` and refused by commands
 that render templates or ProvisioningRequests.
 
 ## O2 endpoint and token
 
+For testing, upstream provides a `test-client` service account with the O2
+admin role. Create it once
+([upstream](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/environment-setup.md#acquiring-a-token-using-service-account-development-testing-only));
+production setups use OAuth with mTLS instead.
+
 ```sh
-ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/o2-client
+oc apply -f https://raw.githubusercontent.com/openshift-kni/oran-o2ims/release-4.22/config/testing/client-service-account-rbac.yaml
+ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/test-client
 ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 ```
 
 `o2 login` saves a token at mode 600 (default
 `~/.config/ocloud/o2-token.yaml`). With `--service-account namespace/name`,
 the token comes from the TokenRequest API on the hub — the default audience
-matches 4.22; pass `--audience` for 5.x per-service audiences. `--token`
-saves a token from an OAuth flow instead. The saved token is what every
+matches 4.22. 5.x needs one audience per O2 service, which `--audience` cannot
+express ([#95](https://github.com/sebrandon1/ocloud-cli/issues/95)): mint the
+token with `oc create token` and an `--audience` flag for each of
+`alarms-server`, `resource-server`, `cluster-server`, `artifacts-server` and
+`provisioning-server`, then pass it with `--token`. `--token`
+also saves a token from an OAuth flow. The saved token is what every
 other `o2` command uses unless `--token` or `--token-cache` says otherwise.
 `verify cluster --o2-endpoint` uses it too; its own flags for the same
 settings are `--o2-token` and `--o2-token-cache`. A saved token is only sent
@@ -105,6 +118,7 @@ with `https://`); `--endpoint` overrides it.
 get,list  clusterserviceversions.operators.coreos.com
           subscriptions.operators.coreos.com
 get,list  inventories.ocloud.openshift.io  (namespace oran-o2ims)
+list      managedclusters.cluster.open-cluster-management.io
 list      pods                            (namespace oran-o2ims)
 ```
 
@@ -117,6 +131,12 @@ commands additionally need a token, and the hub runs a `SubjectAccessReview`
 for it (see
 [`config/rbac/oran_o2ims_user_roles.yaml`](https://github.com/openshift-kni/oran-o2ims/blob/main/config/rbac/oran_o2ims_user_roles.yaml)
 in oran-o2ims).
+
+## Upstream baseline
+
+These docs were last compared with the oran-o2ims
+[user guide](https://github.com/openshift-kni/oran-o2ims/tree/main/docs/user-guide)
+on 2026-12-08, at `release-4.22` (`5060f7850`) and `main` (`4c65c243d`).
 
 ## Live tests
 

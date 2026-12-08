@@ -4,27 +4,35 @@ This is the v0.1 acceptance path: everything is done with `ocloud`, and every
 step says what a good result looks like. Replace the placeholders with your
 own values; nothing here is specific to a lab.
 
-Required: a hub with O-Cloud Manager installed, ACM with at least one
-imported cluster, and a kubeconfig for the hub. The servers are onboarded in
-step 2.
+Required: a hub with O-Cloud Manager installed and a kubeconfig for it. The
+hub also needs what upstream lists in its
+[prerequisites](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/prereqs.md), which
+`ocloud hub doctor` does not check in full:
 
-```sh
-export OCLOUD_HUB="--kubeconfig ~/.kube/hub --ca-file ./hub-ca.pem"
-```
+- Advanced Cluster Management 2.15 or newer, with the SiteConfig operator
+  enabled (and the Observability service)
+- OpenShift GitOps and Topology Aware Lifecycle Manager
+- a default StorageClass, with 20 Gi free for the operator's database
+
+The servers are onboarded in step 2.
 
 ## 0. Get a kubeconfig that works
 
 ```sh
+export KUBECONFIG=~/.kube/hub
 ocloud hub ca fetch --out ./hub-ca.pem
 ```
 
 Compare the printed SHA-256 fingerprints with the hub's own before using the
-file. A passing `ocloud hub info` then shows the O-Cloud Manager version and
-its profile:
+file. Then pass it to every command that follows:
 
 ```sh
-ocloud $OCLOUD_HUB hub info
+ocloud() { command ocloud --ca-file "$PWD/hub-ca.pem" "$@"; }
+ocloud hub info
 ```
+
+A hub whose certificate your machine already trusts needs neither the fetch nor
+the function.
 
 Expected: `O-Cloud Manager  <version>  Succeeded  yes  oran-o2ims  4.22` (or
 `5.1`), and the Inventory row with `READY yes`.
@@ -102,6 +110,13 @@ defaults.
 
 ## 3. Write a ClusterTemplate
 
+The scaffolded template binds no ACM policies and carries no upgrade settings,
+so the cluster is installed but not configured further. For day-2 configuration
+see upstream's
+[GitOps layout](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/gitops-layout-and-setup.md).
+The rendered files include the pull secret: keep them out of git
+([why](https://github.com/openshift-kni/oran-o2ims/blob/main/docs/user-guide/secrets-management.md)).
+
 Build a values file with `template init`, or copy
 [`examples/template-values.yaml`](../examples/template-values.yaml):
 
@@ -162,7 +177,9 @@ ocloud provision status --watch
 Expected: `provision status` shows the phase moving through `progressing` to
 `fulfilled`; on this hub that took about 75 minutes for an SNO. `--watch`
 prints a line per change and exits 0 on `fulfilled`. A `failed` phase that
-clears within `--grace` is normal (the operator retries).
+clears within `--grace` is normal (the operator retries). A hardware
+provisioning timeout or failure is not retried: delete the request and create
+it again.
 
 ## 5. Prove it is managed, and reachable
 
@@ -182,14 +199,49 @@ node cluster is listed.
 
 ## 6. Day-2 (optional)
 
+After install, O-Cloud Manager accepts changes to
+`policyTemplateParameters`, to extra labels and annotations, and to the
+hardware profile. Other cluster instance parameters are fixed
+([upstream](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/cluster-configuration.md)).
+
+**Parameters.** Edit `templateParameters` in `provision-values.yaml` and keep
+the whole block: a partial file makes the diff report removals
+([#85](https://github.com/sebrandon1/ocloud-cli/issues/85)).
+
 ```sh
-ocloud provision update <uuid> -f changed-params.yaml --dry-run
-ocloud provision upgrade <uuid> --template-version <new-version> --dry-run
-ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile <profile> --dry-run
+ocloud provision update <uuid> -f ./provision-values.yaml --dry-run
+ocloud provision update <uuid> -f ./provision-values.yaml
+ocloud provision status <uuid>
 ```
 
-Each prints only a diff; drop `--dry-run` to apply, and add `--watch` to wait
-for the matching condition.
+**Hardware profile.** Create the HardwareProfile (`ocloud hwprofile apply`),
+then add this under `templateParameters` and run the same `provision update`.
+The group is `controller` on 4.22 and `master` on 5.x:
+
+```yaml
+  hwMgmtParameters:
+    nodeGroupData:
+      - name: controller
+        hwProfile: <profile>
+```
+
+The host reboots to apply it; follow the `HardwareConfigured` condition. Do not
+use `provision hwprofile-change`
+([#91](https://github.com/sebrandon1/ocloud-cli/issues/91)).
+
+**Upgrade.** O-Cloud Manager upgrades only when the new template's `release` is
+higher than the cluster's version and it carries `upgradeDefaults` (an
+image-based upgrade for an SNO on 4.22, which also needs a seed image and the
+LCA and OADP operators on the spoke). `template scaffold` and `template bump`
+do not add them: render with `--out`, add them as in the
+[upgrade guide](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/upgrade.md), and apply the files.
+
+```sh
+ocloud provision upgrade <uuid> --template-version <new-version> --dry-run
+```
+
+Drop `--dry-run` to apply. Leave out `--watch` on these commands for now
+([#92](https://github.com/sebrandon1/ocloud-cli/issues/92)).
 
 ## 7. Tear down (optional, destructive)
 
