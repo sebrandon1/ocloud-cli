@@ -60,26 +60,36 @@ var (
 	o2ServerName string
 )
 
-// o2Client builds a client from the flags and the token cache.
+// o2Options says how to reach an O2 endpoint.
+type o2Options struct {
+	endpoint, token, cachePath, caFile, serverName string
+}
+
+// o2Client builds a client from the o2 group's flags and the token cache.
 func o2Client(_ context.Context, cachePath string) (*o2.Client, error) {
-	endpoint, token := o2Endpoint, o2Token
-	cache, err := o2.LoadTokenCache(cachePath)
+	return newO2Client(o2Options{endpoint: o2Endpoint, token: o2Token, cachePath: cachePath, caFile: o2CA, serverName: o2ServerName})
+}
+
+// newO2Client fills the endpoint and token from the cache where they are not
+// given.
+func newO2Client(opts o2Options) (*o2.Client, error) {
+	cache, err := o2.LoadTokenCache(opts.cachePath)
 	if err != nil {
 		return nil, err
 	}
+	endpoint, token := opts.endpoint, opts.token
 	if endpoint == "" {
 		endpoint = cache.Endpoint
 	}
-	if token == "" && cache.Endpoint == endpoint {
-		token = cache.Token
+	if token == "" {
+		token = cache.TokenFor(endpoint)
 	}
 	if endpoint == "" {
 		return nil, errors.New("no endpoint: pass --endpoint or run `o2 login`")
 	}
 	var ca []byte
-	if o2CA != "" {
-		var err error
-		if ca, err = os.ReadFile(o2CA); err != nil {
+	if opts.caFile != "" {
+		if ca, err = os.ReadFile(opts.caFile); err != nil {
 			return nil, fmt.Errorf("reading --o2-ca: %w", err)
 		}
 	}
@@ -87,8 +97,8 @@ func o2Client(_ context.Context, cachePath string) (*o2.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o2ServerName != "" {
-		client = client.WithServerName(o2ServerName)
+	if opts.serverName != "" {
+		client = client.WithServerName(opts.serverName)
 	}
 	return client, nil
 }

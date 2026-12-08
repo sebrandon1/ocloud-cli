@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -32,6 +33,15 @@ func LoadTokenCache(path string) (*TokenCache, error) {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	return &cache, nil
+}
+
+// TokenFor returns the cached token if it was saved for endpoint, so a token
+// is never sent anywhere else. A trailing slash does not make a difference.
+func (c *TokenCache) TokenFor(endpoint string) string {
+	if strings.TrimSuffix(c.Endpoint, "/") != strings.TrimSuffix(endpoint, "/") {
+		return ""
+	}
+	return c.Token
 }
 
 // SaveTokenCache writes the cache at mode 600, in a mode 700 directory.

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/sebrandon1/ocloud-cli/internal/o2"
-
 	"github.com/spf13/cobra"
 
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
@@ -22,12 +20,9 @@ func newVerifyCommand(opts *options) *cobra.Command {
 
 func newVerifyClusterCommand(opts *options) *cobra.Command {
 	var (
-		vopts       ocloud.VerifyOptions
-		consoleCA   string
-		o2Endpoint  string
-		o2Token     string
-		o2CAFile    string
-		o2CachePick string
+		vopts     ocloud.VerifyOptions
+		consoleCA string
+		o2opts    o2Options
 	)
 	cmd := &cobra.Command{
 		Use:   "cluster CLUSTER",
@@ -60,21 +55,8 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 			ctx := cmd.Context()
 			profile := hubProfile(ctx, cmd, clients.Dyn)
 			checks := ocloud.VerifyCluster(ctx, clients, args[0], profile, vopts)
-			if o2Endpoint != "" {
-				endpoint, token := o2Endpoint, o2Token
-				if token == "" {
-					if cache, err := o2.LoadTokenCache(o2CachePick); err == nil && cache.Endpoint == endpoint {
-						token = cache.Token
-					}
-				}
-				var ca []byte
-				if o2CAFile != "" {
-					var err error
-					if ca, err = os.ReadFile(o2CAFile); err != nil {
-						return fmt.Errorf("reading --o2-ca-file: %w", err)
-					}
-				}
-				client, err := o2.NewWithCA(endpoint, token, ca)
+			if o2opts.endpoint != "" {
+				client, err := newO2Client(o2opts)
 				if err != nil {
 					return err
 				}
@@ -87,10 +69,14 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 	cmd.Flags().StringVar(&vopts.APIHost, "api-host", "", "api host to check (default: api.<cluster>.<baseDomain>)")
 	cmd.Flags().StringVar(&vopts.ConsoleURL, "console-url", "", "console URL to check (default: from the ClusterInstance baseDomain)")
 	cmd.Flags().StringVar(&consoleCA, "console-ca", "", "PEM CA to trust for the console's router certificate")
-	cmd.Flags().StringVar(&o2Endpoint, "o2-endpoint", "", "also check the O2 IMS APIs at this endpoint")
-	cmd.Flags().StringVar(&o2Token, "o2-token", "", "token for the O2 endpoint (default: the one `o2 login` saved)")
-	cmd.Flags().StringVar(&o2CAFile, "o2-ca-file", "", "PEM CA to trust for the O2 endpoint")
-	cmd.Flags().StringVar(&o2CachePick, "o2-token-cache", defaultTokenCache(), "where `o2 login` saved the token")
+	cmd.Flags().StringVar(&o2opts.endpoint, "o2-endpoint", "", "also check the O2 IMS APIs at this endpoint")
+	cmd.Flags().StringVar(&o2opts.token, "o2-token", "", "token for the O2 endpoint (default: the one saved by o2 login)")
+	cmd.Flags().StringVar(&o2opts.caFile, "o2-ca", "", "PEM CA bundle to trust for the O2 endpoint")
+	cmd.Flags().StringVar(&o2opts.serverName, "o2-server-name", "", "TLS server name to verify when reaching the endpoint by IP, such as through a port-forward")
+	cmd.Flags().StringVar(&o2opts.cachePath, "o2-token-cache", defaultTokenCache(), "where o2 login saved the token")
+	// The former name of --o2-ca.
+	cmd.Flags().StringVar(&o2opts.caFile, "o2-ca-file", "", "PEM CA bundle to trust for the O2 endpoint")
+	_ = cmd.Flags().MarkHidden("o2-ca-file")
 	return cmd
 }
 

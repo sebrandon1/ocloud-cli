@@ -486,7 +486,8 @@ FAIL:
 `verify cluster --o2-endpoint <url>` also checks that the O2 APIs know the
 cluster: its node cluster (FAIL if missing), cluster resources, alarms and
 subscriptions (WARN when unreachable). The token comes from `o2 login` or
-`--o2-token`; `--o2-ca-file` trusts a lab CA.
+`--o2-token`; `--o2-ca` trusts a lab CA, and `--o2-server-name` verifies the
+certificate under its own name when the endpoint is reached by IP.
 
 `verify metrics` queries ACM Observability's `rbac-query-proxy` with your
 token for series with `cluster="<cluster>"`, and with `--baremetal` for
