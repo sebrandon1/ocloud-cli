@@ -34,8 +34,13 @@ releases, onboards servers, validates ClusterTemplates and provisions clusters
 through ProvisioningRequests.`,
 		SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			if err := cliout.ValidateFormat(opts.output, cliout.FormatTable, cliout.FormatYAML, cliout.FormatJSON); err != nil {
-				return err
+			// The human-readable report is the absence of a flag, not a value.
+			// "-o table" used to be accepted and printed exactly what no flag
+			// does, so it suggested an output format that did not exist.
+			if opts.output != "" {
+				if err := cliout.ValidateFormat(opts.output, cliout.FormatYAML, cliout.FormatJSON); err != nil {
+					return err
+				}
 			}
 			opts.output = strings.ToLower(opts.output)
 			if opts.verbose {
@@ -51,7 +56,7 @@ through ProvisioningRequests.`,
 	pf.StringVar(&opts.kubeconfig, "kubeconfig", "", "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)")
 	pf.StringVar(&opts.kubeContext, "context", "", "kubeconfig context to use")
 	pf.StringVar(&opts.caFile, "ca-file", "", "PEM CA bundle to use instead of the kubeconfig's certificate authority")
-	pf.StringVarP(&opts.output, "output", "o", cliout.FormatTable, "output format: table, yaml or json")
+	pf.StringVarP(&opts.output, "output", "o", "", "output format: yaml or json (omit for the human-readable report)")
 	pf.BoolVarP(&opts.verbose, "verbose", "v", false, "trace the API requests ocloud makes on stderr")
 
 	cobrautil.SetVersion(root, version)
