@@ -60,6 +60,25 @@ make check-coverage COVERAGE_FLOOR=100
 make check-coverage COVERAGE_THRESHOLD=100
 ```
 
+## Nightly
+
+[`nightly.yaml`](../.github/workflows/nightly.yaml) runs at 06:23 UTC and can
+be started by hand. It covers what a pull request cannot:
+
+- **`hardening`** — the suite with `-shuffle=on` and `-count=1` (order
+  dependence and a stale cache both hide behind repeated PR runs), the coverage
+  gates, the profile as an artifact, `govulncheck`, all four release
+  platforms, and the full lint.
+- **`darwin`** — `go test ./...` on macOS. The CLI ships darwin binaries but
+  every PR runs on Linux.
+- **`fuzz`** — 30 seconds each on `FuzzRenderValues` (arbitrary values through
+  the template renderer) and `FuzzValidateHardwareProfile`. A crash leaves its
+  input in `testdata/fuzz`, which the job uploads as the reproduction.
+
+Scheduled workflows run only on the default branch, and GitHub disables the
+schedule after 60 days without repository activity; running the workflow by
+hand re-enables it.
+
 ## Live tests
 
 `cmd/live_test.go` exercises read-only commands against a real hub. It skips
