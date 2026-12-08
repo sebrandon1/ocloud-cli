@@ -75,7 +75,7 @@ Application is only a note.`,
 			if err != nil {
 				return err
 			}
-			if err := writeObjects(outDir, objs); err != nil {
+			if err := writeObjects(outDir, objs, true); err != nil {
 				return err
 			}
 			hadApps := false

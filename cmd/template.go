@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/sebrandon1/ocloud-cli/internal/fileutil"
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
@@ -130,7 +131,7 @@ disagree with the file's extraIPs are an error. --dry-run saves nothing.`,
 			}
 
 			if outDir != "" {
-				if err := writeObjects(outDir, objs); err != nil {
+				if err := writeObjects(outDir, objs, false); err != nil {
 					return err
 				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %d objects to %s\n", len(objs), outDir)
@@ -303,10 +304,17 @@ func writeYAMLStream(w io.Writer, items []map[string]any) error {
 	return nil
 }
 
-// writeObjects writes one file per object, numbered in apply order.
-func writeObjects(dir string, objs []*unstructured.Unstructured) error {
+// writeObjects writes one mode 600 file per object. private says dir holds
+// credentials, so an existing one is closed to others too; a template output
+// directory is the user's own and keeps its mode.
+func writeObjects(dir string, objs []*unstructured.Unstructured, private bool) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
+	}
+	if private {
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a directory needs its execute bit
+			return fmt.Errorf("closing %s to others: %w", dir, err)
+		}
 	}
 	for i, o := range objs {
 		b, err := yamlx.Marshal(o.Object)
@@ -314,7 +322,7 @@ func writeObjects(dir string, objs []*unstructured.Unstructured) error {
 			return err
 		}
 		name := fmt.Sprintf("%02d-%s-%s.yaml", i, strings.ToLower(o.GetKind()), o.GetName())
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+		if err := fileutil.WritePrivate(filepath.Join(dir, name), b); err != nil {
 			return fmt.Errorf("writing %s: %w", name, err)
 		}
 	}

@@ -289,7 +289,7 @@ func TestWriteObjectsReadOnlyDir(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 	objs := []*unstructured.Unstructured{kubetest.Obj("v1", "Namespace", "", "example", nil)}
-	if err := writeObjects(dir, objs); err == nil || !strings.Contains(err.Error(), "writing 00-namespace-example.yaml") {
+	if err := writeObjects(dir, objs, false); err == nil || !strings.Contains(err.Error(), "writing 00-namespace-example.yaml") {
 		t.Errorf("err = %v", err)
 	}
 }

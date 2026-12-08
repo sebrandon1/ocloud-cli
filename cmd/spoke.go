@@ -10,6 +10,7 @@ import (
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
 
+	"github.com/sebrandon1/ocloud-cli/internal/fileutil"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -118,7 +119,7 @@ without weakening TLS.`,
 			if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
 				return fmt.Errorf("creating %s: %w", filepath.Dir(out), err)
 			}
-			if err := os.WriteFile(out, data, 0o600); err != nil {
+			if err := fileutil.WritePrivate(out, data); err != nil {
 				return fmt.Errorf("writing %s: %w", out, err)
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (mode 600)\n", out)

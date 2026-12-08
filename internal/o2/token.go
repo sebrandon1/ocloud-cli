@@ -14,6 +14,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/sebrandon1/go-toolbox/yamlx"
+
+	"github.com/sebrandon1/ocloud-cli/internal/fileutil"
 )
 
 // TokenCache is a token saved for reuse.
@@ -53,7 +55,7 @@ func SaveTokenCache(path string, cache *TokenCache) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
+	if err := fileutil.WritePrivate(path, body); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
