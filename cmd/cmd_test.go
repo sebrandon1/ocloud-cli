@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"runtime/debug"
 	"strings"
 	"testing"
 
@@ -361,6 +362,29 @@ func TestHubInfoSectionHeadings(t *testing.T) {
 	for _, want := range []string{"Hub  ", "Kubernetes", "Components\n", "Inventory\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestBuildVersion(t *testing.T) {
+	info := func(v string, ok bool) func() (*debug.BuildInfo, bool) {
+		return func() (*debug.BuildInfo, bool) {
+			return &debug.BuildInfo{Main: debug.Module{Version: v}}, ok
+		}
+	}
+	for _, tc := range []struct {
+		name, stamped string
+		read          func() (*debug.BuildInfo, bool)
+		want          string
+	}{
+		{"ldflags win", "v1.2.3", info("v9.9.9", true), "v1.2.3"},
+		{"module version", "dev", info("v0.0.3", true), "v0.0.3"},
+		{"devel", "dev", info("(devel)", true), "dev"},
+		{"empty", "dev", info("", true), "dev"},
+		{"no build info", "dev", info("v0.0.3", false), "dev"},
+	} {
+		if got := buildVersion(tc.stamped, tc.read); got != tc.want {
+			t.Errorf("%s: buildVersion = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

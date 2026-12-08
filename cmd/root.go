@@ -2,6 +2,7 @@
 package cmd
 
 import (
+	"runtime/debug"
 	"strings"
 
 	"github.com/sebrandon1/go-toolbox/cliout"
@@ -84,5 +85,17 @@ through ProvisioningRequests.`,
 // Execute runs the CLI with signal-aware cancellation.
 func Execute(version string) error {
 	defer trace.Flush()
-	return cobrautil.Execute(NewRootCommand(version))
+	return cobrautil.Execute(NewRootCommand(buildVersion(version, debug.ReadBuildInfo)))
+}
+
+// buildVersion prefers the version the build stamped in. `go install` passes
+// no ldflags, so then it is the module version Go recorded in the binary.
+func buildVersion(stamped string, read func() (*debug.BuildInfo, bool)) string {
+	if stamped != "dev" {
+		return stamped
+	}
+	if info, ok := read(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return stamped
 }

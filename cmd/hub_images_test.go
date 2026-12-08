@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -87,9 +88,10 @@ func TestHubImagesJSON(t *testing.T) {
 
 func TestHubImagesCheck(t *testing.T) {
 	useClients(t, imagesHub())
-	var checked int
+	// The images are checked concurrently.
+	var checked atomic.Int32
 	useImageChecker(t, func(_ context.Context, image string, _ []byte) error {
-		checked++
+		checked.Add(1)
 		if image == "registry.ci:4.22.0-0.nightly-gone" {
 			return errors.New("manifest unknown")
 		}
@@ -103,8 +105,8 @@ func TestHubImagesCheck(t *testing.T) {
 	if !strings.Contains(out, "pruned") || !strings.Contains(out, "pullable") {
 		t.Errorf("--check states:\n%s", out)
 	}
-	if checked != 2 {
-		t.Errorf("checked %d images, want 2", checked)
+	if n := checked.Load(); n != 2 {
+		t.Errorf("checked %d images, want 2", n)
 	}
 }
 
