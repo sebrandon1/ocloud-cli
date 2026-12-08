@@ -36,15 +36,20 @@ Reports the state of the O-Cloud Manager installation on the hub:
 - the O-Cloud Manager ClusterServiceVersion, its phase and the version profile
   ocloud selects for it
 - the ACM and MCE ClusterServiceVersions, when installed
-- the O-Cloud Manager operand pods in `oran-o2ims`
 - the O-Cloud `Inventory` custom resource
+- the hub's spokes: every ManagedCluster, with the ClusterTemplate O-Cloud
+  Manager provisioned it from
+- the O-Cloud Manager operand pods in `oran-o2ims`
 
 ```sh
 ocloud hub info --kubeconfig ~/.kube/config
 ocloud hub info --ca-file /path/to/hub-ca.pem -o json
 ```
 
-The report is grouped under `Hub`, `Components`, `Inventory` and `Pods`.
+The report is grouped under `Hub`, `Components`, `Inventory`, `Spokes` and
+`Pods`. The `Spokes` line counts the clusters and how many of them O-Cloud
+Manager provisioned; a cluster that was only imported, such as a plain ZTP
+spoke, sorts last and shows `-` in `TEMPLATE`.
 Pods that have already completed, such as the cleanup jobs the operator
 schedules, are counted in the `Pods` line and left out of the table; add
 `--completed` to list them. The `NODE` column appears only when the pods run
@@ -438,9 +443,17 @@ import fails on the API certificate.
 ## spoke
 
 ```sh
+ocloud spoke list
 ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig
 ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig --server-ip 192.0.2.10
 ```
+
+`spoke list` lists the hub's ManagedClusters: `NAME`, the `TEMPLATE` O-Cloud
+Manager provisioned it from (`-` when it was only imported), and the ACM
+`AVAILABLE` and `JOINED` conditions. The clusters O-Cloud Manager owns sort
+first, so a hub that also runs plain ZTP answers "what does O-Cloud Manager
+own" without scanning the column. ACM's `local-cluster`, which is the hub
+itself, is left out. `-o json` and `-o yaml` print the same list.
 
 `spoke kubeconfig` writes the `<cluster>-admin-kubeconfig` Secret from the hub at
 mode 600 and never prints it. `--server-ip` points it at a node IP and keeps

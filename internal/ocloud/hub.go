@@ -70,6 +70,12 @@ func GatherHub(ctx context.Context, c *kube.Clients, ocmNamespace string) (*HubI
 	info.Inventory = inv
 	info.Warnings = append(info.Warnings, warnings...)
 
+	spokes, err := ListSpokes(ctx, c)
+	if err != nil {
+		info.Warnings = append(info.Warnings, fmt.Sprintf("spokes: %v", err))
+	}
+	info.Spokes = spokes
+
 	if inv == nil {
 		if ok, err := kube.HasAPIGroup(c.Discovery, "ocloud.openshift.io"); err == nil && !ok {
 			info.Warnings = append(info.Warnings,

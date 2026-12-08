@@ -2,12 +2,22 @@ package ocloud
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynfake "k8s.io/client-go/dynamic/fake"
 	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 const sampleKubeconfig = `apiVersion: v1
@@ -86,5 +96,89 @@ func TestServerHost(t *testing.T) {
 func TestRewriteServerInvalidConfig(t *testing.T) {
 	if _, err := RewriteServer([]byte("apiVersion: v1\nkind: Config\nclusters: 5\n"), "10.0.0.5"); err == nil {
 		t.Error("clusters is not a list: expected an error")
+	}
+}
+
+// spoke builds a ManagedCluster; template is empty for a cluster that was
+// only imported.
+func spoke(name, template, available, joined string) *unstructured.Unstructured {
+	mc := kubetest.Obj("cluster.open-cluster-management.io/v1", "ManagedCluster", "", name, map[string]any{
+		"status": map[string]any{"conditions": []any{
+			map[string]any{"type": conditionMCAvailable, "status": available, "reason": "Available"},
+			map[string]any{"type": conditionMCJoined, "status": joined, "reason": "Joined"},
+		}},
+	})
+	if template != "" {
+		mc.SetLabels(map[string]string{version.LabelTemplateID: template})
+	}
+	return mc
+}
+
+func TestListSpokes(t *testing.T) {
+	c := kubetest.Clients(nil,
+		spoke("zulu", "", "True", "True"),
+		spoke("beta", "tmpl-b", "True", "True"),
+		spoke("alpha", "tmpl-a", "False", "Unknown"),
+		// ACM's record of the hub itself is not a spoke.
+		spoke("local-cluster", "", "True", "True"),
+	)
+	spokes, err := ListSpokes(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Managed clusters first, then by name.
+	want := []SpokeSummary{
+		{Name: "alpha", Template: "tmpl-a", Available: "False", Joined: "Unknown"},
+		{Name: "beta", Template: "tmpl-b", Available: "True", Joined: "True"},
+		{Name: "zulu", Available: "True", Joined: "True"},
+	}
+	if len(spokes) != len(want) {
+		t.Fatalf("spokes = %+v", spokes)
+	}
+	for i := range want {
+		if spokes[i] != want[i] {
+			t.Errorf("spoke %d = %+v, want %+v", i, spokes[i], want[i])
+		}
+	}
+}
+
+func TestListSpokesEmpty(t *testing.T) {
+	spokes, err := ListSpokes(context.Background(), kubetest.Clients(nil))
+	if err != nil || len(spokes) != 0 {
+		t.Fatalf("empty hub = %+v, %v", spokes, err)
+	}
+	// An empty list, not null, so -o json stays a JSON array.
+	if spokes == nil {
+		t.Error("spokes = nil, want an empty slice")
+	}
+}
+
+func TestListSpokesNotFound(t *testing.T) {
+	// A hub without ACM has no ManagedCluster CRD; that is an empty list.
+	c := kubetest.Clients(nil)
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("list", "managedclusters", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewNotFound(schema.GroupResource{Resource: "managedclusters"}, "")
+	})
+	spokes, err := ListSpokes(context.Background(), c)
+	if err != nil || len(spokes) != 0 {
+		t.Errorf("no ACM = %+v, %v", spokes, err)
+	}
+}
+
+func TestListSpokesError(t *testing.T) {
+	c := kubetest.Clients(nil)
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("list", "managedclusters", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("forbidden")
+	})
+	if _, err := ListSpokes(context.Background(), c); err == nil || !strings.Contains(err.Error(), "forbidden") {
+		t.Errorf("err = %v", err)
 	}
 }
