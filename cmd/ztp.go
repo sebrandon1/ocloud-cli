@@ -43,7 +43,12 @@ func newZTPBackupCommand(opts *options) *cobra.Command {
 BareMetalHosts, the ManagedCluster and the Argo CD Applications that manage it.
 
 The backup holds credentials, so it is written to a directory at mode 700 with
-files at mode 600. Keep it out of git.`,
+files at mode 600. Keep it out of git.
+
+The command fails when a node's BMC address or credentials could not be saved,
+because the backup could not power the host off or import it again. The files
+read so far are still written. A missing pull secret, ManagedCluster or
+Application is only a note.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if outDir == "" {
@@ -73,6 +78,9 @@ files at mode 600. Keep it out of git.`,
 					argoNS, args[0], args[0])
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %d objects to %s\n", len(objs), outDir)
+			if _, err := (&ocloud.Backup{Objects: objs}).BMCTargets(args[0]); err != nil {
+				return fmt.Errorf("the backup is incomplete, do not tear down: %w", err)
+			}
 			return nil
 		},
 	}
