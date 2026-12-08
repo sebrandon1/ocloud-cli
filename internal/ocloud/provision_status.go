@@ -345,6 +345,8 @@ type WatchOptions struct {
 	Grace time.Duration
 	// Timeout bounds the whole watch; zero means no limit.
 	Timeout time.Duration
+	// Warn receives the reads that failed and are being retried.
+	Warn func(string)
 }
 
 // WatchProvision polls a request until it is fulfilled, failed for longer
@@ -357,24 +359,33 @@ func WatchProvision(ctx context.Context, dyn dynamic.Interface, id string, p ver
 		defer cancel()
 	}
 	var (
-		w    watchState
-		last string
+		w      watchState
+		last   string
+		failed failures
+		seen   *ProvisionStatus // the latest status read
 	)
 	for {
 		s, err := GetProvisionStatus(ctx, dyn, id, p)
-		if err != nil {
-			return nil, err
-		}
-		if p := s.Progress(); p != last {
-			report(s)
-			last = p
-		}
-		if done, err := w.step(s.Phase, time.Now(), opts.Grace); done {
-			return s, err
+		switch {
+		case err == nil:
+			failed.ok()
+			seen = s
+			if p := s.Progress(); p != last {
+				report(s)
+				last = p
+			}
+			if done, err := w.step(s.Phase, time.Now(), opts.Grace); done {
+				return s, err
+			}
+		case !failed.tolerate(ctx, err, opts.Warn):
+			return seen, err
 		}
 		select {
 		case <-ctx.Done():
-			return s, fmt.Errorf("stopped watching %s in phase %s: %w", id, s.Phase, ctx.Err())
+			if seen == nil {
+				return nil, fmt.Errorf("stopped watching %s: %w", id, ctx.Err())
+			}
+			return seen, fmt.Errorf("stopped watching %s in phase %s: %w", id, seen.Phase, ctx.Err())
 		case <-time.After(opts.Interval):
 		}
 	}

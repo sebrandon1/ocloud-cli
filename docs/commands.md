@@ -440,6 +440,10 @@ spoke API — names the address and points at `ocloud lab dns-check`;
 `--watch` carries the same line, so a stalled install no longer looks like a
 slow one.
 
+A long wait (`status --watch`, a day-2 `--watch`, `delete --wait`) reports and
+retries an API server or network error, and gives up after 5 minutes of nothing
+but errors. Errors a retry cannot fix, such as Forbidden, end it at once.
+
 `--watch` prints a line whenever progress changes. It exits 0 once the
 request is fulfilled. O-Cloud Manager retries a failed request by itself once
 the cause is fixed, for example a missing `ztp-<namespace>`, so `--watch`

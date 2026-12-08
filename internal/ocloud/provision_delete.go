@@ -93,6 +93,7 @@ func poll(ctx context.Context, interval time.Duration, what string, check func()
 
 func waitGone(ctx context.Context, dyn dynamic.Interface, id string, interval time.Duration, report func(string)) error {
 	last := ""
+	var failed failures
 	return poll(ctx, interval, "ProvisioningRequest "+id+" to be deleted", func() (bool, error) {
 		pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -100,8 +101,12 @@ func waitGone(ctx context.Context, dyn dynamic.Interface, id string, interval ti
 			return true, nil
 		}
 		if err != nil {
+			if failed.tolerate(ctx, err, report) {
+				return false, nil
+			}
 			return false, fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
 		}
+		failed.ok()
 		sm := summarize(pr)
 		if line := fmt.Sprintf("ProvisioningRequest %s: %s", sm.Phase, sm.Details); line != last {
 			report(line)
@@ -114,11 +119,16 @@ func waitGone(ctx context.Context, dyn dynamic.Interface, id string, interval ti
 func waitAvailable(ctx context.Context, dyn dynamic.Interface, ref string, interval time.Duration, report func(string)) error {
 	ns, name, _ := strings.Cut(ref, "/")
 	last := ""
+	var failed failures
 	return poll(ctx, interval, "BareMetalHost "+ref+" to be available", func() (bool, error) {
 		bmh, err := dyn.Resource(kube.GVRBareMetalHost).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
+			if failed.tolerate(ctx, err, report) {
+				return false, nil
+			}
 			return false, fmt.Errorf("reading BareMetalHost %s: %w", ref, err)
 		}
+		failed.ok()
 		state := str(bmh, "status", "provisioning", "state")
 		if state != last {
 			report("BareMetalHost " + ref + ": " + state)

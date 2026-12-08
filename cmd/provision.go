@@ -206,6 +206,7 @@ failed for --grace.`,
 				}
 				return printProvisionStatus(cmd, s)
 			}
+			wopts.Warn = day2Reporter(cmd)
 			s, werr := ocloud.WatchProvision(ctx, clients.Dyn, id, p, wopts, func(s *ocloud.ProvisionStatus) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", time.Now().Format(time.TimeOnly), s.Progress())
 			})

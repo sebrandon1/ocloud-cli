@@ -135,7 +135,7 @@ func TestDeleteProvisionErrors(t *testing.T) {
 		if n.Add(1) == 1 {
 			return false, nil, nil
 		}
-		return true, nil, apierrors.NewInternalError(errors.New("boom"))
+		return true, nil, apierrors.NewForbidden(kube.GVRProvisioningRequest.GroupResource(), prUUID, errors.New("boom"))
 	})
 	if _, err := DeleteProvision(ctx, d, prUUID, p422, short, noop); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("read error: %v", err)
