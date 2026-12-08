@@ -143,3 +143,34 @@ func TestBMCPowerBadState(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestBMCPowerStateIgnoresCase(t *testing.T) {
+	for _, tc := range []struct {
+		state, reset string
+		extra        []string
+		wantErr      string
+	}{
+		{state: "OFF", extra: []string{"--force", "--confirm"}, reset: "ForceOff"},
+		{state: "Reset", extra: []string{"--force", "--confirm"}, reset: "ForceRestart"},
+		{state: "ON", reset: "On"},
+		{state: "OFF", wantErr: "--confirm"},
+	} {
+		t.Run(tc.state+strings.Join(tc.extra, ""), func(t *testing.T) {
+			srv, resets := fakeBMCServer(t, "On")
+			useClients(t, kubetest.Clients([]runtime.Object{bmcSecret()},
+				bmhWithBMC("redfish-virtualmedia+"+srv.URL+"/redfish/v1/Systems/1")))
+
+			args := append([]string{"server", "bmc", "power", "example-server-1", "--state", tc.state, "--bmc-insecure-tls"}, tc.extra...)
+			_, err := run(t, args...)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || len(*resets) != 0 {
+					t.Errorf("err = %v, resets = %v", err, *resets)
+				}
+				return
+			}
+			if err != nil || len(*resets) != 1 || (*resets)[0] != tc.reset {
+				t.Errorf("err = %v, resets = %v, want %s", err, *resets, tc.reset)
+			}
+		})
+	}
+}
