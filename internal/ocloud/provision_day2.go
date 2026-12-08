@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -103,17 +104,48 @@ func ImmutableWarnings(pr *unstructured.Unstructured, diff []string) []string {
 	return warnings
 }
 
-// UpdateProvision changes a request's templateParameters.
+// mergePatch returns what current becomes under a JSON merge patch: maps
+// merge, lists and scalars replace, and a null removes the key.
+func mergePatch(current, patch map[string]any) map[string]any {
+	out := maps.Clone(current)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for k, v := range patch {
+		switch child := v.(type) {
+		case nil:
+			delete(out, k)
+		case map[string]any:
+			old, _ := out[k].(map[string]any)
+			out[k] = mergePatch(old, child)
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// UpdateProvision merges params into a request's templateParameters. The diff
+// and the action describe the merged result, which must match the template's
+// schema.
 func UpdateProvision(ctx context.Context, dyn dynamic.Interface, id string, params map[string]any, dryRun bool) ([]string, []string, string, error) {
 	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
 	}
 	current, _, _ := unstructured.NestedMap(pr.Object, "spec", "templateParameters")
-	diff := DiffParameters(current, params)
+	merged := mergePatch(current, params)
+	diff := DiffParameters(current, merged)
 	warnings := ImmutableWarnings(pr, diff)
 	if len(diff) == 0 {
 		return diff, warnings, "unchanged", nil
+	}
+	ct, err := FindTemplate(ctx, dyn, str(pr, "spec", "templateName"), str(pr, "spec", "templateVersion"))
+	if err != nil {
+		return diff, warnings, "", err
+	}
+	if err := ValidateParameters(ct, merged); err != nil {
+		return diff, warnings, "", err
 	}
 	if dryRun {
 		return diff, warnings, "would update", nil

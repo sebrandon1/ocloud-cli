@@ -44,9 +44,11 @@ func newProvisionUpdateCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update UUID -f FILE",
 		Short: "Change a request's templateParameters",
-		Long: `Show a diff of templateParameters, warn about changes the operator refuses
-after install (the cluster instance parameters), and patch only the given
-parameters. --dry-run prints the diff and writes nothing.
+		Long: `Merge the given templateParameters into the request's (maps merge, lists and
+scalars replace, null removes a key), show what changes, warn about changes
+the operator refuses after install (the cluster instance parameters), and
+check the result against the template's schema before patching. --dry-run does
+all but the patch.
 
 --watch waits for the operator to re-render the ClusterInstance.`,
 		Args: cobra.ExactArgs(1),

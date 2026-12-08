@@ -461,9 +461,12 @@ ocloud provision upgrade <uuid> --template-version v4-22-2
 ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --dry-run
 ```
 
-- **`update`** diffs `templateParameters` (dotted paths, list indexes
+- **`update`** merges the file into `templateParameters`, so it may hold only
+  what changes: maps merge, lists and scalars replace, and `null` removes a
+  key. It shows the difference this makes (dotted paths, list indexes
   included), warns when a rendered request would have its cluster instance
-  parameters rejected, and patches only what is given.
+  parameters rejected, and checks the merged result against the schema of the
+  request's ClusterTemplate before patching, also with `--dry-run`.
 - **`upgrade`** moves `spec.templateVersion` to another ClusterTemplate
   version, which must exist and be validated, and with `--watch` waits for
   `UpgradeCompleted`.
