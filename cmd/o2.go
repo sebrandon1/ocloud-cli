@@ -31,8 +31,8 @@ func newO2Command(opts *options) *cobra.Command {
 		Short: "Talk to the O2 IMS REST APIs",
 	}
 	cmd.PersistentFlags().StringVar(&o2Endpoint, "endpoint", "", "O2 IMS endpoint, such as https://o2ims.apps.example.com")
-	cmd.PersistentFlags().StringVar(&o2Token, "token", "", "bearer token (default: the one saved by `o2 login`)")
-	cmd.PersistentFlags().StringVar(&o2CachePath, "token-cache", defaultTokenCache(), "where `o2 login` saves its token")
+	cmd.PersistentFlags().StringVar(&o2Token, "token", "", "bearer token (default: the one saved by o2 login)")
+	cmd.PersistentFlags().StringVar(&o2CachePath, "token-cache", defaultTokenCache(), "where o2 login saves its token")
 	cmd.PersistentFlags().StringVar(&o2CA, "o2-ca", "", "PEM CA bundle to trust for the O2 endpoint (for a lab router)")
 	cmd.PersistentFlags().StringVar(&o2ServerName, "o2-server-name", "", "TLS server name to verify when reaching the endpoint by IP, such as through a port-forward")
 	cmd.AddCommand(

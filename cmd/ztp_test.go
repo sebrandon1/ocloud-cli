@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"github.com/sebrandon1/go-toolbox/yamlx"
+
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 
@@ -255,5 +256,85 @@ func mustRewriteWithoutSyncPolicy(t *testing.T, file string) {
 	}
 	if err := os.WriteFile(file, out, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The replacement path for a spoke's hosts: back up, tear down, import.
+func TestServerImportFromBackup(t *testing.T) {
+	ctx := context.Background()
+	c := spokeHub()
+	useClients(t, c)
+	cis := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpSpoke)
+	ci, err := cis.Get(ctx, ztpSpoke, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _, _ := unstructured.NestedSlice(ci.Object, "spec", "nodes")
+	node, ok := nodes[0].(map[string]any)
+	if !ok {
+		t.Fatal("node is not an object")
+	}
+	node["nodeNetwork"] = map[string]any{"config": map[string]any{
+		"interfaces": []any{map[string]any{"name": "ens1", "type": "ethernet", "mtu": int64(1500)}},
+	}}
+	if err := unstructured.SetNestedSlice(ci.Object, nodes, "spec", "nodes"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cis.Update(ctx, ci, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	hosts := c.Dyn.Resource(kube.GVRBareMetalHost).Namespace(ztpSpoke)
+	bmh, err := hosts.Get(ctx, "host-a", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	address, _ := node["bmcAddress"].(string)
+	if err := unstructured.SetNestedField(bmh.Object, address, "spec", "bmc", "address"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hosts.Update(ctx, bmh, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "backup")
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+	args := []string{"server", "import", "--from-backup", dir, "--pool", "pool-a"}
+	if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "already uses BMC") {
+		t.Errorf("before teardown: %v", err)
+	}
+
+	mustRun(t, "ztp", "teardown", ztpSpoke, "--confirm")
+	// The fake has no operators to remove the host.
+	if err := hosts.Delete(ctx, "host-a", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, "server", "import", "--from-clusterinstance", ztpSpoke+"/"+ztpSpoke, "--pool", "pool-a"); err == nil {
+		t.Error("the ClusterInstance is gone: expected an error")
+	}
+	mustRun(t, args...)
+
+	secrets := c.Kube.CoreV1().Secrets("pool-a")
+	network, err := secrets.Get(ctx, "network-data-host-a", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(network.Data["nmstate"]) + network.StringData["nmstate"]
+	if !strings.Contains(got, "name: ens1") || !strings.Contains(got, "mtu: 1500") {
+		t.Errorf("nmstate = %q", got)
+	}
+	login, err := secrets.Get(ctx, "bmc-secret-host-a", metav1.GetOptions{})
+	if err != nil || string(login.Data["password"])+login.StringData["password"] != "secret" {
+		t.Errorf("BMC secret = %+v, %v", login, err)
+	}
+}
+
+func TestServerImportSources(t *testing.T) {
+	for _, args := range [][]string{
+		{"server", "import", "--pool", "p"},
+		{"server", "import", "--pool", "p", "--from-backup", "d", "--from-clusterinstance", "a/b"},
+	} {
+		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "from-backup") {
+			t.Errorf("%v: %v", args, err)
+		}
 	}
 }

@@ -218,10 +218,20 @@ are rotational) and NICs. Use the by-path name for
 
 ```sh
 ocloud server import --from-clusterinstance cluster-a/my-cluster --pool example-pool
+ocloud server import --from-backup ./backup --pool example-pool
 ```
 
-Copies the nodes of an existing ClusterInstance (BMC address, credentials,
-boot MAC and nmstate) into the target pool.
+Copies the nodes of a ClusterInstance (BMC address, credentials, boot MAC and
+nmstate) into the target pool. Give exactly one source:
+
+| Flag | Reads |
+|---|---|
+| `--from-clusterinstance` | the ClusterInstance and BMC Secrets on the hub |
+| `--from-backup` | a [`ztp backup`](#ztp) directory holding one cluster |
+
+A host cannot be imported while another BareMetalHost uses its BMC. To reuse the
+hosts of a GitOps ZTP spoke, run `ztp backup`, `ztp teardown` and
+`ztp power-off`, then import with `--from-backup`.
 
 ### `ocloud server bmc`
 

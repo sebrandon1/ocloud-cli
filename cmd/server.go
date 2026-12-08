@@ -197,6 +197,7 @@ func newServerRemoveCommand(opts *options) *cobra.Command {
 func newServerImportCommand(opts *options) *cobra.Command {
 	var (
 		from        string
+		backup      string
 		pool        string
 		serverType  string
 		insecureTLS bool
@@ -205,24 +206,38 @@ func newServerImportCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import",
 		Short: "Onboard the nodes of an existing ClusterInstance",
-		Args:  cobra.NoArgs,
+		Long: `Onboard the nodes of a ClusterInstance as servers in a ResourcePool.
+
+--from-clusterinstance reads the ClusterInstance on the hub. To reuse the hosts
+of a GitOps ZTP spoke, use --from-backup instead: a server cannot be onboarded
+while the spoke's BareMetalHost still holds its BMC, and ztp teardown deletes
+the ClusterInstance along with it. Run ztp backup, ztp teardown and
+ztp power-off first.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			namespace, name, ok := strings.Cut(from, "/")
-			if !ok || namespace == "" || name == "" {
-				return fmt.Errorf("--from-clusterinstance must be namespace/name, got %q", from)
+			importOpts := ocloud.ImportOptions{
+				Pool:        pool,
+				ServerType:  serverType,
+				InsecureTLS: insecureTLS,
+				DryRun:      dryRun,
+			}
+			if backup == "" {
+				namespace, name, ok := strings.Cut(from, "/")
+				if !ok || namespace == "" || name == "" {
+					return fmt.Errorf("--from-clusterinstance must be namespace/name, got %q", from)
+				}
+				importOpts.ClusterInstanceNamespace, importOpts.ClusterInstanceName = namespace, name
 			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
 			}
-			results, err := ocloud.ImportFromClusterInstance(cmd.Context(), clients, ocloud.ImportOptions{
-				ClusterInstanceNamespace: namespace,
-				ClusterInstanceName:      name,
-				Pool:                     pool,
-				ServerType:               serverType,
-				InsecureTLS:              insecureTLS,
-				DryRun:                   dryRun,
-			})
+			var results []ocloud.Result
+			if backup != "" {
+				results, err = ocloud.ImportFromBackup(cmd.Context(), clients, backup, importOpts)
+			} else {
+				results, err = ocloud.ImportFromClusterInstance(cmd.Context(), clients, importOpts)
+			}
 			if err != nil {
 				return err
 			}
@@ -230,11 +245,13 @@ func newServerImportCommand(opts *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&from, "from-clusterinstance", "", "ClusterInstance to import, as namespace/name")
+	cmd.Flags().StringVar(&backup, "from-backup", "", "ztp backup directory to import, for a spoke that is torn down")
 	cmd.Flags().StringVar(&pool, "pool", "", "target ResourcePool (also the namespace)")
 	cmd.Flags().StringVar(&serverType, "server-type", "", "server-type label to set on the imported hosts")
 	cmd.Flags().BoolVar(&insecureTLS, "bmc-insecure-tls", false, "disable BMC certificate verification")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without changing the cluster")
-	_ = cmd.MarkFlagRequired("from-clusterinstance")
+	cmd.MarkFlagsOneRequired("from-clusterinstance", "from-backup")
+	cmd.MarkFlagsMutuallyExclusive("from-clusterinstance", "from-backup")
 	_ = cmd.MarkFlagRequired("pool")
 	return cmd
 }
