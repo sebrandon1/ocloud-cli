@@ -243,28 +243,41 @@ func (b *Backup) BMCTargets(cluster string) ([]BMCTarget, error) {
 	for _, node := range clusterInstanceNodes(ci) {
 		host, _, _ := unstructured.NestedString(node, "hostName")
 		addr, _, _ := unstructured.NestedString(node, "bmcAddress")
-		secretName, _, _ := unstructured.NestedString(node, "bmcCredentialsName", "name")
-		if addr == "" || secretName == "" {
-			return nil, fmt.Errorf("node %q has no bmcAddress or bmcCredentialsName", host)
+		if addr == "" {
+			return nil, fmt.Errorf("node %q has no bmcAddress", host)
 		}
-		secret := b.find(kindSecret, cluster, secretName)
-		if secret == nil {
-			return nil, fmt.Errorf("the backup has no BMC Secret %s/%s for node %q", cluster, secretName, host)
-		}
-		user, err := secretValue(secret, "username")
+		creds, err := b.credentials(cluster, node)
 		if err != nil {
 			return nil, err
 		}
-		pass, err := secretValue(secret, "password")
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, BMCTarget{Host: host, Address: addr, Username: user, Password: pass})
+		out = append(out, BMCTarget{Host: host, Address: addr, Username: creds.Username, Password: creds.Password})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("ClusterInstance %s/%s has no nodes", cluster, cluster)
 	}
 	return out, nil
+}
+
+// credentials reads a node's BMC login from the backed-up Secrets.
+func (b *Backup) credentials(namespace string, node map[string]any) (BMCCredentials, error) {
+	host, _, _ := unstructured.NestedString(node, "hostName")
+	name, _, _ := unstructured.NestedString(node, "bmcCredentialsName", "name")
+	if name == "" {
+		return BMCCredentials{}, fmt.Errorf("node %q has no bmcCredentialsName", host)
+	}
+	secret := b.find(kindSecret, namespace, name)
+	if secret == nil {
+		return BMCCredentials{}, fmt.Errorf("the backup has no BMC Secret %s/%s for node %q", namespace, name, host)
+	}
+	user, err := secretValue(secret, "username")
+	if err != nil {
+		return BMCCredentials{}, err
+	}
+	pass, err := secretValue(secret, "password")
+	if err != nil {
+		return BMCCredentials{}, err
+	}
+	return BMCCredentials{Username: user, Password: pass}, nil
 }
 
 func secretValue(s *unstructured.Unstructured, key string) (string, error) {

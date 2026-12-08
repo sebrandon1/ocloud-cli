@@ -52,27 +52,42 @@ ocloud infra apply -f ./lab.yaml
 
 Expected: one line per object with `created` (or `unchanged` on a re-run).
 
-Hosts that still belong to a GitOps ZTP spoke have to be released first, or
-`server add` refuses because the same BMC address is already in use:
+There are two ways to onboard a host. Pick one.
+
+**Free hosts**, from `lab.yaml`, which carries the BMC address and the network:
 
 ```sh
-ocloud ztp backup <old-cluster> --out ./ztp-backup
-ocloud ztp teardown <old-cluster> --dry-run
-```
-
-The two ways to onboard a host:
-
-```sh
-# Reuse the hosts of an existing ClusterInstance (the usual reprovision path)
-ocloud server import --from-clusterinstance <ns>/<clusterinstance> \
-  --pool <pool> --server-type <type> --dry-run
-ocloud server import --from-clusterinstance <ns>/<clusterinstance> \
-  --pool <pool> --server-type <type>
-
-# Or add them from lab.yaml, which carries the BMC address and the network
 ocloud server add -f ./lab.yaml --dry-run
 ocloud server add -f ./lab.yaml
 ```
+
+**Hosts of a GitOps ZTP spoke** have to be released first, because `server add`
+and `server import` refuse a BMC that another BareMetalHost still uses.
+
+> **This destroys the old cluster.** `teardown` deletes it and `power-off`
+> turns its machines off. Read both dry runs first.
+
+```sh
+# 1. save what the rebuild needs; the directory holds credentials, keep it out of git.
+#    Stop if it notes a Secret it could not read: steps 3 and 4 need the BMC ones.
+ocloud ztp backup <old-cluster> --out ./ztp-backup
+
+# 2. delete the spoke and wait for its hosts to be released
+ocloud ztp teardown <old-cluster> --dry-run
+ocloud ztp teardown <old-cluster> --confirm --wait
+
+# 3. power the old nodes off, or they keep holding the API and ingress addresses
+ocloud ztp power-off <old-cluster> --backup ./ztp-backup --dry-run
+ocloud ztp power-off <old-cluster> --backup ./ztp-backup --confirm
+
+# 4. onboard the same hosts from the backup
+ocloud server import --from-backup ./ztp-backup --pool <pool> --server-type <type> --dry-run
+ocloud server import --from-backup ./ztp-backup --pool <pool> --server-type <type>
+```
+
+Keep that order: powering off after the import would interrupt inspection.
+`server import --from-clusterinstance` reads a ClusterInstance that is still on
+the hub, so it cannot be used here.
 
 Then wait for inspection. This prints the hardware summary (CPU, RAM, disks,
 NICs) when the host reaches `available`:
@@ -85,6 +100,15 @@ Expected: `available` and `inspected`, then the summary. The by-path disk
 names are the ones to use for `rootDeviceHints.deviceName` in the template
 defaults.
 
+## 3. Write a ClusterTemplate
+
+Build a values file with `template init`, or copy
+[`examples/template-values.yaml`](../examples/template-values.yaml):
+
+```sh
+ocloud template init -f ./values.yaml
+```
+
 If the new cluster reuses DNS records that point at a different node IP — lab
 DNS written for a multi-node install — the node has to answer on those
 addresses too. OVN-Kubernetes moves only the primary address to `br-ex`, so do
@@ -92,10 +116,11 @@ this at day 0, in the template, rather than repairing the cluster afterwards:
 
 ```sh
 # detect them: api, api-int and the console name minus the node's own address
-ocloud template scaffold -f ./values.yaml --from-dns --node-ip <node-ip> --cluster <cluster>
+ocloud template scaffold -f ./values.yaml --from-dns --node-ip <node-ip> --cluster <cluster> \
+  --out ./manifests
 
 # or name them, when the addresses are known but not yet in DNS
-ocloud template scaffold -f ./values.yaml --extra-ips <api-vip>,<ingress-vip>
+ocloud template scaffold -f ./values.yaml --extra-ips <api-vip>,<ingress-vip> --out ./manifests
 ```
 
 `--cluster` defaults to the values name; the DNS records carry the cluster's
@@ -107,14 +132,9 @@ install, so no second reboot is needed. `ocloud lab extra-ips` is the day-2
 repair for a cluster that is already installed; the clean fix is correct DNS
 records.
 
-## 3. Write a ClusterTemplate
-
-Build a values file with `template init`, or copy
-[`examples/template-values.yaml`](../examples/template-values.yaml), then
-check it before anything reaches the hub:
+Then check the file before anything reaches the hub, and apply it:
 
 ```sh
-ocloud template init -f ./values.yaml
 ocloud template check -f ./values.yaml --node-ip <node-ip>
 ocloud template scaffold -f ./values.yaml --out ./manifests
 ocloud template scaffold -f ./values.yaml --apply
@@ -174,10 +194,9 @@ for the matching condition.
 ## 7. Tear down (optional, destructive)
 
 ```sh
-ocloud ztp teardown <cluster> --dry-run
 ocloud provision delete <uuid> --confirm --wait
 ```
 
-`teardown` is for GitOps spokes; `provision delete` deletes the cluster built
-through O-Cloud Manager and waits for its hosts to be available again. Both
-need `--confirm`; nothing is forced.
+`provision delete` deletes the cluster built through O-Cloud Manager and waits
+for its hosts to be available again. It needs `--confirm`; nothing is forced.
+(`ztp teardown`, used in step 2, is only for GitOps spokes.)

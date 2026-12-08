@@ -623,6 +623,31 @@ func ImportFromClusterInstance(ctx context.Context, c *kube.Clients, opts Import
 	if err != nil {
 		return nil, fmt.Errorf("reading ClusterInstance %s/%s: %w", opts.ClusterInstanceNamespace, opts.ClusterInstanceName, err)
 	}
+	return importNodes(ctx, c, ci, opts, func(node map[string]any) (BMCCredentials, error) {
+		return credentialsFromNode(ctx, c, node, opts.ClusterInstanceNamespace)
+	})
+}
+
+// ImportFromBackup is ImportFromClusterInstance for a spoke that has been torn
+// down: it reads the ClusterInstance and BMC Secrets from a `ztp backup`
+// directory. The ClusterInstance names in opts are taken from the backup.
+func ImportFromBackup(ctx context.Context, c *kube.Clients, dir string, opts ImportOptions) ([]Result, error) {
+	b, err := LoadBackup(dir)
+	if err != nil {
+		return nil, err
+	}
+	cis := b.ofKind(kindClusterInstance)
+	if len(cis) != 1 {
+		return nil, fmt.Errorf("%s holds %d ClusterInstances, want one; run `ocloud ztp backup` with a directory per cluster", dir, len(cis))
+	}
+	opts.ClusterInstanceNamespace, opts.ClusterInstanceName = cis[0].GetNamespace(), cis[0].GetName()
+	return importNodes(ctx, c, cis[0], opts, func(node map[string]any) (BMCCredentials, error) {
+		return b.credentials(opts.ClusterInstanceNamespace, node)
+	})
+}
+
+func importNodes(ctx context.Context, c *kube.Clients, ci *unstructured.Unstructured, opts ImportOptions,
+	credentials func(node map[string]any) (BMCCredentials, error)) ([]Result, error) {
 	nodes, _, _ := unstructured.NestedSlice(ci.Object, "spec", "nodes")
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("ClusterInstance %s/%s has no spec.nodes", opts.ClusterInstanceNamespace, opts.ClusterInstanceName)
@@ -638,7 +663,7 @@ func ImportFromClusterInstance(ctx context.Context, c *kube.Clients, opts Import
 		if err != nil {
 			return results, fmt.Errorf("node %d: %w", i, err)
 		}
-		creds, err := credentialsFromNode(ctx, c, node, opts.ClusterInstanceNamespace)
+		creds, err := credentials(node)
 		if err != nil {
 			return results, fmt.Errorf("node %d: %w", i, err)
 		}
@@ -670,7 +695,10 @@ func serverFromNode(node map[string]any, opts ImportOptions) (*ServerConfig, str
 	}
 	server.Description = fmt.Sprintf("imported from %s/%s", opts.ClusterInstanceNamespace, opts.ClusterInstanceName)
 
-	networkData, _, _ := unstructured.NestedString(node, "nodeNetwork", "config")
+	networkData, err := nodeNMState(node)
+	if err != nil {
+		return nil, "", fmt.Errorf("hostName %q: %w", hostName, err)
+	}
 	interfaces, _, _ := unstructured.NestedSlice(node, "nodeNetwork", "interfaces")
 	for _, raw := range interfaces {
 		iface, ok := raw.(map[string]any)
@@ -683,6 +711,23 @@ func serverFromNode(node map[string]any, opts ImportOptions) (*ServerConfig, str
 		}
 	}
 	return server, networkData, nil
+}
+
+// nodeNMState returns a node's nmstate document. nodeNetwork.config is an
+// object in a ClusterInstance; a string is taken as the document itself.
+func nodeNMState(node map[string]any) (string, error) {
+	config, _, _ := unstructured.NestedFieldNoCopy(node, "nodeNetwork", "config")
+	switch v := config.(type) {
+	case nil:
+		return "", nil
+	case string:
+		return v, nil
+	}
+	body, err := yamlx.Marshal(config)
+	if err != nil {
+		return "", fmt.Errorf("encoding nodeNetwork.config: %w", err)
+	}
+	return string(body), nil
 }
 
 func credentialsFromNode(ctx context.Context, c *kube.Clients, node map[string]any, namespace string) (BMCCredentials, error) {

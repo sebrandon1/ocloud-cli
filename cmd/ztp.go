@@ -174,7 +174,7 @@ This powers machines off, so it needs --confirm. Dry-run with --dry-run.`,
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&backup, "backup", "", "directory written by `ztp backup` (required)")
+	cmd.Flags().StringVar(&backup, "backup", "", "directory written by ztp backup (required)")
 	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm powering the hosts off")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would be powered off")
 	cmd.Flags().BoolVar(&insecureTLS, "bmc-insecure-tls", false, "disable BMC certificate verification")
@@ -220,7 +220,7 @@ policy; --automated restores automated sync with prune and self-heal instead.`,
 			return err
 		},
 	}
-	cmd.Flags().StringVar(&backup, "backup", "", "directory written by `ztp backup` (required)")
+	cmd.Flags().StringVar(&backup, "backup", "", "directory written by ztp backup (required)")
 	cmd.Flags().StringArrayVar(&apps, "argo-app", nil, "only this Argo CD Application (repeatable)")
 	cmd.Flags().BoolVar(&automated, "automated", false, "restore automated sync with prune and self-heal when the backup has no policy")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would be restored")

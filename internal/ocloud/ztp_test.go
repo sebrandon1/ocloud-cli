@@ -540,3 +540,47 @@ func TestRestoreSync(t *testing.T) {
 		t.Errorf("patch error: %v", err)
 	}
 }
+
+func TestImportFromBackupErrors(t *testing.T) {
+	second := ztpCI()
+	second.SetName("other")
+	noLogin := ztpCI()
+	for name, tc := range map[string]struct {
+		objs []*unstructured.Unstructured
+		want string
+	}{
+		"empty":        {want: "holds 0 ClusterInstances"},
+		"two clusters": {objs: []*unstructured.Unstructured{ztpCI(), second}, want: "holds 2 ClusterInstances"},
+		"no secret":    {objs: []*unstructured.Unstructured{noLogin}, want: "no BMC Secret"},
+	} {
+		_, err := ImportFromBackup(context.Background(), kubetest.Clients(nil), writeBackup(t, tc.objs...), ImportOptions{Pool: "pool"})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := ImportFromBackup(context.Background(), kubetest.Clients(nil), "[", ImportOptions{Pool: "pool"}); err == nil {
+		t.Error("bad directory: expected an error")
+	}
+}
+
+func TestNodeNMState(t *testing.T) {
+	for name, tc := range map[string]struct {
+		node map[string]any
+		want string
+	}{
+		"none":   {node: map[string]any{}},
+		"string": {node: map[string]any{"nodeNetwork": map[string]any{"config": "interfaces: []\n"}}, want: "interfaces: []\n"},
+		"object": {node: map[string]any{"nodeNetwork": map[string]any{"config": map[string]any{"mtu": int64(1500)}}}, want: "mtu: 1500\n"},
+	} {
+		if got, err := nodeNMState(tc.node); err != nil || got != tc.want {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+}
+
+func TestBackupCredentialsWithoutName(t *testing.T) {
+	if _, err := (&Backup{}).credentials(ztpCluster, map[string]any{"hostName": "host-a"}); err == nil ||
+		!strings.Contains(err.Error(), "no bmcCredentialsName") {
+		t.Errorf("err = %v", err)
+	}
+}
