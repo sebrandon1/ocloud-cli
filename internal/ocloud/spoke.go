@@ -4,12 +4,66 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
+
+// SpokeSummary is one spoke as the hub knows it. Template is set only when
+// O-Cloud Manager provisioned the cluster through a ClusterTemplate.
+type SpokeSummary struct {
+	Name      string `json:"name" yaml:"name"`
+	Template  string `json:"template,omitempty" yaml:"template,omitempty"`
+	Available string `json:"available" yaml:"available"`
+	Joined    string `json:"joined" yaml:"joined"`
+}
+
+// localClusterName is the ManagedCluster ACM creates for the hub itself. It
+// is not a spoke, so it is left out of the list.
+const localClusterName = "local-cluster"
+
+// ListSpokes lists the hub's ManagedClusters, the ones O-Cloud Manager owns
+// first. A hub that also runs plain ZTP then answers "what does O-Cloud
+// Manager own" without the reader scanning the TEMPLATE column.
+func ListSpokes(ctx context.Context, c *kube.Clients) ([]SpokeSummary, error) {
+	list, err := c.Dyn.Resource(kube.GVRManagedCluster).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			// No ACM on this hub: there are no spokes to report, and that is
+			// not worth a warning.
+			return []SpokeSummary{}, nil
+		}
+		return nil, fmt.Errorf("listing ManagedClusters: %w", err)
+	}
+	spokes := make([]SpokeSummary, 0, len(list.Items))
+	for i := range list.Items {
+		mc := &list.Items[i]
+		if mc.GetName() == localClusterName {
+			continue
+		}
+		spokes = append(spokes, SpokeSummary{
+			Name:      mc.GetName(),
+			Template:  mc.GetLabels()[version.LabelTemplateID],
+			Available: conditionStatus(mc, conditionMCAvailable),
+			Joined:    conditionStatus(mc, conditionMCJoined),
+		})
+	}
+	sort.Slice(spokes, func(i, j int) bool {
+		managed, other := spokes[i].Template != "", spokes[j].Template != ""
+		if managed != other {
+			return managed
+		}
+		return spokes[i].Name < spokes[j].Name
+	})
+	return spokes, nil
+}
 
 // SpokeKubeconfig reads a spoke's admin kubeconfig, which the hub keeps in
 // the cluster's namespace.

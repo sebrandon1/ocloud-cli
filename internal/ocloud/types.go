@@ -44,6 +44,7 @@ type HubInfo struct {
 	ACM           Component      `json:"acm" yaml:"acm"`
 	MCE           Component      `json:"mce" yaml:"mce"`
 	Inventory     *InventoryInfo `json:"inventory,omitempty" yaml:"inventory,omitempty"`
+	Spokes        []SpokeSummary `json:"spokes,omitempty" yaml:"spokes,omitempty"`
 	Pods          []PodInfo      `json:"pods,omitempty" yaml:"pods,omitempty"`
 	Warnings      []string       `json:"warnings,omitempty" yaml:"warnings,omitempty"`
 }

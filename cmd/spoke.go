@@ -2,9 +2,12 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/sebrandon1/go-toolbox/cliout"
+	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
 
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
@@ -15,8 +18,67 @@ func newSpokeCommand(opts *options) *cobra.Command {
 		Use:   "spoke",
 		Short: "Work with a provisioned spoke cluster",
 	}
-	cmd.AddCommand(newSpokeKubeconfigCommand(opts))
+	cmd.AddCommand(newSpokeListCommand(opts), newSpokeKubeconfigCommand(opts))
 	return cmd
+}
+
+func newSpokeListCommand(opts *options) *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the hub's spokes and which O-Cloud Manager provisioned",
+		Long: `List the hub's ManagedClusters. TEMPLATE is set when O-Cloud Manager
+provisioned the cluster through a ClusterTemplate and is "-" for a cluster that
+was only imported, such as a plain ZTP spoke.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			spokes, err := ocloud.ListSpokes(cmd.Context(), clients)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			switch outputFormat(cmd) {
+			case cliout.FormatJSON:
+				return cliout.PrintJSON(out, spokes)
+			case cliout.FormatYAML:
+				return yamlx.Print(out, spokes)
+			}
+			return printSpokes(out, spokes)
+		},
+	}
+}
+
+// printSpokes writes the summary line and table shared by `hub info` and
+// `spoke list`.
+func printSpokes(out io.Writer, spokes []ocloud.SpokeSummary) error {
+	if len(spokes) == 0 {
+		_, err := fmt.Fprintln(out, "Spokes  none")
+		return err
+	}
+	managed := 0
+	for _, s := range spokes {
+		if s.Template != "" {
+			managed++
+		}
+	}
+	summary := fmt.Sprintf("Spokes  %d", len(spokes))
+	switch {
+	case managed == len(spokes):
+		summary += "  ·  all via O-Cloud Manager"
+	case managed > 0:
+		summary += fmt.Sprintf("  ·  %d via O-Cloud Manager", managed)
+	}
+	if _, err := fmt.Fprintln(out, summary); err != nil {
+		return err
+	}
+	rows := make([][]string, 0, len(spokes))
+	for _, s := range spokes {
+		rows = append(rows, []string{s.Name, dash(s.Template), s.Available, s.Joined})
+	}
+	return cliout.PrintTable(out, []string{"NAME", "TEMPLATE", "AVAILABLE", "JOINED"}, rows)
 }
 
 func newSpokeKubeconfigCommand(opts *options) *cobra.Command {

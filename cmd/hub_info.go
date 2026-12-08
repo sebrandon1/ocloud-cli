@@ -59,6 +59,13 @@ func printHubInfo(cmd *cobra.Command, info *ocloud.HubInfo, showCompleted bool) 
 		return err
 	}
 
+	if err := printSpokes(out, info.Spokes); err != nil {
+		return err
+	}
+	if err := writeLine(out, ""); err != nil {
+		return err
+	}
+
 	visible, completed, nodes := splitPods(info.Pods, showCompleted)
 	if err := writeLine(out, podSummary(visible, completed, nodes)); err != nil {
 		return err

@@ -203,3 +203,39 @@ func TestInventoryReadiness(t *testing.T) {
 		})
 	}
 }
+
+func TestGatherHubSpokes(t *testing.T) {
+	c := kubetest.Clients(nil,
+		spoke("example", "tmpl-1", "True", "True"),
+		spoke("imported", "", "True", "True"),
+	)
+	info, err := GatherHub(context.Background(), c, "")
+	if err != nil {
+		t.Fatalf("GatherHub: %v", err)
+	}
+	if len(info.Spokes) != 2 || info.Spokes[0].Name != "example" || info.Spokes[0].Template != "tmpl-1" ||
+		info.Spokes[1].Template != "" {
+		t.Errorf("spokes = %+v", info.Spokes)
+	}
+}
+
+func TestGatherHubSpokesErrorIsWarning(t *testing.T) {
+	// A broken list must not stop the report: the rest of the hub still
+	// prints, with a warning that names the failure.
+	c := kubetest.Clients(nil)
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	d.PrependReactor("list", "managedclusters", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("boom")
+	})
+	info, err := GatherHub(context.Background(), c, "")
+	if err != nil {
+		t.Fatalf("GatherHub: %v", err)
+	}
+	joined := strings.Join(info.Warnings, "; ")
+	if !strings.Contains(joined, "spokes") || !strings.Contains(joined, "boom") {
+		t.Errorf("warnings = %v", info.Warnings)
+	}
+}

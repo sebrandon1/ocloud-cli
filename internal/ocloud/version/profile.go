@@ -71,10 +71,11 @@ type Profile struct {
 const (
 	LabelResourcePool  = "resources.clcm.openshift.io/resourcePoolName"
 	LabelBootInterface = "interfacelabel.clcm.openshift.io/boot-interface"
-	inventoryGroup     = "ocloud.openshift.io"
-	policyNSPrefix     = "ztp-"
-	clusterVersion     = "cluster-version"
-	templateIDLabel    = "clustertemplates.clcm.openshift.io/templateId"
+	// LabelTemplateID marks the ManagedClusters O-Cloud Manager provisioned.
+	LabelTemplateID = "clustertemplates.clcm.openshift.io/templateId"
+	inventoryGroup  = "ocloud.openshift.io"
+	policyNSPrefix  = "ztp-"
+	clusterVersion  = "cluster-version"
 )
 
 // Profiles is keyed by major.minor release.
@@ -89,7 +90,7 @@ var Profiles = map[string]Profile{
 		TemplateDir:           "4.22",
 		PolicyNamespacePrefix: policyNSPrefix,
 		ClusterVersionLabel:   clusterVersion,
-		TemplateIDLabel:       templateIDLabel,
+		TemplateIDLabel:       LabelTemplateID,
 		TokenAudience:         AudienceDefault,
 		FirmwareCatalog:       false,
 		AlarmsAPIVersion:      "v1",
@@ -103,7 +104,7 @@ var Profiles = map[string]Profile{
 		TemplateDir:           "5.1",
 		PolicyNamespacePrefix: policyNSPrefix,
 		ClusterVersionLabel:   clusterVersion,
-		TemplateIDLabel:       templateIDLabel,
+		TemplateIDLabel:       LabelTemplateID,
 		TokenAudience:         AudiencePerService,
 		FirmwareCatalog:       true,
 		AlarmsAPIVersion:      "v2",
