@@ -113,6 +113,12 @@ spec:
                         type: string
                     clusterName:
                         type: string
+                    cpuArchitecture:
+                        enum:
+                            - x86_64
+                            - aarch64
+                            - multi
+                        type: string
                     extraAnnotations:
                         additionalProperties:
                             additionalProperties:
@@ -142,9 +148,31 @@ spec:
                     nodeGroups:
                         items:
                             properties:
+                                extraAnnotations:
+                                    additionalProperties:
+                                        additionalProperties:
+                                            type: string
+                                        type: object
+                                    type: object
+                                extraLabels:
+                                    additionalProperties:
+                                        additionalProperties:
+                                            type: string
+                                        type: object
+                                    type: object
                                 name:
                                     minLength: 1
                                     type: string
+                                nodeLabels:
+                                    additionalProperties:
+                                        type: string
+                                    type: object
+                                nodeNetwork:
+                                    properties:
+                                        config:
+                                            type: object
+                                            x-kubernetes-preserve-unknown-fields: true
+                                    type: object
                                 nodes:
                                     items:
                                         properties:
@@ -171,6 +199,34 @@ spec:
                                                     config:
                                                         type: object
                                                         x-kubernetes-preserve-unknown-fields: true
+                                                    interfaces:
+                                                        items:
+                                                            properties:
+                                                                addresses:
+                                                                    minProperties: 1
+                                                                    properties:
+                                                                        ipv4:
+                                                                            items:
+                                                                                minLength: 1
+                                                                                type: string
+                                                                            minItems: 1
+                                                                            type: array
+                                                                        ipv6:
+                                                                            items:
+                                                                                minLength: 1
+                                                                                type: string
+                                                                            minItems: 1
+                                                                            type: array
+                                                                    type: object
+                                                                name:
+                                                                    minLength: 1
+                                                                    type: string
+                                                            required:
+                                                                - name
+                                                                - addresses
+                                                            type: object
+                                                        minItems: 1
+                                                        type: array
                                                 type: object
                                         required:
                                             - hostName

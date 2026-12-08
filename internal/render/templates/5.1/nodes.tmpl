@@ -15,8 +15,65 @@
                 name:
                   type: string
                   minLength: 1
+                extraAnnotations:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    additionalProperties:
+                      type: string
+                extraLabels:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    additionalProperties:
+                      type: string
+                nodeLabels:
+                  type: object
+                  additionalProperties:
+                    type: string
+                # An nmstate overlay shared by every host in the group.
+                nodeNetwork:
+                  type: object
+                  properties:
+                    config:
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
                 nodes:
                   type: array
                   items:
 {{- include "nodeSchema" . | indent 4 }}
+{{- end }}
+{{- /* Per-host addresses by interface name, appended to the node's nodeNetwork. */ -}}
+{{- define "nodeAddressing" }}
+                      interfaces:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: object
+                          required: [name, addresses]
+                          properties:
+                            name:
+                              type: string
+                              minLength: 1
+                            addresses:
+                              type: object
+                              minProperties: 1
+                              properties:
+                                ipv4:
+                                  type: array
+                                  minItems: 1
+                                  items:
+                                    type: string
+                                    minLength: 1
+                                ipv6:
+                                  type: array
+                                  minItems: 1
+                                  items:
+                                    type: string
+                                    minLength: 1
+{{- end }}
+{{- define "schemaCluster" }}
+          cpuArchitecture:
+            type: string
+            enum: [x86_64, aarch64, multi]
 {{- end }}

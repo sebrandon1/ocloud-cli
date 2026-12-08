@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 	"github.com/sebrandon1/ocloud-cli/internal/render"
 )
 
@@ -47,5 +48,43 @@ func TestValuesSchemasMatchStructs(t *testing.T) {
 				t.Errorf("%s: required %q is not a property", path, r)
 			}
 		}
+	}
+}
+
+// A 5.1 template accepts a request addressed the way upstream documents it:
+// a shared network overlay per group and per-interface addresses per host.
+func TestNodeGroupAddressingSchema(t *testing.T) {
+	objs, err := render.Render(goodValues(), version.Profiles["5.1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct := objs[len(objs)-1]
+	params := func(arch string, addresses map[string]any) map[string]any {
+		return map[string]any{
+			"nodeClusterName": "spoke", "oCloudSiteId": "site", "policyTemplateParameters": map[string]any{},
+			"clusterInstanceParameters": map[string]any{
+				"clusterName": "spoke", "cpuArchitecture": arch,
+				"nodeGroups": []any{map[string]any{
+					"name":        "master",
+					"nodeNetwork": map[string]any{"config": map[string]any{"dns-resolver": map[string]any{}}},
+					"nodes": []any{map[string]any{
+						"hostName": "node0.example.com",
+						"nodeNetwork": map[string]any{"interfaces": []any{
+							map[string]any{"name": "ens3f0", "addresses": addresses},
+						}},
+					}},
+				}},
+			},
+		}
+	}
+	good := map[string]any{"ipv4": []any{"192.0.2.10/24"}}
+	if err := ValidateParameters(ct, params("x86_64", good)); err != nil {
+		t.Errorf("upstream request: %v", err)
+	}
+	if err := ValidateParameters(ct, params("arm", good)); err == nil {
+		t.Error("unknown cpuArchitecture accepted")
+	}
+	if err := ValidateParameters(ct, params("x86_64", map[string]any{})); err == nil {
+		t.Error("an interface without addresses accepted")
 	}
 }
