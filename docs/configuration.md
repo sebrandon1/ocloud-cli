@@ -13,7 +13,7 @@ Every command accepts:
 | `--kubeconfig` | Path to the kubeconfig. Defaults to `$KUBECONFIG`, then `~/.kube/config`. |
 | `--context` | Kubeconfig context to use. |
 | `--ca-file` | PEM CA bundle to use instead of the kubeconfig's certificate authority. |
-| `-o, --output` | `table` (default), `yaml` or `json`. |
+| `-o, --output` | `yaml` or `json`; without the flag, the human-readable report. |
 | `-v, --verbose` | Trace the API requests ocloud makes, on stderr. |
 
 There is no `--insecure` flag: hubs with a custom serving certificate are

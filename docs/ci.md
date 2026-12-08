@@ -69,11 +69,14 @@ be started by hand. It covers what a pull request cannot:
   dependence and a stale cache both hide behind repeated PR runs), the coverage
   gates, the profile as an artifact, `govulncheck`, all four release
   platforms, and the full lint.
-- **`darwin`** — `go test ./...` on macOS. The CLI ships darwin binaries but
-  every PR runs on Linux.
 - **`fuzz`** — 30 seconds each on `FuzzRenderValues` (arbitrary values through
   the template renderer) and `FuzzValidateHardwareProfile`. A crash leaves its
   input in `testdata/fuzz`, which the job uploads as the reproduction.
+
+The darwin binaries are cross-compiled by `make dist` in `hardening` (linux and
+darwin, amd64 and arm64), but the tests themselves run on Linux only: GitHub
+does not provide macOS runners to this repository, and a job that asks for one
+is cancelled before it starts.
 
 Scheduled workflows run only on the default branch, and GitHub disables the
 schedule after 60 days without repository activity; running the workflow by

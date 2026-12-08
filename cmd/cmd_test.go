@@ -63,6 +63,18 @@ func TestVersion(t *testing.T) {
 	if got := mustRun(t, "version", "-o", "yaml"); !strings.Contains(got, "version: test") {
 		t.Errorf("yaml output = %q", got)
 	}
+
+	// Validation is case-insensitive and the value is lower-cased afterwards,
+	// so the upper-case spelling renders the same JSON.
+	if err := json.Unmarshal([]byte(mustRun(t, "version", "-o", "JSON")), &result); err != nil || result.Version != "test" {
+		t.Errorf("json -o JSON output = %+v, %v", result, err)
+	}
+
+	// An explicit empty -o means the same as omitting it: validation skips the
+	// empty string because it is the flag's default.
+	if got := mustRun(t, "version", "-o", ""); got != "ocloud version test\n" {
+		t.Errorf("empty -o output = %q", got)
+	}
 }
 
 func TestVersionFlag(t *testing.T) {
@@ -118,8 +130,16 @@ func TestCompletion(t *testing.T) {
 }
 
 func TestBadOutputFormat(t *testing.T) {
-	if _, err := run(t, "version", "-o", "xml"); err == nil {
-		t.Error("expected an error for -o xml")
+	// "table" is the human-readable report, which is what no flag already
+	// means; it used to be accepted as a value and printed the same output.
+	for _, format := range []string{"xml", "table"} {
+		_, err := run(t, "version", "-o", format)
+		if err == nil {
+			t.Fatalf("expected an error for -o %s", format)
+		}
+		if !strings.Contains(err.Error(), "choose one of yaml, json") {
+			t.Errorf("-o %s err = %v", format, err)
+		}
 	}
 }
 

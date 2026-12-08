@@ -36,7 +36,9 @@ func newVersionCommand(version string) *cobra.Command {
 }
 
 // outputFormat returns the validated output format from the persistent
-// --output flag.
+// --output flag. When the flag is absent it returns cliout.FormatTable, the
+// name the rest of the tree uses for the human-readable report; that is not a
+// value -o accepts.
 func outputFormat(cmd *cobra.Command) string {
 	format, err := cmd.Flags().GetString("output")
 	if err != nil || format == "" {
