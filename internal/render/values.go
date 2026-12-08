@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sebrandon1/go-toolbox/yamlx"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -37,6 +36,9 @@ type Values struct {
 	// as the API and ingress VIPs a multi-node DNS record points at. They are
 	// rendered as an extra-manifests ConfigMap the template references.
 	ExtraIPs []string `yaml:"extraIPs"`
+	// OCMVersion is the O-Cloud Manager release whose layout to render when
+	// neither --ocm-version nor a hub says.
+	OCMVersion string `yaml:"ocmVersion"`
 
 	// Loaded from the files above; never written back out.
 	SSHPublicKey string `yaml:"-"`
@@ -49,8 +51,8 @@ var homeDir = os.UserHomeDir
 // LoadValues reads a values file and the files it points at. Relative
 // paths resolve against the values file's directory.
 func LoadValues(path string) (*Values, error) {
-	v := &Values{}
-	if err := yamlx.LoadFile(path, v); err != nil {
+	v, err := ReadValues(path)
+	if err != nil {
 		return nil, fmt.Errorf("reading values %s: %w", path, err)
 	}
 	v.applyDefaults()
@@ -68,7 +70,7 @@ func LoadValues(path string) (*Values, error) {
 
 	keyFile := v.SSHPublicKeyFile
 	if keyFile == "" {
-		keyFile = defaultSSHKey()
+		keyFile = DefaultSSHKey()
 	}
 	if keyFile != "" {
 		b, err := os.ReadFile(resolve(dir, keyFile))
@@ -111,9 +113,9 @@ func resolve(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// defaultSSHKey picks the user's own public key, preferring ed25519. It
+// DefaultSSHKey picks the user's own public key, preferring ed25519. It
 // never falls back to a key copied from a cluster.
-func defaultSSHKey() string {
+func DefaultSSHKey() string {
 	home, err := homeDir()
 	if err != nil {
 		return ""

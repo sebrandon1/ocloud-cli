@@ -54,7 +54,7 @@ func TestTemplateScaffoldExtraIPs(t *testing.T) {
 	}
 
 	var items []map[string]any
-	if err := json.Unmarshal([]byte(mustRun(t, "template", "scaffold", "-f", values, "-o", "json", "--extra-ips", "192.0.2.32")), &items); err != nil {
+	if err := json.Unmarshal([]byte(mustRun(t, "template", "scaffold", "-f", values, "-o", "json")), &items); err != nil {
 		t.Fatal(err)
 	}
 	var cm, defaults map[string]any
@@ -76,7 +76,7 @@ func TestTemplateScaffoldExtraIPs(t *testing.T) {
 	if meta["namespace"] != "example" {
 		t.Errorf("namespace = %v", meta["namespace"])
 	}
-	if _, err := run(t, "template", "scaffold", "-f", values, "--extra-ips", "nope"); err == nil {
+	if _, err := run(t, "template", "scaffold", "-f", writeTemplateValues(t), "--extra-ips", "nope"); err == nil {
 		t.Error("invalid address: expected an error")
 	}
 }
@@ -92,13 +92,13 @@ func TestExtraIPsFlagsApply(t *testing.T) {
 
 	buf := &bytes.Buffer{}
 	v := &render.Values{Name: "spoke", Topology: string(render.SNO), BaseDomain: "example.com"}
-	if err := (extraIPsFlags{extraIPs: "192.0.2.32,192.0.2.48"}).apply(v, buf); err != nil ||
+	if _, err := (extraIPsFlags{extraIPs: "192.0.2.32,192.0.2.48"}).apply(v, false, buf); err != nil ||
 		strings.Join(v.ExtraIPs, ",") != "192.0.2.32,192.0.2.48" || buf.Len() != 0 {
 		t.Errorf("extra-ips: %v, %v, %q", err, v.ExtraIPs, buf.String())
 	}
 
 	// --from-dns needs the node's own address.
-	if err := (extraIPsFlags{fromDNS: true}).apply(&render.Values{Name: "spoke", Topology: "sno"}, buf); err == nil ||
+	if _, err := (extraIPsFlags{fromDNS: true}).apply(&render.Values{Name: "spoke", Topology: "sno"}, false, buf); err == nil ||
 		!strings.Contains(err.Error(), "--node-ip") {
 		t.Errorf("missing node ip: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestExtraIPsFlagsApply(t *testing.T) {
 	// The names already point at the node: nothing rendered, and it says so.
 	buf.Reset()
 	node := &render.Values{Name: "spoke", Topology: "sno", BaseDomain: "example.com"}
-	if err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(node, buf); err != nil || len(node.ExtraIPs) != 0 ||
+	if _, err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(node, false, buf); err != nil || len(node.ExtraIPs) != 0 ||
 		!strings.Contains(buf.String(), "already resolves to the node") {
 		t.Errorf("on the node: %v, %v, %q", err, node.ExtraIPs, buf.String())
 	}
@@ -114,7 +114,7 @@ func TestExtraIPsFlagsApply(t *testing.T) {
 	// Multi-node values keep their VIPs.
 	buf.Reset()
 	ha := &render.Values{Name: "spoke", Topology: string(render.Std), BaseDomain: "example.com"}
-	if err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(ha, buf); err != nil || len(ha.ExtraIPs) != 0 ||
+	if _, err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(ha, false, buf); err != nil || len(ha.ExtraIPs) != 0 ||
 		!strings.Contains(buf.String(), "single-node installs") {
 		t.Errorf("multi-node: %v, %q", err, buf.String())
 	}
@@ -131,7 +131,7 @@ func TestExtraIPsFlagsApply(t *testing.T) {
 	looked = nil
 	buf.Reset()
 	vip := &render.Values{Name: "spoke", Topology: "sno", BaseDomain: "example.com"}
-	if err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10", cluster: "cnfdt16"}).apply(vip, buf); err != nil ||
+	if _, err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10", cluster: "cnfdt16"}).apply(vip, false, buf); err != nil ||
 		strings.Join(vip.ExtraIPs, ",") != "192.0.2.32,192.0.2.48" {
 		t.Errorf("vips: %v, %v", err, vip.ExtraIPs)
 	}
@@ -145,7 +145,7 @@ func TestExtraIPsFlagsApply(t *testing.T) {
 	ocloud.LookupHost = func(string) ([]string, error) { return nil, errors.New("no such host") }
 	buf.Reset()
 	offline := &render.Values{Name: "spoke", Topology: "sno", BaseDomain: "example.com"}
-	if err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(offline, buf); err != nil || len(offline.ExtraIPs) != 0 ||
+	if _, err := (extraIPsFlags{fromDNS: true, nodeIP: "192.0.2.10"}).apply(offline, false, buf); err != nil || len(offline.ExtraIPs) != 0 ||
 		!strings.Contains(buf.String(), "warning:") {
 		t.Errorf("offline: %v, %q", err, buf.String())
 	}

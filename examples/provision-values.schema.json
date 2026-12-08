@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/sebrandon1/ocloud-cli/main/examples/provision-values.schema.json",
+  "title": "ocloud provision create values",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "templateName",
+    "templateVersion",
+    "templateParameters"
+  ],
+  "properties": {
+    "uuid": {
+      "type": "string",
+      "description": "ProvisioningRequest name; leave out to reuse or generate one",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "description": "Cluster name"
+    },
+    "description": {
+      "type": "string",
+      "description": "Free text"
+    },
+    "templateName": {
+      "type": "string",
+      "description": "ClusterTemplate spec.name"
+    },
+    "templateVersion": {
+      "type": "string",
+      "description": "ClusterTemplate version"
+    },
+    "templateParameters": {
+      "type": "object",
+      "description": "Must satisfy `ocloud template schema <ns>/<name>`"
+    }
+  }
+}

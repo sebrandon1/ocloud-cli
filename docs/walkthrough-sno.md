@@ -109,12 +109,13 @@ records.
 
 ## 3. Write a ClusterTemplate
 
-Copy [`examples/template-values.yaml`](../examples/template-values.yaml) and
-edit it:
+Build a values file with `template init`, or copy
+[`examples/template-values.yaml`](../examples/template-values.yaml), then
+check it before anything reaches the hub:
 
 ```sh
-cp examples/template-values.yaml ./values.yaml
-$EDITOR ./values.yaml        # name, namespace, release, image set, base domain, ...
+ocloud template init -f ./values.yaml
+ocloud template check -f ./values.yaml --node-ip <node-ip>
 ocloud template scaffold -f ./values.yaml --out ./manifests
 ocloud template scaffold -f ./values.yaml --apply
 ocloud template validate <namespace>/<name>.<version> --wait

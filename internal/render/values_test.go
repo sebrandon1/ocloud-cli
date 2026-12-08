@@ -124,7 +124,7 @@ func TestResolve(t *testing.T) {
 	if got := resolve("/values", "~/k.pub"); got != "/values/~/k.pub" {
 		t.Errorf("tilde without home = %q", got)
 	}
-	if got := defaultSSHKey(); got != "" {
+	if got := DefaultSSHKey(); got != "" {
 		t.Errorf("defaultSSHKey without home = %q", got)
 	}
 }

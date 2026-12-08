@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/sebrandon1/ocloud-cli/main/examples/template-values.schema.json
 # Values for `ocloud template scaffold`. Paths are relative to this file.
 name: example-sno            # ClusterTemplate spec.name
 version: v4-22-1             # template version; also names the defaults ConfigMaps
@@ -15,3 +16,5 @@ bootInterface: ens3f0
 # workers: 2                 # std only
 pullSecretFile: pull-secret.json   # dockerconfigjson, mode 600
 # sshPublicKeyFile: ~/.ssh/id_ed25519.pub  # default: your ~/.ssh/id_*.pub
+# extraIPs: [192.0.2.32, 192.0.2.48]  # also saved by --extra-ips and --from-dns
+# ocmVersion: "5.1"          # saved when the layout is not the default
