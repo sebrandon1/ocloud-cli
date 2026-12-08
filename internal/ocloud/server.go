@@ -418,6 +418,9 @@ func upsertBMH(ctx context.Context, dyn dynamic.Interface, desired *unstructured
 		updated.SetAnnotations(annotations)
 	}
 	desiredSpec, _, _ := unstructured.NestedMap(desired.Object, "spec")
+	// Power belongs to whoever drives the host now: writing the create-time
+	// value would shut down a provisioned node.
+	delete(desiredSpec, "online")
 	for k, v := range desiredSpec {
 		_ = unstructured.SetNestedField(updated.Object, v, "spec", k)
 	}
@@ -504,12 +507,13 @@ func GetServer(ctx context.Context, dyn dynamic.Interface, namespace, name strin
 	}
 }
 
-// terminalStates are provisioning states where deleting the BMH would disrupt
+// removalBlockedStates are provisioning states where deleting the BMH would disrupt
 // a cluster.
-var terminalStates = map[string]bool{
-	"provisioning":   true,
-	"provisioned":    true,
-	"deprovisioning": true,
+var removalBlockedStates = map[string]bool{
+	"provisioning":           true,
+	"provisioned":            true,
+	"deprovisioning":         true,
+	"externally provisioned": true,
 }
 
 // RemoveServers deletes the BMHs and their secrets. Names that is empty
@@ -540,7 +544,7 @@ func removeServer(ctx context.Context, c *kube.Clients, s *ServerConfig, pool st
 		}
 		return results, err
 	}
-	if terminalStates[server.State] {
+	if removalBlockedStates[server.State] {
 		return results, fmt.Errorf("server %s is %s; deprovision the cluster before removing it", s.Name, server.State)
 	}
 

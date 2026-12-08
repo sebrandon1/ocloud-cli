@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 )
 
@@ -200,6 +201,48 @@ func TestAddServersUnknownName(t *testing.T) {
 	}
 }
 
+func TestAddServersKeepsPower(t *testing.T) {
+	cfg, err := LoadLab(writeServerLab(t))
+	if err != nil {
+		t.Fatalf("LoadLab: %v", err)
+	}
+	ctx := context.Background()
+	c := kubetest.Clients(nil)
+	if _, err := AddServers(ctx, c, cfg, nil, false); err != nil {
+		t.Fatalf("AddServers: %v", err)
+	}
+	hosts := c.Dyn.Resource(kube.GVRBareMetalHost).Namespace("example-pool")
+	bmh, err := hosts.Get(ctx, "example-server-1", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedField(bmh.Object, true, "spec", "online"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hosts.Update(ctx, bmh, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		results, err := AddServers(ctx, c, cfg, nil, dryRun)
+		if err != nil {
+			t.Fatalf("AddServers: %v", err)
+		}
+		for _, r := range results {
+			if r.Action != "unchanged" {
+				t.Errorf("dryRun=%v: %s/%s action = %q, want unchanged", dryRun, r.Kind, r.Name, r.Action)
+			}
+		}
+	}
+	_, server, err := GetServer(ctx, c.Dyn, "example-pool", "example-server-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !server.Online {
+		t.Error("a second add powered the host off")
+	}
+}
+
 func bmhObj(namespace, name, state string) runtime.Object {
 	return kubetest.Obj(bmhAPIVersion, "BareMetalHost", namespace, name, map[string]any{
 		"metadata": map[string]any{
@@ -272,9 +315,11 @@ func TestRemoveServers(t *testing.T) {
 
 func TestRemoveServersRefusesProvisioned(t *testing.T) {
 	cfg, _ := LoadLab(writeServerLab(t))
-	c := kubetest.Clients(nil, bmhObj("example-pool", "example-server-1", "provisioned"))
-	if _, err := RemoveServers(context.Background(), c, cfg, nil, false); err == nil || !strings.Contains(err.Error(), "deprovision") {
-		t.Errorf("err = %v", err)
+	for _, state := range []string{"provisioned", "externally provisioned"} {
+		c := kubetest.Clients(nil, bmhObj("example-pool", "example-server-1", state))
+		if _, err := RemoveServers(context.Background(), c, cfg, nil, false); err == nil || !strings.Contains(err.Error(), "deprovision") {
+			t.Errorf("%s: err = %v", state, err)
+		}
 	}
 }
 
