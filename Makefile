@@ -14,11 +14,16 @@ SHA256 ?= $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo
 help: ## Show the targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
+# go install names the binary after the package directory, which would be
+# ocloud-cli; this copies the build so the command stays "ocloud".
+INSTALL_DIR ?= $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
+
 build: ## Build ./ocloud
 	$(GO) build -ldflags "-X main.version=$(VERSION)" -o $(APP_NAME) .
 
-install: build ## Install ocloud into $GOPATH/bin
-	$(GO) install -ldflags "-X main.version=$(VERSION)" .
+install: build ## Install ocloud into $GOBIN, or $GOPATH/bin
+	mkdir -p $(INSTALL_DIR)
+	install -m 0755 $(APP_NAME) $(INSTALL_DIR)/$(APP_NAME)
 
 dist: ## Build the release tarballs and SHA256SUMS into dist/
 	rm -rf $(DIST_DIR)
