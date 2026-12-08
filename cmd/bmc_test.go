@@ -174,3 +174,48 @@ func TestBMCPowerStateIgnoresCase(t *testing.T) {
 		})
 	}
 }
+
+func TestBMCStructuredOutput(t *testing.T) {
+	srv, _ := fakeBMCServer(t, "On")
+	useClients(t, kubetest.Clients([]runtime.Object{bmcSecret()},
+		bmhWithBMC("redfish-virtualmedia+"+srv.URL+"/redfish/v1/Systems/1")))
+
+	var status bmcStatus
+	out := mustRun(t, "server", "bmc", "ping", "example-server-1", "--bmc-insecure-tls", "-o", "json")
+	if err := json.Unmarshal([]byte(out), &status); err != nil || status.Redfish != "1.13" || status.Power != "On" {
+		t.Errorf("ping: %v\n%s", err, out)
+	}
+	for _, tc := range []struct {
+		flag   string
+		dryRun bool
+	}{{"--dry-run", true}, {"--confirm", false}} {
+		var got bmcPowerResult
+		out = mustRun(t, "server", "bmc", "power", "example-server-1", "--state", "off", tc.flag, "--bmc-insecure-tls", "-o", "json")
+		want := bmcPowerResult{Server: "example-server-1", Action: "power off", ResetType: "GracefulShutdown", DryRun: tc.dryRun}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got != want {
+			t.Errorf("power %s: %v\n%s", tc.flag, err, out)
+		}
+	}
+}
+
+func TestBMCPingWithoutPowerState(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/redfish/v1" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"RedfishVersion":"1.13"}`))
+	}))
+	t.Cleanup(srv.Close)
+	useClients(t, kubetest.Clients([]runtime.Object{bmcSecret()},
+		bmhWithBMC("redfish-virtualmedia+"+srv.URL+"/redfish/v1/Systems/1")))
+	args := []string{"server", "bmc", "ping", "example-server-1", "--bmc-insecure-tls"}
+
+	// The ping still reports; the unknown state is a dash, or absent.
+	if out := mustRun(t, args...); !strings.HasSuffix(strings.TrimSpace(out), "-") {
+		t.Errorf("table:\n%s", out)
+	}
+	if out := mustRun(t, append(args, "-o", "json")...); strings.Contains(out, `"power"`) {
+		t.Errorf("json:\n%s", out)
+	}
+}

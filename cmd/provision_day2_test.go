@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -32,9 +33,12 @@ func writeParams(t *testing.T) string {
 
 // day2Hub is the provisioned hub plus the profiling objects.
 func day2Hub() *kube.Clients {
-	objs := provisionedObjects("fulfilled")
+	return kubetest.Clients(nil, day2HubObjects()...)
+}
+
+func day2HubObjects() []runtime.Object {
 	profile := kubetest.Obj("clcm.openshift.io/v1alpha1", "HardwareProfile", "oran-o2ims", "p1", nil)
-	return kubetest.Clients(nil, append(objs, profile)...)
+	return append(provisionedObjects("fulfilled"), profile)
 }
 
 func TestProvisionUpdate(t *testing.T) {
@@ -229,24 +233,6 @@ func TestProvisionDay2ClientErrors(t *testing.T) {
 	}
 }
 
-func TestAllocatedNodeRef(t *testing.T) {
-	cases := map[string]struct {
-		ns, name string
-		ok       bool
-	}{
-		"~ change spec.hwProfile of AllocatedNode oran-o2ims/node-a: - -> p1": {"oran-o2ims", "node-a", true},
-		"no node here":       {"", "", false},
-		"AllocatedNode bare": {"", "", false},
-		"AllocatedNode ns/":  {"", "", false},
-	}
-	for line, want := range cases {
-		ns, name, ok := allocatedNodeRef(line)
-		if ns != want.ns || name != want.name || ok != want.ok {
-			t.Errorf("allocatedNodeRef(%q) = %q %q %v", line, ns, name, ok)
-		}
-	}
-}
-
 func TestDay2Warnings(t *testing.T) {
 	// A rendered request warns about cluster instance parameter changes.
 	pr := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
@@ -265,5 +251,60 @@ func TestDay2Warnings(t *testing.T) {
 	out, err := run(t, "provision", "update", testUUID, "-f", file, "--dry-run")
 	if err != nil || !strings.Contains(out, "clusterInstanceParameters.clusterName") {
 		t.Errorf("warnings: out=%s err=%v", out, err)
+	}
+}
+
+// runDay2JSON runs a day-2 command and decodes the one document it printed.
+func runDay2JSON(t *testing.T, args ...string) (day2Result, error) {
+	t.Helper()
+	out, err := run(t, append(args, "-o", "json")...)
+	var r day2Result
+	if jerr := json.Unmarshal([]byte(out), &r); jerr != nil {
+		t.Fatalf("ocloud %s: %v\n%s", strings.Join(args, " "), jerr, out)
+	}
+	return r, err
+}
+
+func TestProvisionDay2StructuredOutput(t *testing.T) {
+	useClients(t, kubetest.Clients(nil, append(day2HubObjects(), templateObject(), v2Template())...))
+	for _, args := range [][]string{
+		{"provision", "update", testUUID, "-f", writeParams(t), "--dry-run"},
+		{"provision", "upgrade", testUUID, "--template-version", "v2", "--dry-run"},
+		{"provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1", "--dry-run"},
+	} {
+		r, err := runDay2JSON(t, args...)
+		if err != nil || r.ProvisioningRequest != testUUID || r.Action != "would update" || len(r.Changes) == 0 || r.Watched {
+			t.Errorf("%s: %v %+v", args[1], err, r)
+		}
+	}
+}
+
+func TestProvisionDay2StructuredOutputAfterWatch(t *testing.T) {
+	upgrade := []string{"provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"}
+	for _, tc := range []struct {
+		status, reason string
+		watched        bool
+	}{{"True", "Completed", true}, {"False", "Failed", false}} {
+		c := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
+		useClients(t, c)
+		transitionSequence(t, c, "provisioningrequests", "UpgradeCompleted", tc.status, tc.reason)
+		r, err := runDay2JSON(t, upgrade...)
+		if (err == nil) != tc.watched || r.Action != "updated" || r.Watched != tc.watched {
+			t.Errorf("%s: %v %+v", tc.reason, err, r)
+		}
+	}
+
+	for _, tc := range []struct {
+		status, reason string
+		watched        bool
+	}{{"True", "Completed", true}, {"False", "Failed", false}} {
+		c := day2Hub()
+		useClients(t, c)
+		transitionSequence(t, c, "allocatednodes", "Provisioned", tc.status, tc.reason)
+		r, err := runDay2JSON(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller",
+			"--hwprofile", "p1", "--watch", "--timeout", "5s")
+		if (err == nil) != tc.watched || r.Action != "updated" || r.Watched != tc.watched {
+			t.Errorf("hwprofile %s: %v %+v", tc.reason, err, r)
+		}
 	}
 }

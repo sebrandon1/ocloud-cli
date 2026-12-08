@@ -327,6 +327,9 @@ func TestO2SubscriptionWrites(t *testing.T) {
 	if out := mustRun(t, "o2", "subscriptions", "create", "--callback", "https://x", "--token-cache", cache, "-o", "json"); !strings.Contains(out, "s-new") {
 		t.Errorf("create json:\n%s", out)
 	}
+	if out := mustRun(t, "o2", "subscriptions", "create", "--callback", "https://x", "--token-cache", cache, "-o", "yaml"); !strings.Contains(out, "subscriptionId: s-new") {
+		t.Errorf("create yaml:\n%s", out)
+	}
 	if _, err := run(t, "o2", "subscriptions", "create", "--token-cache", cache); err == nil || !strings.Contains(err.Error(), "--callback is required") {
 		t.Errorf("no callback: %v", err)
 	}

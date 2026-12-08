@@ -1,10 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
+	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
 
@@ -68,7 +69,8 @@ parameters. --dry-run prints the diff and writes nothing.
 			if err != nil {
 				return err
 			}
-			return finishDay2(cmd, clients, args[0], action, watch, conditionRendered, before, timeout)
+			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff, Warnings: warnings}
+			return finishDay2(cmd, clients, result, watch, conditionRendered, before, timeout)
 		},
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "values file with the new templateParameters")
@@ -107,7 +109,8 @@ validated.
 			if err != nil {
 				return err
 			}
-			return finishDay2(cmd, clients, args[0], action, watch, conditionUpgrade, before, timeout)
+			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
+			return finishDay2(cmd, clients, result, watch, conditionUpgrade, before, timeout)
 		},
 	}
 	cmd.Flags().StringVar(&version, "template-version", "", "ClusterTemplate version to move to")
@@ -143,25 +146,25 @@ new BIOS settings and firmware.`,
 			}
 			ctx := cmd.Context()
 			before := time.Now().Add(-time.Second)
-			diff, action, err := ocloud.ChangeHardwareProfile(ctx, clients, args[0], group, profile, dryRun)
+			diff, nodes, action, err := ocloud.ChangeHardwareProfile(ctx, clients, args[0], group, profile, dryRun)
 			printDiff(cmd, diff)
 			if err != nil {
 				return err
 			}
+			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
 			if !watch || dryRun || action != "updated" {
-				return printDay2Action(cmd, action)
+				printDay2Action(cmd, action)
+				return reportDay2(cmd, result, nil)
 			}
-			for _, line := range diff {
-				ns, name, ok := allocatedNodeRef(line)
-				if !ok {
-					continue
-				}
-				if _, err := ocloud.WaitCondition(ctx, ocloud.NodeGetter(clients.Dyn, ns, name),
-					"AllocatedNode "+name, conditionProvision, before, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
-					return err
+			for _, n := range nodes {
+				if _, err := ocloud.WaitCondition(ctx, ocloud.NodeGetter(clients.Dyn, n.Namespace, n.Name),
+					"AllocatedNode "+n.Name, conditionProvision, before, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
+					return reportDay2(cmd, result, err)
 				}
 			}
-			return printDay2Action(cmd, action)
+			result.Watched = true
+			printDay2Action(cmd, action)
+			return reportDay2(cmd, result, nil)
 		},
 	}
 	f := cmd.Flags()
@@ -175,48 +178,52 @@ new BIOS settings and firmware.`,
 	return cmd
 }
 
-// allocatedNodeRef pulls the namespace/name out of a diff line.
-func allocatedNodeRef(line string) (string, string, bool) {
-	_, after, ok := strings.Cut(line, "AllocatedNode ")
-	if !ok {
-		return "", "", false
-	}
-	parts := strings.SplitN(after, " ", 2)
-	if len(parts) == 0 {
-		return "", "", false
-	}
-	ns, name, ok := strings.Cut(strings.TrimSuffix(parts[0], ":"), "/")
-	if !ok || ns == "" || name == "" {
-		return "", "", false
-	}
-	return ns, name, true
+// day2Result is what a day-2 command reports under --output.
+type day2Result struct {
+	ProvisioningRequest string   `json:"provisioningRequest" yaml:"provisioningRequest"`
+	Action              string   `json:"action" yaml:"action"`
+	Changes             []string `json:"changes,omitempty" yaml:"changes,omitempty"`
+	Warnings            []string `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+	Watched             bool     `json:"watched" yaml:"watched"`
 }
 
+// reportDay2 writes the document --output asks for, keeping waitErr: the
+// change has been made even when the wait for it failed.
+func reportDay2(cmd *cobra.Command, r day2Result, waitErr error) error {
+	_, err := printStructured(cmd, r)
+	return errors.Join(waitErr, err)
+}
+
+// printDiff prints the diff of the human report; --output carries it in the
+// document instead.
 func printDiff(cmd *cobra.Command, diff []string) {
+	if outputFormat(cmd) != cliout.FormatTable {
+		return
+	}
 	for _, line := range diff {
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
 	}
 }
 
-func finishDay2(cmd *cobra.Command, clients *kube.Clients, id, action string, watch bool, condType string, before time.Time, timeout time.Duration) error {
-	if err := printDay2Action(cmd, action); err != nil {
-		return err
+func finishDay2(cmd *cobra.Command, clients *kube.Clients, r day2Result, watch bool, condType string, before time.Time, timeout time.Duration) error {
+	printDay2Action(cmd, r.Action)
+	if !watch || r.Action != "updated" {
+		return reportDay2(cmd, r, nil)
 	}
-	if !watch || action != "updated" {
-		return nil
-	}
+	id := r.ProvisioningRequest
 	if _, err := ocloud.WaitCondition(cmd.Context(), ocloud.ProvisionGetter(clients.Dyn, id), "ProvisioningRequest "+id,
 		condType, before, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
-		return err
+		return reportDay2(cmd, r, err)
 	}
-	return printDay2Action(cmd, "watched")
+	r.Watched = true
+	printDay2Action(cmd, "watched")
+	return reportDay2(cmd, r, nil)
 }
 
-func printDay2Action(cmd *cobra.Command, action string) error {
+func printDay2Action(cmd *cobra.Command, action string) {
 	if action != "" {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), action)
 	}
-	return nil
 }
 
 func day2Reporter(cmd *cobra.Command) func(string) {

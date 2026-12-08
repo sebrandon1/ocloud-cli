@@ -21,16 +21,11 @@ func newVersionCommand(version string) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result := versionResult{Version: version}
-			out := cmd.OutOrStdout()
-			switch outputFormat(cmd) {
-			case cliout.FormatJSON:
-				return cliout.PrintJSON(out, result)
-			case cliout.FormatYAML:
-				return yamlx.Print(out, result)
-			default:
-				_, err := fmt.Fprintf(out, "ocloud version %s\n", result.Version)
+			if done, err := printStructured(cmd, result); done {
 				return err
 			}
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "ocloud version %s\n", result.Version)
+			return err
 		},
 	}
 }
@@ -45,4 +40,16 @@ func outputFormat(cmd *cobra.Command) string {
 		return cliout.FormatTable
 	}
 	return format
+}
+
+// printStructured writes v as JSON or YAML when --output asks for one. It
+// reports false, having written nothing, when the human report is wanted.
+func printStructured(cmd *cobra.Command, v any) (bool, error) {
+	switch outputFormat(cmd) {
+	case cliout.FormatJSON:
+		return true, cliout.PrintJSON(cmd.OutOrStdout(), v)
+	case cliout.FormatYAML:
+		return true, yamlx.Print(cmd.OutOrStdout(), v)
+	}
+	return false, nil
 }

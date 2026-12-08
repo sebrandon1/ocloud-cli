@@ -167,29 +167,33 @@ func TestChangeHardwareProfile(t *testing.T) {
 		return false, nil, nil
 	})
 
-	diff, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", true)
+	diff, nodes, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", true)
 	if err != nil || action != "would update" || len(diff) != 1 || !strings.Contains(diff[0], "node-a") {
 		t.Fatalf("dry run = %v %q %v", diff, action, err)
 	}
-	if _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "updated" {
+	// The watch looks the nodes up by namespace and name.
+	if len(nodes) != 1 || nodes[0].Namespace == "" || nodes[0].Name == "" {
+		t.Errorf("nodes = %v", nodes)
+	}
+	if _, _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "updated" {
 		t.Fatalf("update = %q %v", action, err)
 	}
 	got, _ := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(ctx, "node-a", metav1.GetOptions{})
 	if str(got, "spec", "hwProfile") != "p1" {
 		t.Errorf("hwProfile = %q", str(got, "spec", "hwProfile"))
 	}
-	if _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "unchanged" {
+	if _, _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "unchanged" {
 		t.Errorf("unchanged = %q %v", action, err)
 	}
-	if _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "absent", "p1", true); err == nil || !strings.Contains(err.Error(), "no nodes in group") {
+	if _, _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "absent", "p1", true); err == nil || !strings.Contains(err.Error(), "no nodes in group") {
 		t.Errorf("no group: %v", err)
 	}
-	if _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "absent", true); err == nil || !strings.Contains(err.Error(), "no HardwareProfile") {
+	if _, _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "absent", true); err == nil || !strings.Contains(err.Error(), "no HardwareProfile") {
 		t.Errorf("no profile: %v", err)
 	}
 	failing := kubetest.Clients(nil, profile)
 	breakList(t, failing, "allocatednodes")
-	if _, _, err := ChangeHardwareProfile(ctx, failing, prUUID, "controller", "p1", true); err == nil {
+	if _, _, _, err := ChangeHardwareProfile(ctx, failing, prUUID, "controller", "p1", true); err == nil {
 		t.Error("list error: expected an error")
 	}
 
@@ -199,7 +203,7 @@ func TestChangeHardwareProfile(t *testing.T) {
 	bd.PrependReactor("get", "allocatednodes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "allocatednodes"}, "", nil)
 	})
-	if _, _, err := ChangeHardwareProfile(ctx, broken, prUUID, "controller", "p1", true); err == nil {
+	if _, _, _, err := ChangeHardwareProfile(ctx, broken, prUUID, "controller", "p1", true); err == nil {
 		t.Error("get error: expected an error")
 	}
 	deny := kubetest.Clients(nil, profile, an2Obj())
@@ -207,7 +211,7 @@ func TestChangeHardwareProfile(t *testing.T) {
 	dd.PrependReactor("patch", "allocatednodes", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("denied")
 	})
-	if _, _, err := ChangeHardwareProfile(ctx, deny, prUUID, "controller", "p1", false); err == nil {
+	if _, _, _, err := ChangeHardwareProfile(ctx, deny, prUUID, "controller", "p1", false); err == nil {
 		t.Error("patch error: expected an error")
 	}
 }
@@ -324,7 +328,7 @@ func TestDay2PatchErrors(t *testing.T) {
 	an := an2Obj()
 	c3 := kubetest.Clients(nil, hwProfileObj("p1"), an)
 	deny(c3, "allocatednodes")
-	if _, _, err := ChangeHardwareProfile(ctx, c3, prUUID, "controller", "p1", false); err == nil {
+	if _, _, _, err := ChangeHardwareProfile(ctx, c3, prUUID, "controller", "p1", false); err == nil {
 		t.Error("node patch: expected an error")
 	}
 }
