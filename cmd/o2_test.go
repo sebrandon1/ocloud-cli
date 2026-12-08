@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 // o2Server serves a small inventory.
@@ -125,6 +127,43 @@ func TestO2LoginFlags(t *testing.T) {
 	}
 	if _, err := run(t, "o2", "login", "--endpoint", "https://o2.example.com", "--service-account", "bad", "--token-cache", cache); err == nil {
 		t.Error("bad service account ref: expected an error")
+	}
+}
+
+func TestO2LoginAudiences(t *testing.T) {
+	for name, tc := range map[string]struct {
+		release string
+		flags   []string
+		want    []string
+	}{
+		"4.22 uses the default":         {release: "4.22.3"},
+		"5.x asks for every O2 service": {release: "5.1.0", want: version.O2Services},
+		"flags win":                     {release: "5.1.0", flags: []string{"--audience", "a", "--audience", "b"}, want: []string{"a", "b"}},
+	} {
+		c := kubetest.Clients(
+			[]runtime.Object{&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "o2-client"}}},
+			kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v"+tc.release,
+				map[string]any{"spec": map[string]any{"version": tc.release}, "status": map[string]any{"phase": "Succeeded"}}))
+		k, ok := c.Kube.(*kfake.Clientset)
+		if !ok {
+			t.Fatal("unexpected typed client")
+		}
+		var got []string
+		k.PrependReactor("create", "serviceaccounts", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			request, ok := action.(k8stesting.CreateAction).GetObject().(*authenticationv1.TokenRequest)
+			if !ok {
+				return false, nil, nil
+			}
+			got = request.Spec.Audiences
+			request.Status.Token = "minted-token"
+			return true, request, nil
+		})
+		useClients(t, c)
+		mustRun(t, append([]string{"o2", "login", "--endpoint", "https://o2.example.com", "--service-account", "oran-o2ims/o2-client",
+			"--token-cache", filepath.Join(t.TempDir(), "token.yaml")}, tc.flags...)...)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: audiences = %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

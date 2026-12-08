@@ -83,12 +83,11 @@ ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 
 `o2 login` saves a token at mode 600 (default
 `~/.config/ocloud/o2-token.yaml`). With `--service-account namespace/name`,
-the token comes from the TokenRequest API on the hub — the default audience
-matches 4.22. 5.x needs one audience per O2 service, which `--audience` cannot
-express ([#95](https://github.com/sebrandon1/ocloud-cli/issues/95)): mint the
-token with `oc create token` and an `--audience` flag for each of
-`alarms-server`, `resource-server`, `cluster-server`, `artifacts-server` and
-`provisioning-server`, then pass it with `--token`. `--token`
+the token comes from the TokenRequest API on the hub, with the audiences of the
+hub's release: the API server's default on 4.22, and one per O2 service
+(`alarms-server`, `resource-server`, `cluster-server`, `artifacts-server` and
+`provisioning-server`) on 5.x. `--audience`, repeatable, overrides them.
+`--token`
 also saves a token from an OAuth flow. The saved token is what every
 other `o2` command uses unless `--token` or `--token-cache` says otherwise.
 `verify cluster --o2-endpoint` uses it too; its own flags for the same

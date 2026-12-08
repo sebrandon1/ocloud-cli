@@ -14,6 +14,7 @@ import (
 
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 // defaultTokenCache is where `o2 login` saves its token (mode 600).
@@ -106,7 +107,7 @@ func newO2Client(opts o2Options) (*o2.Client, error) {
 func newO2LoginCommand(opts *options) *cobra.Command {
 	var (
 		serviceAccount string
-		audience       string
+		audiences      []string
 		duration       time.Duration
 	)
 	cmd := &cobra.Command{
@@ -115,8 +116,9 @@ func newO2LoginCommand(opts *options) *cobra.Command {
 		Long: `Obtain a token for the O2 IMS APIs and save it at mode 600.
 
 With --service-account namespace/name, the token comes from the TokenRequest
-API on the hub, which is how 4.22 accepts O2 requests (default audience).
-Pass --audience (for example resource-server) for 5.x per-service audiences.
+API on the hub, with the audiences the hub's release expects: the API server's
+default on 4.22, and one per O2 service on 5.x. --audience, repeatable,
+overrides them.
 With --token, that token is saved instead, such as from an OAuth flow.
 
 The endpoint must be given, for example https://o2ims.apps.<domain>; it is
@@ -136,11 +138,11 @@ shown in ` + "`hub info`" + `.`,
 				if err != nil {
 					return err
 				}
-				var audiences []string
-				if audience != "" {
-					audiences = []string{audience}
+				requested := audiences
+				if len(requested) == 0 && hubProfile(cmd.Context(), cmd, clients.Dyn).TokenAudience == version.AudiencePerService {
+					requested = version.O2Services
 				}
-				if token, expiry, err = o2.ServiceAccountToken(cmd.Context(), clients.Kube, ns, name, audiences, duration); err != nil {
+				if token, expiry, err = o2.ServiceAccountToken(cmd.Context(), clients.Kube, ns, name, requested, duration); err != nil {
 					return err
 				}
 			}
@@ -155,7 +157,7 @@ shown in ` + "`hub info`" + `.`,
 		},
 	}
 	cmd.Flags().StringVar(&serviceAccount, "service-account", "", "namespace/name of a service account whose token to request")
-	cmd.Flags().StringVar(&audience, "audience", "", "token audience (5.x services use per-service audiences)")
+	cmd.Flags().StringArrayVar(&audiences, "audience", nil, "token audience (repeatable; default: what the hub's release expects)")
 	cmd.Flags().DurationVar(&duration, "duration", time.Hour, "how long the requested token lasts")
 	return cmd
 }
