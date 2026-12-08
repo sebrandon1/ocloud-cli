@@ -173,6 +173,30 @@ func transitionSequence(t *testing.T, c *kube.Clients, resource, condType, final
 	_ = ok
 }
 
+// requestSequence makes gets of the request show the change as unobserved,
+// then in the given phase.
+func requestSequence(t *testing.T, c *kube.Clients, phase string) {
+	t.Helper()
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	var n atomic.Int32
+	d.PrependReactor("get", "provisioningrequests", func(k8stesting.Action) (bool, runtime.Object, error) {
+		observed, now := int64(1), "fulfilled"
+		if n.Add(1) > 1 {
+			observed, now = 2, phase
+		}
+		u := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
+			"spec": map[string]any{"name": "example", "templateName": "example", "templateVersion": "v1"},
+			"status": map[string]any{"observedGeneration": observed,
+				"provisioningStatus": map[string]any{"provisioningPhase": now, "provisioningDetails": "details"}},
+		})
+		u.SetGeneration(2)
+		return true, u, nil
+	})
+}
+
 func v2Template() runtime.Object {
 	return kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v2", map[string]any{
 		"spec": map[string]any{"name": "example", "version": "v2"},
@@ -186,7 +210,7 @@ func TestProvisionDay2Watch(t *testing.T) {
 	// A parameter update re-renders the ClusterInstance and finishes.
 	c := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject())...)
 	useClients(t, c)
-	transitionSequence(t, c, "provisioningrequests", "ClusterInstanceRendered", "True", "Completed")
+	requestSequence(t, c, "fulfilled")
 	if out, err := run(t, "provision", "update", testUUID, "-f", writeParams(t), "--watch", "--timeout", "5s"); err != nil {
 		t.Errorf("update watch: %v (%s)", err, out)
 	}
@@ -194,7 +218,7 @@ func TestProvisionDay2Watch(t *testing.T) {
 	// An upgrade completes.
 	c2 := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
 	useClients(t, c2)
-	transitionSequence(t, c2, "provisioningrequests", "UpgradeCompleted", "True", "Completed")
+	requestSequence(t, c2, "fulfilled")
 	if out, err := run(t, "provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"); err != nil {
 		t.Errorf("upgrade watch: %v (%s)", err, out)
 	}
@@ -202,7 +226,7 @@ func TestProvisionDay2Watch(t *testing.T) {
 	// A failed upgrade exits non-zero.
 	c3 := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
 	useClients(t, c3)
-	transitionSequence(t, c3, "provisioningrequests", "UpgradeCompleted", "False", "Failed")
+	requestSequence(t, c3, "failed")
 	if _, err := run(t, "provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"); err == nil ||
 		!strings.Contains(err.Error(), "failed") {
 		t.Errorf("failed upgrade: %v", err)
@@ -283,15 +307,15 @@ func TestProvisionDay2StructuredOutput(t *testing.T) {
 func TestProvisionDay2StructuredOutputAfterWatch(t *testing.T) {
 	upgrade := []string{"provision", "upgrade", testUUID, "--template-version", "v2", "--watch", "--timeout", "5s"}
 	for _, tc := range []struct {
-		status, reason string
-		watched        bool
-	}{{"True", "Completed", true}, {"False", "Failed", false}} {
+		phase   string
+		watched bool
+	}{{"fulfilled", true}, {"failed", false}} {
 		c := kubetest.Clients(nil, append(provisionedObjects("fulfilled"), templateObject(), v2Template())...)
 		useClients(t, c)
-		transitionSequence(t, c, "provisioningrequests", "UpgradeCompleted", tc.status, tc.reason)
+		requestSequence(t, c, tc.phase)
 		r, err := runDay2JSON(t, upgrade...)
 		if (err == nil) != tc.watched || r.Action != "updated" || r.Watched != tc.watched {
-			t.Errorf("%s: %v %+v", tc.reason, err, r)
+			t.Errorf("%s: %v %+v", tc.phase, err, r)
 		}
 	}
 

@@ -304,6 +304,38 @@ func WaitCondition(ctx context.Context, get func(context.Context) (*unstructured
 	}
 }
 
+// WaitRequest waits until O-Cloud Manager has finished with a request's
+// current spec: it has seen that generation and reports it fulfilled or failed.
+// Condition times cannot tell: a condition that stays True keeps its old
+// lastTransitionTime.
+func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.Unstructured, error), what string, interval, timeout time.Duration, report func(string)) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	last := ""
+	return poll(ctx, interval, what, func() (bool, error) {
+		u, err := get(ctx)
+		if err != nil {
+			return false, err
+		}
+		observed, _, _ := unstructured.NestedInt64(u.Object, "status", "observedGeneration")
+		phase := Phase(str(u, "status", "provisioningStatus", "provisioningPhase"))
+		details := str(u, "status", "provisioningStatus", "provisioningDetails")
+		seen := observed >= u.GetGeneration()
+		line := "waiting for O-Cloud Manager to see the change"
+		if seen {
+			line = string(phase) + ": " + details
+		}
+		if line != last {
+			report(line)
+			last = line
+		}
+		if seen && phase == PhaseFailed {
+			return false, fmt.Errorf("%s failed: %s", what, details)
+		}
+		return seen && phase == PhaseFulfilled, nil
+	})
+}
+
 // ProvisionGetter reads the request by name.
 func ProvisionGetter(dyn dynamic.Interface, id string) func(context.Context) (*unstructured.Unstructured, error) {
 	return func(ctx context.Context) (*unstructured.Unstructured, error) {
