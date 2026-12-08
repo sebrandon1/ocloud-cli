@@ -14,8 +14,8 @@ SHA256 ?= $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo
 help: ## Show the targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
-# go install names the binary after the package directory, which would be
-# ocloud-cli; this copies the build so the command stays "ocloud".
+# Installs the stamped build, so the checkout's `git describe` version is what
+# the installed command reports.
 INSTALL_DIR ?= $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
 
 build: ## Build ./ocloud

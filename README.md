@@ -11,19 +11,19 @@ and talks to the O2 IMS REST APIs.
 for linux and macOS, amd64 and arm64, with a `SHA256SUMS` beside them:
 
 ```sh
-tar xzf ocloud_v1.0.0_linux_amd64.tar.gz
+VERSION=v0.0.2   # the release you downloaded
+tar xzf "ocloud_${VERSION}_linux_amd64.tar.gz"
 ./ocloud version
 ```
 
 Or build from source with the Go toolchain:
 
 ```sh
-go install github.com/sebrandon1/ocloud-cli@latest
-# installs "ocloud-cli"; the command this documentation names is "ocloud"
-mv "$(go env GOPATH)/bin/ocloud-cli" "$(go env GOPATH)/bin/ocloud"
+go install github.com/sebrandon1/ocloud-cli/cmd/ocloud@latest
 ```
 
-In a checkout, `make install` does this for you and keeps the name `ocloud`.
+Releases up to v0.0.2 do not have that path; until a newer one is out, use
+`@main`. In a checkout, `make install` does the same from your working tree.
 
 ## Build
 
