@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -43,7 +44,7 @@ func newZTPBackupCommand(opts *options) *cobra.Command {
 BareMetalHosts, the ManagedCluster and the Argo CD Applications that manage it.
 
 The backup holds credentials, so it is written to a directory at mode 700 with
-files at mode 600. Keep it out of git.
+files at mode 600. Keep it out of git. --out must not already hold YAML files.
 
 The command fails when a node's BMC address or credentials could not be saved,
 because the backup could not power the host off or import it again. The files
@@ -53,6 +54,15 @@ Application is only a note.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if outDir == "" {
 				return fmt.Errorf("--out is required")
+			}
+			// LoadBackup reads every YAML file, so leftovers from an earlier run
+			// would be taken as part of this one.
+			old, err := filepath.Glob(filepath.Join(outDir, "*.yaml"))
+			if err != nil {
+				return fmt.Errorf("--out %s: %w", outDir, err)
+			}
+			if len(old) > 0 {
+				return fmt.Errorf("--out %s already holds %d YAML file(s); use a new or empty directory", outDir, len(old))
 			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

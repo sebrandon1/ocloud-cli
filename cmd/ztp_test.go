@@ -96,6 +96,24 @@ func TestZTPBackup(t *testing.T) {
 	}
 }
 
+func TestZTPBackupUsedDirectory(t *testing.T) {
+	useClients(t, spokeHub())
+	dir := t.TempDir()
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+	before := mustGlob(t, filepath.Join(dir, "*"))
+
+	_, err := run(t, "ztp", "backup", ztpSpoke, "--out", dir)
+	if err == nil || !strings.Contains(err.Error(), "already holds") {
+		t.Errorf("second backup: %v", err)
+	}
+	if after := mustGlob(t, filepath.Join(dir, "*")); len(after) != len(before) {
+		t.Errorf("files changed: %v -> %v", before, after)
+	}
+	if _, err := run(t, "ztp", "backup", ztpSpoke, "--out", "["); err == nil {
+		t.Error("malformed --out: expected an error")
+	}
+}
+
 func TestZTPBackupIncomplete(t *testing.T) {
 	ctx := context.Background()
 	for name, breakIt := range map[string]func(*kube.Clients) error{
