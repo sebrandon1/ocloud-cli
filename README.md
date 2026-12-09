@@ -55,13 +55,13 @@ make build
 
 ```sh
 ocloud hub ca fetch --out ./hub-ca.pem      # review the fingerprints first
-export OCLOUD_HUB="--kubeconfig ~/.kube/hub --ca-file ./hub-ca.pem"
-ocloud $OCLOUD_HUB hub doctor
-ocloud $OCLOUD_HUB template scaffold -f ./values.yaml --apply
-ocloud $OCLOUD_HUB template validate <namespace>/<name>.<version> --wait
-ocloud $OCLOUD_HUB provision create -f ./provision-values.yaml
-ocloud $OCLOUD_HUB provision status --watch
-ocloud $OCLOUD_HUB verify cluster <cluster> --node-ip <node-ip>
+ocloud() { command ocloud --ca-file "$PWD/hub-ca.pem" "$@"; }
+ocloud hub doctor
+ocloud template scaffold -f ./values.yaml --apply
+ocloud template validate <namespace>/<name>.<version> --wait
+ocloud provision create -f ./provision-values.yaml
+ocloud provision status --watch
+ocloud verify cluster <cluster> --node-ip <node-ip>
 ```
 
 The `values.yaml` and `provision-values.yaml` the block reads are copies of
