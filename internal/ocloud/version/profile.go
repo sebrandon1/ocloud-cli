@@ -4,7 +4,7 @@
 // The operator's labels, ClusterInstance layout and O2 token rules change
 // between releases; a Profile carries the values a given release uses so new
 // releases only need a new entry. Values were read from oran-o2ims
-// release-4.22 (v4.22.x) and main (v5.1.x).
+// release-4.22 (v4.22.x), release-5.0 (v5.0.x) and main (v5.1.x).
 package version
 
 import (
@@ -96,6 +96,23 @@ var Profiles = map[string]Profile{
 		TemplateIDLabel:       LabelTemplateID,
 		TokenAudience:         AudienceDefault,
 		FirmwareCatalog:       false,
+		AlarmsAPIVersion:      "v1",
+	},
+	// release-5.0 also accepts the deprecated top-level nodes list, so only
+	// what ocloud renders differs from what the hub takes.
+	"5.0": {
+		Release:               "5.0",
+		ResourcePoolLabel:     LabelResourcePool,
+		BootInterfaceLabel:    LabelBootInterface,
+		InventoryGroup:        inventoryGroup,
+		Nodes:                 NodesInGroups,
+		TemplateDir:           "5.1",
+		PolicyNamespacePrefix: policyNSPrefix,
+		ClusterVersionLabel:   clusterVersion,
+		TemplateIDLabel:       LabelTemplateID,
+		TokenAudience:         AudiencePerService,
+		FirmwareCatalog:       true,
+		ManagedServiceAccount: true,
 		AlarmsAPIVersion:      "v1",
 	},
 	"5.1": {

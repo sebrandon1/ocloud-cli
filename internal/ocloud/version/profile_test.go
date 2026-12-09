@@ -46,6 +46,12 @@ func TestProfileFor(t *testing.T) {
 		t.Errorf("5.1 shape = %+v", p)
 	}
 
+	p, ok = ProfileFor("o-cloud-manager.v5.0.0")
+	if !ok || p.Nodes != NodesInGroups || p.TokenAudience != AudiencePerService ||
+		p.AlarmsAPIVersion != "v1" || !p.FirmwareCatalog || !p.ManagedServiceAccount || p.Verified {
+		t.Errorf("5.0 = %+v, %v", p, ok)
+	}
+
 	for _, v := range []string{"4.22", "v5.1"} {
 		if _, ok := ProfileFor(v); !ok {
 			t.Errorf("bare release %q not accepted", v)
@@ -75,7 +81,7 @@ func TestRequireProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := RequireProfile("4.20.0")
-	if err == nil || !strings.Contains(err.Error(), "4.22, 5.1") {
+	if err == nil || !strings.Contains(err.Error(), "4.22, 5.0, 5.1") {
 		t.Errorf("err = %v", err)
 	}
 }

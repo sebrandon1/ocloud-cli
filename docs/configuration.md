@@ -60,10 +60,7 @@ it). A profile records what changes between releases:
 | Release | Nodes in ClusterInstance defaults / PR | O2 token audience | Verified on a hub |
 |---|---|---|---|
 | 4.22 | top-level `nodes` | API server default | yes |
-| 5.1 | `nodeGroups[].nodes`, merged by name | one per O2 service | not yet |
-
-O-Cloud Manager 5.0 has no profile yet
-([#97](https://github.com/sebrandon1/ocloud-cli/issues/97)).
+| 5.0, 5.1 | `nodeGroups[].nodes`, merged by name | one per O2 service | not yet |
 
 A release without a profile is reported by `hub info` and refused by commands
 that render templates or ProvisioningRequests.

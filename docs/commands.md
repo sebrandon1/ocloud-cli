@@ -324,8 +324,8 @@ completion in editors.
 
 The `topology` key in the values file is `sno`, `compact` (3 control-plane
 nodes) or `std` (plus workers). The node layout follows the O-Cloud Manager
-release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.1.
-On 5.1 a request may also set `cpuArchitecture`, a `nodeNetwork.config` shared
+release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.0 and 5.1.
+On 5.x a request may also set `cpuArchitecture`, a `nodeNetwork.config` shared
 by a group, and per-host `nodeNetwork.interfaces[].addresses`.
 `--ocm-version` sets the release; otherwise `--apply` and `--dry-run` read it
 from the hub, and then the file's `ocmVersion` is used. A release other than
@@ -708,7 +708,7 @@ ocloud o2 subscriptions delete <id> --confirm
 
 `o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster
 (v1), provisioning (v1) and monitoring APIs. The alarms API version comes
-from the O-Cloud Manager profile: `v1` on 4.22, `v2` on 5.x. Alarms can be
+from the O-Cloud Manager profile: `v1` on 4.22 and 5.0, `v2` on 5.1. Alarms can be
 acknowledged, and the alarm service configuration is readable and
 merge-patchable (with a printed diff; `--dry-run` writes nothing).
 `subscriptions delete` refuses without `--confirm`.

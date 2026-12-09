@@ -36,7 +36,7 @@ A hub whose certificate your machine already trusts needs neither the fetch nor
 the function.
 
 Expected: `O-Cloud Manager  <version>  Succeeded  yes  oran-o2ims  4.22` (or
-`5.1`), and the Inventory row with `READY yes`.
+`5.0` or `5.1`), and the Inventory row with `READY yes`.
 
 ## 1. Pre-flight the hub
 

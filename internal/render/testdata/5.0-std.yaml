@@ -1,0 +1,318 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+    name: example
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+    name: ztp-example
+---
+apiVersion: v1
+data:
+    .dockerconfigjson: REDACTED
+kind: Secret
+metadata:
+    name: pull-secret
+    namespace: example
+type: kubernetes.io/dockerconfigjson
+---
+apiVersion: v1
+data:
+    clusterInstallationTimeout: 150m
+    clusterinstance-defaults: |
+        baseDomain: "example.com"
+        # Required: provisioning fails ClusterResourcesCreated without
+        # ManagedCluster labels, and cluster-version must be one of them.
+        extraLabels:
+          ManagedCluster:
+            cluster-version: "v4-22-1"
+            example-policy: "v1"
+        clusterType: HighlyAvailable
+        clusterImageSetNameRef: "img4.22.1-x86-64-appsub"
+        pullSecretRef:
+          name: pull-secret
+        networkType: OVNKubernetes
+        clusterNetwork:
+          - cidr: 10.128.0.0/14
+            hostPrefix: 23
+        machineNetwork:
+          - cidr: "192.0.2.0/24"
+        serviceNetwork:
+          - cidr: 172.30.0.0/16
+        additionalNTPSources:
+          - "time.example.com"
+        sshPublicKey: "ssh-ed25519 AAAAexample user@example.com"
+        templateRefs:
+          - name: ai-cluster-templates-v1
+            namespace: open-cluster-management
+        cpuPartitioningMode: None
+        holdInstallation: false
+        nodeGroups:
+          - name: master
+            role: master
+            bootMode: UEFI
+            ironicInspect: "disabled"
+            automatedCleaningMode: disabled
+            rootDeviceHints:
+              deviceName: "/dev/disk/by-path/pci-0000:18:00.0-scsi-0:2:0:0"
+            nodeNetwork:
+              interfaces:
+                - name: "ens3f0"
+                  label: boot-interface
+            templateRefs:
+              - name: ai-node-templates-v1
+                namespace: open-cluster-management
+          - name: worker
+            role: worker
+            bootMode: UEFI
+            ironicInspect: "disabled"
+            automatedCleaningMode: disabled
+            rootDeviceHints:
+              deviceName: "/dev/disk/by-path/pci-0000:18:00.0-scsi-0:2:0:0"
+            nodeNetwork:
+              interfaces:
+                - name: "ens3f0"
+                  label: boot-interface
+            templateRefs:
+              - name: ai-node-templates-v1
+                namespace: open-cluster-management
+kind: ConfigMap
+metadata:
+    name: example-clusterinstance-defaults-v4-22-1
+    namespace: example
+---
+apiVersion: v1
+data:
+    clusterConfigurationTimeout: 60m
+    policytemplate-defaults: |
+        install-plan-approval: "Automatic"
+kind: ConfigMap
+metadata:
+    name: example-policytemplate-defaults-v4-22-1
+    namespace: example
+---
+apiVersion: clcm.openshift.io/v1alpha1
+kind: ClusterTemplate
+metadata:
+    name: example.v4-22-1
+    namespace: example
+spec:
+    name: example
+    release: 4.22.1
+    templateDefaults:
+        clusterInstanceDefaults: example-clusterinstance-defaults-v4-22-1
+        hwMgmtDefaults:
+            hardwareProvisioningTimeout: 90m
+            nodeGroupData:
+                - name: master
+                  resourceSelector:
+                    resourceselector.clcm.openshift.io/server-type: example-type
+                  role: master
+                - name: worker
+                  resourceSelector:
+                    resourceselector.clcm.openshift.io/server-type: example-type
+                  role: worker
+        policyTemplateDefaults: example-policytemplate-defaults-v4-22-1
+    templateParameterSchema:
+        properties:
+            clusterInstanceParameters:
+                properties:
+                    additionalNTPSources:
+                        items:
+                            type: string
+                        type: array
+                    apiVIPs:
+                        items:
+                            type: string
+                        maxItems: 2
+                        type: array
+                    baseDomain:
+                        type: string
+                    clusterName:
+                        type: string
+                    cpuArchitecture:
+                        enum:
+                            - x86_64
+                            - aarch64
+                            - multi
+                        type: string
+                    extraAnnotations:
+                        additionalProperties:
+                            additionalProperties:
+                                type: string
+                            type: object
+                        type: object
+                    extraLabels:
+                        additionalProperties:
+                            additionalProperties:
+                                type: string
+                            type: object
+                        type: object
+                    ingressVIPs:
+                        items:
+                            type: string
+                        maxItems: 2
+                        type: array
+                    machineNetwork:
+                        items:
+                            properties:
+                                cidr:
+                                    type: string
+                            required:
+                                - cidr
+                            type: object
+                        type: array
+                    nodeGroups:
+                        items:
+                            properties:
+                                extraAnnotations:
+                                    additionalProperties:
+                                        additionalProperties:
+                                            type: string
+                                        type: object
+                                    type: object
+                                extraLabels:
+                                    additionalProperties:
+                                        additionalProperties:
+                                            type: string
+                                        type: object
+                                    type: object
+                                name:
+                                    minLength: 1
+                                    type: string
+                                nodeLabels:
+                                    additionalProperties:
+                                        type: string
+                                    type: object
+                                nodeNetwork:
+                                    properties:
+                                        config:
+                                            type: object
+                                            x-kubernetes-preserve-unknown-fields: true
+                                    type: object
+                                nodes:
+                                    items:
+                                        properties:
+                                            extraAnnotations:
+                                                additionalProperties:
+                                                    additionalProperties:
+                                                        type: string
+                                                    type: object
+                                                type: object
+                                            extraLabels:
+                                                additionalProperties:
+                                                    additionalProperties:
+                                                        type: string
+                                                    type: object
+                                                type: object
+                                            hostName:
+                                                type: string
+                                            nodeLabels:
+                                                additionalProperties:
+                                                    type: string
+                                                type: object
+                                            nodeNetwork:
+                                                properties:
+                                                    config:
+                                                        type: object
+                                                        x-kubernetes-preserve-unknown-fields: true
+                                                    interfaces:
+                                                        items:
+                                                            properties:
+                                                                addresses:
+                                                                    minProperties: 1
+                                                                    properties:
+                                                                        ipv4:
+                                                                            items:
+                                                                                minLength: 1
+                                                                                type: string
+                                                                            minItems: 1
+                                                                            type: array
+                                                                        ipv6:
+                                                                            items:
+                                                                                minLength: 1
+                                                                                type: string
+                                                                            minItems: 1
+                                                                            type: array
+                                                                    type: object
+                                                                name:
+                                                                    minLength: 1
+                                                                    type: string
+                                                            required:
+                                                                - name
+                                                                - addresses
+                                                            type: object
+                                                        minItems: 1
+                                                        type: array
+                                                type: object
+                                        required:
+                                            - hostName
+                                        type: object
+                                    type: array
+                            required:
+                                - name
+                                - nodes
+                            type: object
+                        type: array
+                    serviceNetwork:
+                        items:
+                            properties:
+                                cidr:
+                                    type: string
+                            required:
+                                - cidr
+                            type: object
+                        type: array
+                    sshPublicKey:
+                        type: string
+                required:
+                    - clusterName
+                    - nodeGroups
+                    - apiVIPs
+                    - ingressVIPs
+                type: object
+            hwMgmtParameters:
+                properties:
+                    hardwareProvisioningTimeout:
+                        type: string
+                    nodeGroupData:
+                        items:
+                            properties:
+                                hwProfile:
+                                    type: string
+                                name:
+                                    minLength: 1
+                                    type: string
+                                resourcePoolId:
+                                    type: string
+                                resourceSelector:
+                                    additionalProperties:
+                                        type: string
+                                    type: object
+                                role:
+                                    enum:
+                                        - master
+                                        - worker
+                                    type: string
+                            required:
+                                - name
+                            type: object
+                        type: array
+                type: object
+            nodeClusterName:
+                type: string
+            oCloudSiteId:
+                type: string
+            policyTemplateParameters:
+                properties:
+                    install-plan-approval:
+                        type: string
+                type: object
+        required:
+            - nodeClusterName
+            - oCloudSiteId
+            - policyTemplateParameters
+            - clusterInstanceParameters
+        type: object
+    version: v4-22-1
