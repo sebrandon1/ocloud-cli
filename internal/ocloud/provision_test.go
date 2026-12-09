@@ -354,10 +354,10 @@ func TestApplyProvision(t *testing.T) {
 	}
 	bad := ProvisionObject(prUUID, provisionValues())
 	bad.Object["spec"] = map[string]any{"f": func() {}}
-	if _, err := sameJSON(bad.Object["spec"], nil); err == nil {
+	if _, err := SameJSON(bad.Object["spec"], nil); err == nil {
 		t.Error("sameJSON a: expected an error")
 	}
-	if _, err := sameJSON(nil, bad.Object["spec"]); err == nil {
+	if _, err := SameJSON(nil, bad.Object["spec"]); err == nil {
 		t.Error("sameJSON b: expected an error")
 	}
 }

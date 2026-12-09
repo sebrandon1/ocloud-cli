@@ -45,7 +45,7 @@ func Upsert(ctx context.Context, dyn dynamic.Interface, gvr schema.GroupVersionR
 	same := opts.Same
 	if same == nil {
 		same = func(existing, desired *unstructured.Unstructured) (bool, error) {
-			return sameJSON(existing.Object["spec"], desired.Object["spec"])
+			return SameJSON(existing.Object["spec"], desired.Object["spec"])
 		}
 	}
 	unchanged, err := same(existing, desired)
