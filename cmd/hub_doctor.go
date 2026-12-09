@@ -89,6 +89,7 @@ func newHubCAFetchCommand(opts *options) *cobra.Command {
 	var (
 		server string
 		out    string
+		router bool
 	)
 	cmd := &cobra.Command{
 		Use:   "fetch",
@@ -100,21 +101,17 @@ custom serving certificate, where re-downloading the kubeconfig does not help.
 
 The chain is collected, never trusted: the SHA-256 fingerprints are printed
 so you can compare them with the cluster's own value before using the file
-with --ca-file. There is no insecure-TLS flag.`,
+with --ca-file. There is no insecure-TLS flag.
+
+--router saves the CA that signs the hub's routes instead, read from
+openshift-config-managed/default-ingress-cert: the CA the O2 IMS endpoint
+needs, for --o2-ca.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if out == "" {
 				return fmt.Errorf("--out is required")
 			}
-			host, err := serverFromKubeconfig(opts, server)
-			if err != nil {
-				return err
-			}
-			address, name, err := splitServer(host)
-			if err != nil {
-				return err
-			}
-			fetched, err := ocloud.FetchCA(cmd.Context(), address, name)
+			fetched, err := fetchCA(cmd.Context(), opts, server, router)
 			if err != nil {
 				return err
 			}
@@ -124,7 +121,11 @@ with --ca-file. There is no insecure-TLS flag.`,
 			if err := os.WriteFile(out, fetched.PEM, 0o600); err != nil {
 				return fmt.Errorf("writing %s: %w", out, err)
 			}
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (mode 600)\ncompare these with the cluster's own certificates before using it with --ca-file:\n", out)
+			use := "--ca-file"
+			if router {
+				use = "--o2-ca"
+			}
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote %s (mode 600)\ncompare these with the cluster's own certificates before using it with %s:\n", out, use)
 			for _, fp := range fetched.Fingerprints {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  %s\n", fp)
 			}
@@ -133,7 +134,29 @@ with --ca-file. There is no insecure-TLS flag.`,
 	}
 	cmd.Flags().StringVar(&server, "server", "", "API server URL or host:port (default: the kubeconfig's current context)")
 	cmd.Flags().StringVar(&out, "out", "", "file to write the PEM chain to")
+	cmd.Flags().BoolVar(&router, "router", false, "save the hub's router CA, for --o2-ca, instead of the API server's chain")
+	cmd.MarkFlagsMutuallyExclusive("router", "server")
 	return cmd
+}
+
+// fetchCA collects the API server's chain, or with router the router CA.
+func fetchCA(ctx context.Context, opts *options, server string, router bool) (*ocloud.FetchedCA, error) {
+	if router {
+		clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+		if err != nil {
+			return nil, err
+		}
+		return ocloud.FetchRouterCA(ctx, clients)
+	}
+	host, err := serverFromKubeconfig(opts, server)
+	if err != nil {
+		return nil, err
+	}
+	address, name, err := splitServer(host)
+	if err != nil {
+		return nil, err
+	}
+	return ocloud.FetchCA(ctx, address, name)
 }
 
 // serverFromKubeconfig finds the API server of the current context.

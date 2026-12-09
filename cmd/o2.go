@@ -11,7 +11,9 @@ import (
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
@@ -27,6 +29,7 @@ func defaultTokenCache() string {
 }
 
 func newO2Command(opts *options) *cobra.Command {
+	o2Hub = opts
 	cmd := &cobra.Command{
 		Use:   "o2",
 		Short: "Talk to the O2 IMS REST APIs",
@@ -59,21 +62,75 @@ var (
 	o2CachePath  string
 	o2CA         string
 	o2ServerName string
+	// o2Hub holds the root flags, so the o2 commands can find the endpoint
+	// and the router CA on the hub.
+	o2Hub *options
 )
 
-// o2Options says how to reach an O2 endpoint.
+// o2Options says how to reach an O2 endpoint. hub, when set, is where a
+// missing endpoint and an untrusted router CA are looked up.
 type o2Options struct {
 	endpoint, token, cachePath, caFile, serverName string
+	hub                                            *options
 }
 
 // o2Client builds a client from the o2 group's flags and the token cache.
-func o2Client(_ context.Context, cachePath string) (*o2.Client, error) {
-	return newO2Client(o2Options{endpoint: o2Endpoint, token: o2Token, cachePath: cachePath, caFile: o2CA, serverName: o2ServerName})
+func o2Client(ctx context.Context, cachePath string) (*o2.Client, error) {
+	return newO2Client(ctx, o2Options{endpoint: o2Endpoint, token: o2Token, cachePath: cachePath,
+		caFile: o2CA, serverName: o2ServerName, hub: o2Hub})
+}
+
+// o2DiscoveryTimeout bounds the hub lookups, so a stale kubeconfig does not
+// stall an O2 call.
+const o2DiscoveryTimeout = 10 * time.Second
+
+// hubLookup connects to the hub for one bounded lookup. The caller cancels
+// the returned context.
+func hubLookup(ctx context.Context, hub *options) (context.Context, context.CancelFunc, *kube.Clients, error) {
+	if hub == nil {
+		return nil, nil, nil, errors.New("no hub to ask")
+	}
+	clients, err := newClients(hub.kubeconfig, hub.kubeContext, hub.caFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, o2DiscoveryTimeout)
+	return ctx, cancel, clients, nil
+}
+
+// discoverO2Endpoint reads the O2 IMS endpoint from the hub's Inventory.
+func discoverO2Endpoint(ctx context.Context, hub *options) (string, error) {
+	ctx, cancel, clients, err := hubLookup(ctx, hub)
+	if err != nil {
+		return "", err
+	}
+	defer cancel()
+	inventory, err := ocloud.FindInventory(ctx, clients.Dyn, ocloud.OCMNamespace(ctx, clients.Dyn), "")
+	if err != nil {
+		return "", err
+	}
+	host, _, _ := unstructured.NestedString(inventory.Object, "status", "ingressHost")
+	if host == "" {
+		return "", fmt.Errorf("the Inventory %s reports no status.ingressHost yet", inventory.GetName())
+	}
+	return "https://" + host, nil
+}
+
+// routerCAFrom returns a CAFallback that reads the router CA from the hub.
+func routerCAFrom(hub *options) func(context.Context) ([]byte, error) {
+	return func(ctx context.Context) ([]byte, error) {
+		ctx, cancel, clients, err := hubLookup(ctx, hub)
+		if err != nil {
+			return nil, err
+		}
+		defer cancel()
+		return ocloud.RouterCA(ctx, clients)
+	}
 }
 
 // newO2Client fills the endpoint and token from the cache where they are not
-// given.
-func newO2Client(opts o2Options) (*o2.Client, error) {
+// given, then from the hub.
+func newO2Client(ctx context.Context, opts o2Options) (*o2.Client, error) {
 	cache, err := o2.LoadTokenCache(opts.cachePath)
 	if err != nil {
 		return nil, err
@@ -86,7 +143,14 @@ func newO2Client(opts o2Options) (*o2.Client, error) {
 		token = cache.TokenFor(endpoint)
 	}
 	if endpoint == "" {
-		return nil, errors.New("no endpoint: pass --endpoint or run `o2 login`")
+		found, err := discoverO2Endpoint(ctx, opts.hub)
+		if err != nil {
+			return nil, fmt.Errorf("no endpoint: pass --endpoint, run `o2 login`, or point --kubeconfig at the hub (%w)", err)
+		}
+		endpoint = found
+		if token == "" {
+			token = cache.TokenFor(endpoint)
+		}
 	}
 	var ca []byte
 	if opts.caFile != "" {
@@ -100,6 +164,9 @@ func newO2Client(opts o2Options) (*o2.Client, error) {
 	}
 	if opts.serverName != "" {
 		client = client.WithServerName(opts.serverName)
+	}
+	if opts.caFile == "" && opts.hub != nil {
+		client.CAFallback = routerCAFrom(opts.hub)
 	}
 	return client, nil
 }
@@ -122,12 +189,16 @@ default on 4.22, and one per O2 service on 5.x. --audience, repeatable,
 overrides them.
 With --token, that token is saved instead, such as from an OAuth flow.
 
-The endpoint must be given, for example https://o2ims.apps.<domain>; it is
-shown in ` + "`hub info`" + `.`,
+--endpoint defaults to the O2 IMS endpoint the hub's Inventory reports, as
+shown in ` + "`hub info`" + `, such as https://o2ims.apps.<domain>.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if o2Endpoint == "" {
-				return fmt.Errorf("--endpoint is required")
+				found, err := discoverO2Endpoint(cmd.Context(), opts)
+				if err != nil {
+					return fmt.Errorf("--endpoint is required: it could not be read from the hub (%w)", err)
+				}
+				o2Endpoint = found
 			}
 			token, expiry := o2Token, time.Time{}
 			if serviceAccount != "" {

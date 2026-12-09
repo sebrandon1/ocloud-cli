@@ -109,12 +109,16 @@ every image set; `--check` after `--version` keeps it quick.
 
 ```sh
 ocloud hub ca fetch --out ./hub-ca.pem   # then use --ca-file ./hub-ca.pem
+ocloud hub ca fetch --router --out ./router-ca.pem   # then use --o2-ca ./router-ca.pem
 ```
 
 Collects the certificate chain the API server presents, writes it at mode 600,
 and prints its SHA-256 fingerprints so you can compare them with the cluster's
 own values before using the file with `--ca-file`. It is how a hub with a
 custom serving certificate is used without an insecure-TLS flag.
+`--router` saves the CA that signs the hub's routes instead (ConfigMap
+`openshift-config-managed/default-ingress-cert`), which the O2 IMS endpoint
+needs for `--o2-ca`.
 
 ### `ocloud hub inventory`
 
@@ -809,12 +813,14 @@ verified.
 
 The O2 IMS REST APIs. `--endpoint`, `--token`, `--o2-ca` and
 `--o2-server-name` are described in [configuration.md](configuration.md#o2-endpoint-and-token).
-The endpoint is shown by `hub info` (the Inventory's ingress host, prefixed
-with `https://`).
+The endpoint and the router CA default to what the hub reports, so with a hub
+`--kubeconfig` only a token is needed.
 
 ### Login
 
 ```sh
+ocloud o2 login --service-account oran-o2ims/test-client
+ocloud o2 locations --token "$(ocloud qe token)"   # no login needed
 ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/test-client
 ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 ```

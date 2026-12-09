@@ -11,6 +11,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 )
 
 // FetchedCA is the certificate chain a server presents.
@@ -64,4 +66,27 @@ func fingerprint(sum [32]byte) string {
 		parts = append(parts, h[i:i+2])
 	}
 	return strings.Join(parts, ":")
+}
+
+// FetchRouterCA reads the CA that signs the hub's routes, such as the O2 IMS
+// endpoint, from openshift-config-managed/default-ingress-cert.
+func FetchRouterCA(ctx context.Context, c *kube.Clients) (*FetchedCA, error) {
+	bundle, err := RouterCA(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	out := &FetchedCA{PEM: bundle}
+	for rest := bundle; ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		if block.Type == "CERTIFICATE" {
+			out.Fingerprints = append(out.Fingerprints, "SHA256:"+fingerprint(sha256.Sum256(block.Bytes)))
+		}
+	}
+	if len(out.Fingerprints) == 0 {
+		return nil, fmt.Errorf("%s/%s holds no certificate", qeRouterCANamespace, qeRouterCAConfigMap)
+	}
+	return out, nil
 }

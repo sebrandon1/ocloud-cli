@@ -56,7 +56,8 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 			profile := hubProfile(ctx, cmd, clients.Dyn)
 			checks := ocloud.VerifyCluster(ctx, clients, args[0], profile, vopts)
 			if o2opts.endpoint != "" {
-				client, err := newO2Client(o2opts)
+				o2opts.hub = opts
+				client, err := newO2Client(ctx, o2opts)
 				if err != nil {
 					return err
 				}
