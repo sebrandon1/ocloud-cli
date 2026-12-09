@@ -56,7 +56,7 @@ func newNodeListCommand(opts *options) *cobra.Command {
 
 func newNodeShowCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "show NAME",
+		Use:   "show [NAMESPACE/]NAME",
 		Short: "Show one AllocatedNode",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

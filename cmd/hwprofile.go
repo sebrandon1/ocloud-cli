@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
@@ -62,7 +63,7 @@ func newHardwareProfileListCommand(opts *options) *cobra.Command {
 func newHardwareProfileShowCommand(opts *options) *cobra.Command {
 	var export bool
 	cmd := &cobra.Command{
-		Use:   "show NAME [--export]",
+		Use:   "show [NAMESPACE/]NAME [--export]",
 		Short: "Show a HardwareProfile and what uses it",
 		Long: `Show a HardwareProfile and what uses it. --export prints the profile as a
 manifest ` + "`hwprofile apply -f`" + ` reads instead; applying it unchanged reports
@@ -172,7 +173,7 @@ func newHardwareProfileDeleteCommand(opts *options) *cobra.Command {
 		dryRun  bool
 	)
 	cmd := &cobra.Command{
-		Use:   "delete NAME",
+		Use:   "delete [NAMESPACE/]NAME",
 		Short: "Delete a HardwareProfile that nothing uses",
 		Long: `Delete a HardwareProfile. It refuses while any ClusterTemplate's cluster
 instance defaults or any AllocatedNode still references it.`,
@@ -260,7 +261,7 @@ func newFirmwareCatalogListCommand(opts *options) *cobra.Command {
 func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "show NAME",
+		Use:   "show [NAMESPACE/]NAME",
 		Short: "Show a FirmwareCatalog and its image validation",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -273,11 +274,21 @@ func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
 			if err := requireFirmwareCatalog(p.Release, p.FirmwareCatalog); err != nil {
 				return err
 			}
-			ns := namespace
+			ns, name := namespace, args[0]
+			if strings.Contains(name, "/") {
+				refNS, refName, err := ocloud.ParseRef(name)
+				if err != nil {
+					return err
+				}
+				if ns != "" && ns != refNS {
+					return fmt.Errorf("%s names namespace %s, but --namespace is %s", name, refNS, ns)
+				}
+				ns, name = refNS, refName
+			}
 			if ns == "" {
 				ns = ocloud.OCMNamespace(ctx, clients.Dyn)
 			}
-			catalog, err := ocloud.GetFirmwareCatalog(ctx, clients.Dyn, ns, args[0])
+			catalog, err := ocloud.GetFirmwareCatalog(ctx, clients.Dyn, ns, name)
 			if err != nil {
 				return err
 			}

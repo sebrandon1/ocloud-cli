@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/dynamic"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
@@ -68,15 +69,15 @@ func newTemplateListCommand(opts *options) *cobra.Command {
 // which part of the ClusterTemplate they print.
 func newTemplateGetCommand(opts *options, use, short string, path ...string) *cobra.Command {
 	return &cobra.Command{
-		Use:   use + " NAMESPACE/NAME",
+		Use:   use + " [NAMESPACE/]NAME",
 		Short: short,
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ns, name, err := ocloud.ParseRef(args[0])
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
 			}
-			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			ns, name, err := templateRef(cmd.Context(), clients, args[0])
 			if err != nil {
 				return err
 			}
@@ -104,7 +105,7 @@ func newTemplateValidateCommand(opts *options) *cobra.Command {
 		timeout   time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "validate NAMESPACE/NAME",
+		Use:   "validate [NAMESPACE/]NAME",
 		Short: "Check a ClusterTemplate before provisioning and wait for O-Cloud Manager to validate it",
 		Long: `Run the checks that O-Cloud Manager validation and provisioning depend on:
 the defaults ConfigMaps exist, the ManagedCluster cluster-version label is set,
@@ -115,11 +116,11 @@ namespace exists.
 With --wait it then waits for the ClusterTemplateValidated condition.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ns, name, err := ocloud.ParseRef(args[0])
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
 			}
-			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			ns, name, err := templateRef(cmd.Context(), clients, args[0])
 			if err != nil {
 				return err
 			}
@@ -153,7 +154,7 @@ With --wait it then waits for the ClusterTemplateValidated condition.`,
 func newTemplateBumpCommand(opts *options) *cobra.Command {
 	var bump ocloud.BumpOptions
 	cmd := &cobra.Command{
-		Use:   "bump NAMESPACE/NAME",
+		Use:   "bump [NAMESPACE/]NAME",
 		Short: "Copy a ClusterTemplate and its defaults to a new version",
 		Long: `O-Cloud Manager makes the defaults ConfigMaps of a validated ClusterTemplate
 immutable. To change them, or to move to a new OpenShift release, copy the
@@ -161,11 +162,11 @@ template to a new version. The ConfigMaps are copied under names with the new
 version; --image-set and --cluster-version edit the copied defaults.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ns, name, err := ocloud.ParseRef(args[0])
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
 			}
-			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			ns, name, err := templateRef(cmd.Context(), clients, args[0])
 			if err != nil {
 				return err
 			}
@@ -185,4 +186,13 @@ version; --image-set and --cluster-version edit the copied defaults.`,
 	f.BoolVar(&bump.DryRun, "dry-run", false, "report what would be created without changing the hub")
 	_ = cmd.MarkFlagRequired("to-version")
 	return cmd
+}
+
+// templateRef resolves a ClusterTemplate given as NAMESPACE/NAME or NAME.
+func templateRef(ctx context.Context, clients *kube.Clients, ref string) (string, string, error) {
+	ct, err := ocloud.FindByRef(ctx, clients.Dyn, kube.GVRClusterTemplate, "ClusterTemplate", ref)
+	if err != nil {
+		return "", "", err
+	}
+	return ct.GetNamespace(), ct.GetName(), nil
 }

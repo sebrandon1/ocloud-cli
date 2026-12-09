@@ -71,7 +71,7 @@ func printNARs(cmd *cobra.Command, nars []ocloud.NARInfo) error {
 
 func newNARShowCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "show NAME",
+		Use:   "show [NAMESPACE/]NAME",
 		Short: "Show one NodeAllocationRequest",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

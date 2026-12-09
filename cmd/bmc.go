@@ -83,7 +83,7 @@ func newBMCPingCommand(opts *options) *cobra.Command {
 		insecureTLS bool
 	)
 	cmd := &cobra.Command{
-		Use:   "ping NAME",
+		Use:   "ping [NAMESPACE/]NAME",
 		Short: "Check that the BMC answers Redfish",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -128,7 +128,7 @@ func newBMCPowerCommand(opts *options) *cobra.Command {
 		insecureTLS bool
 	)
 	cmd := &cobra.Command{
-		Use:   "power NAME --state on|off|reset",
+		Use:   "power [NAMESPACE/]NAME --state on|off|reset",
 		Short: "Power a server on, off or reset it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
