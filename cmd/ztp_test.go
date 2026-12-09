@@ -96,6 +96,36 @@ func TestZTPBackup(t *testing.T) {
 	}
 }
 
+func TestZTPBackupIncomplete(t *testing.T) {
+	ctx := context.Background()
+	for name, breakIt := range map[string]func(*kube.Clients) error{
+		"missing Secret": func(c *kube.Clients) error {
+			return c.Kube.CoreV1().Secrets(ztpSpoke).Delete(ctx, "bmc-a", metav1.DeleteOptions{})
+		},
+		"no password": func(c *kube.Clients) error {
+			_, err := c.Kube.CoreV1().Secrets(ztpSpoke).Update(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: ztpSpoke, Name: "bmc-a"},
+				Data:       map[string][]byte{"username": []byte("admin")},
+			}, metav1.UpdateOptions{})
+			return err
+		},
+	} {
+		c := spokeHub()
+		if err := breakIt(c); err != nil {
+			t.Fatal(err)
+		}
+		useClients(t, c)
+		dir := t.TempDir()
+		_, err := run(t, "ztp", "backup", ztpSpoke, "--out", dir)
+		if err == nil || !strings.Contains(err.Error(), "do not tear down") || !strings.Contains(err.Error(), "bmc-a") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if len(mustGlob(t, filepath.Join(dir, "*-clusterinstance-*.yaml"))) != 1 {
+			t.Errorf("%s: the files read should still be written", name)
+		}
+	}
+}
+
 func TestZTPBackupNoApp(t *testing.T) {
 	c := spokeHub()
 	_ = c.Dyn.Resource(kube.GVRApplication).Namespace("openshift-gitops").Delete(context.Background(), "clusters", metav1.DeleteOptions{})
