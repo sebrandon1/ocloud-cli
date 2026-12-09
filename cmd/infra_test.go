@@ -109,3 +109,41 @@ func TestInfraDelete(t *testing.T) {
 		t.Errorf("output = %s", out)
 	}
 }
+
+func TestInfraExportRoundTrip(t *testing.T) {
+	useClients(t, kubetest.Clients(nil))
+	mustRun(t, "infra", "apply", "-f", writeLab(t))
+	exported := mustRun(t, "infra", "export")
+	path := filepath.Join(t.TempDir(), "exported.yaml")
+	if err := os.WriteFile(path, []byte(exported), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, "infra", "apply", "-f", path, "--dry-run")
+	if strings.Count(out, "unchanged") != 3 {
+		t.Errorf("round trip:\n%s\nexported:\n%s", out, exported)
+	}
+}
+
+func TestInfraExportJSONAndErrors(t *testing.T) {
+	useClients(t, kubetest.Clients(nil))
+	if _, err := run(t, "infra", "export"); err == nil || !strings.Contains(err.Error(), "no ResourcePool") {
+		t.Errorf("empty hub: %v", err)
+	}
+	mustRun(t, "infra", "apply", "-f", writeLab(t))
+	out := mustRun(t, "infra", "export", "-o", "json")
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatalf("json = %s, %v", out, err)
+	}
+	if pool, _ := cfg["pool"].(map[string]any); pool == nil || pool["name"] != "example-pool" {
+		t.Errorf("json = %s", out)
+	}
+	// The JSON export applies back unchanged, like the YAML one.
+	path := filepath.Join(t.TempDir(), "exported.json")
+	if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if applied := mustRun(t, "infra", "apply", "-f", path, "--dry-run"); strings.Count(applied, "unchanged") != 3 {
+		t.Errorf("json round trip:\n%s", applied)
+	}
+}

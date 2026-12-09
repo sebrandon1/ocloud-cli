@@ -152,16 +152,27 @@ location:
   address: 1 Example Way, Example City
 site:
   name: example-site
+  description: Example site        # optional
 pool:
   name: example-pool
+  description: Example pool        # optional
 ```
 
 ```sh
 ocloud infra apply -f lab.yaml --dry-run
 ocloud infra apply -f lab.yaml
 ocloud infra list
+ocloud infra export [--pool example-pool] > lab.yaml
 ocloud infra delete -f lab.yaml --confirm
 ```
+
+`infra export` prints one Location, OCloudSite and ResourcePool chain and the
+servers in the pool as a `lab.yaml` that `infra apply -f` and `server add -f`
+read; applying it to the same hub reports `unchanged`. BMC passwords are
+never exported: each server's `bmc.credentialsFile` is a placeholder to point
+at the BMC credentials file. Static network data is not exported either, and
+notes on stderr say what to fill in. `--pool` picks the chain when the
+namespace has more than one ResourcePool.
 
 `apply` creates or updates the Location, OCloudSite and ResourcePool in that
 order and reports `created`, `updated` or `unchanged` per object. `delete`
@@ -739,6 +750,7 @@ addresses are printed with any embedded credentials removed.
 ```sh
 ocloud hwprofile list
 ocloud hwprofile show example-sno
+ocloud hwprofile show example-sno --export > profile.yaml   # a manifest for apply -f
 ocloud hwprofile apply -f examples/hardwareprofile-4.22.yaml --dry-run
 ocloud hwprofile delete example-sno --confirm
 ```

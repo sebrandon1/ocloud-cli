@@ -60,10 +60,14 @@ func newHardwareProfileListCommand(opts *options) *cobra.Command {
 }
 
 func newHardwareProfileShowCommand(opts *options) *cobra.Command {
-	return &cobra.Command{
-		Use:   "show NAME",
+	var export bool
+	cmd := &cobra.Command{
+		Use:   "show NAME [--export]",
 		Short: "Show a HardwareProfile and what uses it",
-		Args:  cobra.ExactArgs(1),
+		Long: `Show a HardwareProfile and what uses it. --export prints the profile as a
+manifest ` + "`hwprofile apply -f`" + ` reads instead; applying it unchanged reports
+unchanged.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -73,6 +77,13 @@ func newHardwareProfileShowCommand(opts *options) *cobra.Command {
 			profile, err := ocloud.GetHardwareProfile(ctx, clients.Dyn, args[0])
 			if err != nil {
 				return err
+			}
+			if export {
+				manifest := ocloud.ExportHardwareProfile(profile)
+				if outputFormat(cmd) == cliout.FormatJSON {
+					return cliout.PrintJSON(cmd.OutOrStdout(), manifest.Object)
+				}
+				return yamlx.Print(cmd.OutOrStdout(), manifest.Object)
 			}
 			info := ocloud.ReportHardwareProfile(profile)
 			users, err := ocloud.HardwareProfileUsage(ctx, clients, args[0])
@@ -111,6 +122,8 @@ func newHardwareProfileShowCommand(opts *options) *cobra.Command {
 			return w.err
 		},
 	}
+	cmd.Flags().BoolVar(&export, "export", false, "print the profile as a manifest for hwprofile apply -f")
+	return cmd
 }
 
 func newHardwareProfileApplyCommand(opts *options) *cobra.Command {

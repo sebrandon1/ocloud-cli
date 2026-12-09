@@ -103,6 +103,17 @@ func TestHardwareProfileShow(t *testing.T) {
 	if _, err := run(t, "hwprofile", "show", "absent"); err == nil {
 		t.Error("absent: expected an error")
 	}
+
+	// --export prints a manifest, as YAML or JSON.
+	if out := mustRun(t, "hwprofile", "show", "example-sno", "--export"); !strings.Contains(out, "kind: HardwareProfile") ||
+		strings.Contains(out, "usedBy") {
+		t.Errorf("export:\n%s", out)
+	}
+	var manifest map[string]any
+	out = mustRun(t, "hwprofile", "show", "example-sno", "--export", "-o", "json")
+	if err := json.Unmarshal([]byte(out), &manifest); err != nil || manifest["kind"] != "HardwareProfile" || manifest["status"] != nil {
+		t.Errorf("export json = %s, %v", out, err)
+	}
 }
 
 func TestHardwareProfileApply(t *testing.T) {

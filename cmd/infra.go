@@ -21,6 +21,7 @@ func newInfraCommand(opts *options) *cobra.Command {
 		newInfraApplyCommand(opts, &namespace),
 		newInfraListCommand(opts, &namespace),
 		newInfraDeleteCommand(opts, &namespace),
+		newInfraExportCommand(opts, &namespace),
 	)
 	return cmd
 }
@@ -128,4 +129,39 @@ func printInfraResults(cmd *cobra.Command, results []ocloud.Result) error {
 		rows = append(rows, []string{"-", "(none)", "-", "-", "-"})
 	}
 	return cliout.PrintTable(out, []string{"ACTION", "KIND", "NAME", "NAMESPACE", "DETAIL"}, rows)
+}
+
+func newInfraExportCommand(opts *options, namespace *string) *cobra.Command {
+	var pool string
+	cmd := &cobra.Command{
+		Use:   "export [--pool NAME]",
+		Short: "Print the hub's hierarchy and servers as a file for infra apply and server add",
+		Long: `Print one Location, OCloudSite and ResourcePool chain, and the servers in the
+pool, in the format ` + "`infra apply -f`" + ` and ` + "`server add -f`" + ` read. Applying the
+output to the same hub reports unchanged.
+
+BMC passwords are never exported: each server's bmc.credentialsFile is a
+placeholder to point at a username/password file. Static network data is
+not exported either; notes on stderr say what to fill in.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
+			if err != nil {
+				return err
+			}
+			cfg, notes, err := ocloud.ExportLab(cmd.Context(), clients.Dyn, *namespace, pool)
+			if err != nil {
+				return err
+			}
+			for _, note := range notes {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "note: %s\n", note)
+			}
+			if outputFormat(cmd) == cliout.FormatJSON {
+				return cliout.PrintJSON(cmd.OutOrStdout(), cfg)
+			}
+			return yamlx.Print(cmd.OutOrStdout(), cfg)
+		},
+	}
+	cmd.Flags().StringVar(&pool, "pool", "", "ResourcePool to export (default: the only one)")
+	return cmd
 }
