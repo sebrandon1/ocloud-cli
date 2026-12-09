@@ -247,6 +247,7 @@ func newQETokenCommand(opts *options) *cobra.Command {
 	var (
 		namespace, testClient string
 		duration              time.Duration
+		allowLong             bool
 	)
 	cmd := &cobra.Command{
 		Use:   "token",
@@ -258,6 +259,9 @@ command substitution, as the env file from ` + "`qe env`" + ` does:
   export ECO_CNF_RAN_O2IMS_TOKEN="$(ocloud qe token)"`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := o2.CheckTokenDuration(duration, allowLong); err != nil {
+				return err
+			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
@@ -275,7 +279,7 @@ command substitution, as the env file from ` + "`qe env`" + ` does:
 	}
 	cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "O-Cloud Manager namespace (default: detected)")
 	cmd.Flags().StringVar(&testClient, "test-client", ocloud.QEDefaultTestClient, "service account to mint the token for")
-	cmd.Flags().DurationVar(&duration, "duration", 2*time.Hour, "how long the token lasts")
+	addTokenDurationFlags(cmd, &duration, &allowLong, 2*time.Hour)
 	return cmd
 }
 

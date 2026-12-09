@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,6 +101,30 @@ func TestTokenFor(t *testing.T) {
 	} {
 		if got := cache.TokenFor(endpoint); got != want {
 			t.Errorf("TokenFor(%q) = %q, want %q", endpoint, got, want)
+		}
+	}
+}
+
+func TestCheckTokenDuration(t *testing.T) {
+	for _, tc := range []struct {
+		d         time.Duration
+		allowLong bool
+		want      string
+	}{
+		{time.Hour, false, ""},
+		{MinTokenDuration, false, ""},
+		{MaxTokenDuration, false, ""},
+		{5 * time.Minute, false, "too short"},
+		{5 * time.Minute, true, "too short"},
+		{100000 * time.Hour, false, "--allow-long-token"},
+		{100000 * time.Hour, true, ""},
+	} {
+		err := CheckTokenDuration(tc.d, tc.allowLong)
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s allowLong=%v: %v", tc.d, tc.allowLong, err)
+		case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+			t.Errorf("%s allowLong=%v: got %v, want %q", tc.d, tc.allowLong, err, tc.want)
 		}
 	}
 }

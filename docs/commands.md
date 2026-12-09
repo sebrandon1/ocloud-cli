@@ -683,7 +683,8 @@ directory and files are mode 700/600, since the kubeconfig is cluster-admin.
 
 `qe token` prints a token for the test client (`--test-client`, 2 hours by
 default) with the audiences the hub's release expects. `oran.env` calls it,
-so each `source` mints a fresh token and none is stored.
+so each `source` mints a fresh token and none is stored. `--duration` takes
+10m to 24h; a longer token needs `--allow-long-token`.
 
 ### qe teardown
 
@@ -817,6 +818,10 @@ with `https://`).
 ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/test-client
 ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 ```
+
+With `--service-account`, the token lasts `--duration` (1 hour by default,
+10m to 24h; a longer one needs `--allow-long-token`). `--audience`,
+repeatable, overrides the audiences the hub's release expects.
 
 ### Inventory
 

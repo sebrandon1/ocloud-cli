@@ -79,3 +79,17 @@ func TestQEEnvLinesOptional(t *testing.T) {
 		t.Errorf("no inputs = %v", lines)
 	}
 }
+
+func TestTokenDurationLimits(t *testing.T) {
+	for _, args := range [][]string{
+		{"qe", "token", "--duration", "100000h"},
+		{"o2", "login", "--endpoint", "https://o2.example.test", "--service-account", "ns/sa", "--duration", "48h"},
+	} {
+		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "--allow-long-token") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if _, err := run(t, "qe", "token", "--duration", "1m"); err == nil || !strings.Contains(err.Error(), "too short") {
+		t.Errorf("short: %v", err)
+	}
+}
