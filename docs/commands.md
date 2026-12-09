@@ -617,8 +617,14 @@ the QE setup from eco-ci-cd (`playbooks/ran/hub-sno-oran-setup.yml`).
 O-Cloud Manager registers with the SMO only while `SmoRegistrationCompleted`
 is not True. When the mock SMO was redeployed behind a URL that is already
 registered, `qe init` removes and restores `spec.smo` so the new mock hears
-the registration. `--wait` waits until the Inventory reports the mock SMO
-registered; `--dry-run` prints the plan without changing the hub.
+the registration. It does the same when the registration is not True yet:
+calls to an SMO that was not serving leave O-Cloud Manager retrying with a
+backoff that can reach minutes, and changing `spec.smo` makes it retry at
+once. Before touching the registration, `qe init` waits for the mock SMO's
+pod to be ready, and for an `oran-smo` namespace left terminating by a
+recent `qe teardown` to be gone. `--wait` waits until the Inventory reports
+the mock SMO registered; `--dry-run` prints the plan without changing the
+hub.
 
 ### qe precheck
 
@@ -677,10 +683,22 @@ so each `source` mints a fresh token and none is stored.
 ### qe teardown
 
 `qe teardown` removes what `qe init` deployed for the mock SMO: the Inventory
-`spec.smo` (only when it still points at the mock), the `o2ims-smo-ca-bundle`
-ConfigMap, the cluster roles and bindings, and the namespace. The cloudID and
-the `-v1` ClusterTemplate are kept: changing the cloudID changes the
-O-Cloud's global ID, and the template may be in use.
+`spec.smo`, the `o2ims-smo-ca-bundle` ConfigMap, the cluster roles and
+bindings, and the namespace. It only removes what `qe init` marked as its
+own:
+
+- objects labeled `app.kubernetes.io/managed-by=ocloud-qe`, which `qe init`
+  sets on everything it creates
+- an Inventory registration recorded in the `qe.ocloud-cli/registered-smo`
+  annotation
+
+Anything else, such as an SMO from the eco-ci-cd setup, is reported as
+skipped. The CA bundle ConfigMap is kept while the Inventory still names it.
+Hubs set up before `qe init` added these marks need `--force`. Run
+`--dry-run` first: `--force` deletes the whole `--smo-namespace`.
+
+The cloudID and the `-v1` ClusterTemplate are kept: changing the cloudID
+changes the O-Cloud's global ID, and the template may be in use.
 
 ## nar
 

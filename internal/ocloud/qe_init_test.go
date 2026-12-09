@@ -8,9 +8,13 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
@@ -49,7 +53,16 @@ func qeInitHub(inventory runtime.Object, typedExtra []runtime.Object, dynExtra .
 			Data: map[string]string{"policytemplate-defaults": "x: y\n"}},
 	}, typedExtra...)
 	dyn := append([]runtime.Object{inventory, qeIngressConfig(qeInitDomain)}, dynExtra...)
-	return kubetest.Clients(typed, dyn...)
+	c := kubetest.Clients(typed, dyn...)
+	// No controller runs in the fake, so mark new Deployments ready, as the
+	// mock SMO's pod would be.
+	c.Kube.(*kfake.Clientset).PrependReactor("create", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if d, ok := action.(k8stesting.CreateAction).GetObject().(*appsv1.Deployment); ok {
+			d.Status.ReadyReplicas = 1
+		}
+		return false, nil, nil
+	})
+	return c
 }
 
 func qeInitInventory(c *kube.Clients, t *testing.T) *unstructured.Unstructured {
@@ -340,14 +353,31 @@ func TestQEInitReregistersRedeployedSMO(t *testing.T) {
 		t.Errorf("SMO not restored after a failed re-registration: %v", got.Object["spec"])
 	}
 
-	// When the condition is not True, O-Cloud Manager registers on its own.
-	c = qeInitHub(qeInventory("cloud-1", smoURL, "False"), nil)
+	// When the condition is not True, O-Cloud Manager may be backing off
+	// after calls to an SMO that was not serving. Changing spec.smo makes
+	// it retry now, and the SMO ends up as it was.
+	inv = qeInventory("cloud-1", smoURL, "False")
+	_ = unstructured.SetNestedField(inv.(*unstructured.Unstructured).Object, qeSMORegistrationEndpoint, "spec", "smo", "registrationEndpoint")
+	c = qeInitHub(inv, nil)
 	res, err := QEInit(ctx, c, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := res[len(res)-1]; last.Kind != "Inventory" || !strings.Contains(last.Detail, "registration pending") {
-		t.Errorf("pending = %+v", last)
+	if last := res[len(res)-1]; last.Kind != "Inventory" || last.Action != ActionUpdated || !strings.Contains(last.Detail, "retried now") {
+		t.Errorf("nudge = %+v", last)
+	}
+	var patches int
+	for _, a := range c.Dyn.(*dynamicfake.FakeDynamicClient).Actions() {
+		if a.GetVerb() == "patch" && a.GetResource().Resource == "inventories" {
+			patches++
+		}
+	}
+	if patches != 2 {
+		t.Errorf("Inventory patches = %d, want remove and restore", patches)
+	}
+	got = qeInitInventory(c, t)
+	if str(got, "spec", "smo", "url") != smoURL || str(got, "spec", "smo", "registrationEndpoint") != qeSMORegistrationEndpoint {
+		t.Errorf("SMO not restored after the nudge: %v", got.Object["spec"])
 	}
 }
 
@@ -413,5 +443,160 @@ func TestQEFindSpoke(t *testing.T) {
 	}
 	if _, err := QEFindSpoke(ctx, c, "absent", "", ""); err == nil {
 		t.Error("absent name: expected an error")
+	}
+}
+
+func TestQEInitMarksWhatItCreates(t *testing.T) {
+	ctx := context.Background()
+	c := qeInitHub(qeInventory("", "", ""), nil, qeInitSource(nil))
+	if _, err := QEInit(ctx, c, qeInitOpts()); err != nil {
+		t.Fatal(err)
+	}
+	ns, _ := c.Kube.CoreV1().Namespaces().Get(ctx, QEDefaultSMONamespace, metav1.GetOptions{})
+	deploy, _ := c.Kube.AppsV1().Deployments(QEDefaultSMONamespace).Get(ctx, qeMockSMODeployment, metav1.GetOptions{})
+	crb, _ := c.Kube.RbacV1().ClusterRoleBindings().Get(ctx, "oran-smo-server-rolebinding", metav1.GetOptions{})
+	bundle, _ := c.Kube.CoreV1().ConfigMaps(qeNS).Get(ctx, QESMOCABundle, metav1.GetOptions{})
+	route, _ := c.Dyn.Resource(kube.GVRRoute).Namespace(QEDefaultSMONamespace).Get(ctx, "oran-smo", metav1.GetOptions{})
+	for name, labels := range map[string]map[string]string{
+		"namespace": ns.GetLabels(), "deployment": deploy.GetLabels(), "binding": crb.GetLabels(),
+		"CA bundle": bundle.GetLabels(), "route": route.GetLabels(),
+	} {
+		if !qeIsOwned(labels) {
+			t.Errorf("%s not marked: %v", name, labels)
+		}
+	}
+	// The selector must not change, so existing deployments stay valid.
+	if _, has := deploy.Spec.Selector.MatchLabels[QEManagedByLabel]; has {
+		t.Error("the mark leaked into the Deployment selector")
+	}
+	inv := qeInitInventory(c, t)
+	if got := inv.GetAnnotations()[QERegisteredAnnotation]; got != "https://smo."+qeInitDomain {
+		t.Errorf("registration annotation = %q", got)
+	}
+}
+
+func TestQETeardownLeavesUnmarked(t *testing.T) {
+	ctx := context.Background()
+	old := qeSMOConditionWait
+	qeSMOConditionWait = 50 * time.Millisecond
+	t.Cleanup(func() { qeSMOConditionWait = old })
+
+	smoURL := "https://smo." + qeInitDomain
+	hub := func() *kube.Clients {
+		inv := qeInventory("cloud-1", smoURL, "True").(*unstructured.Unstructured)
+		_ = unstructured.SetNestedField(inv.Object, QESMOCABundle, "spec", "caBundleName")
+		return qeInitHub(inv, []runtime.Object{
+			&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: QEDefaultSMONamespace}},
+			&rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "oran-smo-token-reviewer-role"}},
+			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: QESMOCABundle, Namespace: qeNS}},
+		})
+	}
+
+	// Set up by someone else, or by qe init before it marked objects.
+	c := hub()
+	res, err := QETeardown(ctx, c, qeInitOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Action != ActionSkipped || !strings.Contains(res[0].Detail, "--force") {
+		t.Errorf("unmarked registration = %+v", res[0])
+	}
+	if str(qeInitInventory(c, t), "spec", "smo", "url") != smoURL {
+		t.Error("removed a registration qe init did not make")
+	}
+	if _, err := c.Kube.CoreV1().Namespaces().Get(ctx, QEDefaultSMONamespace, metav1.GetOptions{}); err != nil {
+		t.Errorf("deleted an unmarked namespace: %v", err)
+	}
+	if _, err := c.Kube.CoreV1().ConfigMaps(qeNS).Get(ctx, QESMOCABundle, metav1.GetOptions{}); err != nil {
+		t.Errorf("deleted the CA bundle the Inventory still names: %v", err)
+	}
+	for _, r := range res {
+		if r.Action == ActionDeleted {
+			t.Errorf("deleted %s %s without --force", r.Kind, r.Name)
+		}
+	}
+
+	// --force removes them.
+	c = hub()
+	force := qeInitOpts()
+	force.Force = true
+	if _, err := QETeardown(ctx, c, force); err != nil {
+		t.Fatal(err)
+	}
+	inv := qeInitInventory(c, t)
+	if str(inv, "spec", "smo", "url") != "" || str(inv, "spec", "caBundleName") != "" {
+		t.Errorf("--force left the registration: %v", inv.Object["spec"])
+	}
+	if _, err := c.Kube.CoreV1().Namespaces().Get(ctx, QEDefaultSMONamespace, metav1.GetOptions{}); err == nil {
+		t.Error("--force kept the namespace")
+	}
+	if _, err := c.Kube.CoreV1().ConfigMaps(qeNS).Get(ctx, QESMOCABundle, metav1.GetOptions{}); err == nil {
+		t.Error("--force kept the CA bundle")
+	}
+}
+
+func TestQEWaitNamespaceGone(t *testing.T) {
+	ctx := context.Background()
+	now := metav1.Now()
+	terminating := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: QEDefaultSMONamespace, DeletionTimestamp: &now, Finalizers: []string{"kubernetes"},
+	}}
+	c := kubetest.Clients([]runtime.Object{terminating})
+	err := qeWaitNamespaceGone(ctx, c, QEDefaultSMONamespace, 50*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "finish terminating") {
+		t.Errorf("terminating: %v", err)
+	}
+	active := kubetest.Clients([]runtime.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: QEDefaultSMONamespace}}})
+	if err := qeWaitNamespaceGone(ctx, active, QEDefaultSMONamespace, time.Second); err != nil {
+		t.Errorf("active: %v", err)
+	}
+	if err := qeWaitNamespaceGone(ctx, kubetest.Clients(nil), QEDefaultSMONamespace, time.Second); err != nil {
+		t.Errorf("absent: %v", err)
+	}
+}
+
+func TestQEInitWaitsForTerminatingNamespace(t *testing.T) {
+	ctx := context.Background()
+	old := qeSMOConditionWait
+	qeSMOConditionWait = 50 * time.Millisecond
+	t.Cleanup(func() { qeSMOConditionWait = old })
+
+	// Right after teardown: the namespace is terminating and still holds
+	// the old Deployment. init must not take it for an existing SMO.
+	now := metav1.Now()
+	c := qeInitHub(qeInventory("cloud-1", "", ""), []runtime.Object{
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+			Name: QEDefaultSMONamespace, DeletionTimestamp: &now, Finalizers: []string{"kubernetes"},
+		}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: qeMockSMODeployment, Namespace: QEDefaultSMONamespace}},
+	})
+	opts := qeInitOpts()
+	opts.SkipTemplate = true
+	res, err := QEInit(ctx, c, opts)
+	if err == nil || !strings.Contains(err.Error(), "finish terminating") {
+		t.Fatalf("expected to wait for the namespace, got %v (%s)", err, actions(res))
+	}
+	if str(qeInitInventory(c, t), "spec", "smo", "url") != "" {
+		t.Error("registered an SMO behind a terminating namespace")
+	}
+}
+
+func TestQEWaitDeploymentReady(t *testing.T) {
+	ctx := context.Background()
+	deploy := func(ready int32) *kube.Clients {
+		d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: qeMockSMODeployment, Namespace: QEDefaultSMONamespace}}
+		d.Status.ReadyReplicas = ready
+		return kubetest.Clients([]runtime.Object{d})
+	}
+	if err := qeWaitDeploymentReady(ctx, deploy(1), QEDefaultSMONamespace, time.Second); err != nil {
+		t.Errorf("ready: %v", err)
+	}
+	err := qeWaitDeploymentReady(ctx, deploy(0), QEDefaultSMONamespace, 50*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "to be ready") {
+		t.Errorf("not ready: %v", err)
+	}
+	err = qeWaitDeploymentReady(ctx, kubetest.Clients(nil), QEDefaultSMONamespace, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "reading deployment") {
+		t.Errorf("missing: %v", err)
 	}
 }
