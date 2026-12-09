@@ -61,6 +61,27 @@ func SaveTokenCache(path string, cache *TokenCache) error {
 	return nil
 }
 
+// Token lifetimes ocloud requests. The TokenRequest API refuses less than
+// MinTokenDuration; MaxTokenDuration keeps a typo from minting a bearer
+// token that lasts for years.
+const (
+	MinTokenDuration = 10 * time.Minute
+	MaxTokenDuration = 24 * time.Hour
+)
+
+// CheckTokenDuration validates a requested token lifetime. allowLong lifts
+// the MaxTokenDuration cap.
+func CheckTokenDuration(d time.Duration, allowLong bool) error {
+	switch {
+	case d < MinTokenDuration:
+		return fmt.Errorf("--duration %s is too short: the TokenRequest API needs at least %s", d, MinTokenDuration)
+	case d > MaxTokenDuration && !allowLong:
+		return fmt.Errorf("--duration %s is longer than %s: a bearer token that long is a standing credential; "+
+			"pass --allow-long-token if you mean it", d, MaxTokenDuration)
+	}
+	return nil
+}
+
 // ServiceAccountToken mints a token for a service account with the
 // TokenRequest API. audiences empty means the cluster's default audience;
 // 5.x services check per-service audiences.

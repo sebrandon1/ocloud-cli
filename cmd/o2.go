@@ -109,6 +109,7 @@ func newO2LoginCommand(opts *options) *cobra.Command {
 		serviceAccount string
 		audiences      []string
 		duration       time.Duration
+		allowLong      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "login",
@@ -134,6 +135,9 @@ shown in ` + "`hub info`" + `.`,
 				if err != nil {
 					return fmt.Errorf("--service-account: %w", err)
 				}
+				if err := o2.CheckTokenDuration(duration, allowLong); err != nil {
+					return err
+				}
 				clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 				if err != nil {
 					return err
@@ -158,7 +162,7 @@ shown in ` + "`hub info`" + `.`,
 	}
 	cmd.Flags().StringVar(&serviceAccount, "service-account", "", "namespace/name of a service account whose token to request")
 	cmd.Flags().StringArrayVar(&audiences, "audience", nil, "token audience (repeatable; default: what the hub's release expects)")
-	cmd.Flags().DurationVar(&duration, "duration", time.Hour, "how long the requested token lasts")
+	addTokenDurationFlags(cmd, &duration, &allowLong, time.Hour)
 	return cmd
 }
 
@@ -308,4 +312,13 @@ func newO2ResourceTypesCommand() *cobra.Command {
 			})
 		},
 	}
+}
+
+// addTokenDurationFlags registers --duration and --allow-long-token, which
+// o2.CheckTokenDuration validates, for the commands that mint tokens.
+func addTokenDurationFlags(cmd *cobra.Command, duration *time.Duration, allowLong *bool, def time.Duration) {
+	cmd.Flags().DurationVar(duration, "duration", def,
+		fmt.Sprintf("how long the token lasts (%s to %s)", o2.MinTokenDuration, o2.MaxTokenDuration))
+	cmd.Flags().BoolVar(allowLong, "allow-long-token", false,
+		fmt.Sprintf("allow a --duration over %s", o2.MaxTokenDuration))
 }
