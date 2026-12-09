@@ -461,6 +461,13 @@ type Power interface {
 	SetPower(ctx context.Context, resetType string) error
 }
 
+// How long PowerOff waits for a BMC to report Off, and how often it asks;
+// variables so tests need not wait.
+var (
+	powerOffInterval = 2 * time.Second
+	powerOffTimeout  = time.Minute
+)
+
 // PowerOff force-powers-off each target that is not already off.
 func PowerOff(ctx context.Context, targets []BMCTarget, connect func(BMCTarget) (Power, error), dryRun bool) ([]Result, error) {
 	var results []Result
@@ -485,7 +492,7 @@ func powerOffOne(ctx context.Context, bmc Power, dryRun bool) (Action, error) {
 	switch {
 	case err != nil:
 		return "", err
-	case strings.EqualFold(state, "Off"):
+	case isOff(state):
 		return ActionAlreadyOff, nil
 	case dryRun:
 		return Action("would power off (now " + state + ")"), nil
@@ -493,7 +500,34 @@ func powerOffOne(ctx context.Context, bmc Power, dryRun bool) (Action, error) {
 	if err := bmc.SetPower(ctx, "ForceOff"); err != nil {
 		return "", err
 	}
+	if err := waitPowerOff(ctx, bmc); err != nil {
+		return "", err
+	}
 	return ActionPowerOff, nil
+}
+
+// isOff reports whether a Redfish PowerState means the host is off.
+func isOff(state string) bool { return strings.EqualFold(state, "Off") }
+
+// waitPowerOff waits for the BMC to report Off: a reset is only accepted, not
+// done, when SetPower returns, and a host left on keeps holding the VIPs.
+func waitPowerOff(ctx context.Context, bmc Power) error {
+	ctx, cancel := context.WithTimeout(ctx, powerOffTimeout)
+	defer cancel()
+	last := ""
+	err := poll(ctx, powerOffInterval, "the BMC to report Off", func() (bool, error) {
+		state, err := bmc.PowerState(ctx)
+		if err != nil {
+			last = err.Error()
+			return false, nil
+		}
+		last = "power state " + state
+		return isOff(state), nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w (last: %s)", err, last)
+	}
+	return nil
 }
 
 // RedactAddress drops any credentials embedded in a BMC URL.

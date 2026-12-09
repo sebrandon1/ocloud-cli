@@ -483,11 +483,16 @@ type fakeBMC struct {
 	getErr error
 	setErr error
 	set    []string
+	// stuck accepts a reset and stays on.
+	stuck bool
 }
 
 func (f *fakeBMC) PowerState(context.Context) (string, error) { return f.state, f.getErr }
 func (f *fakeBMC) SetPower(_ context.Context, reset string) error {
 	f.set = append(f.set, reset)
+	if f.setErr == nil && !f.stuck {
+		f.state = "Off"
+	}
 	return f.setErr
 }
 
@@ -527,6 +532,41 @@ func TestPowerOff(t *testing.T) {
 	if err != nil || res[0].Action != "would power off (now On)" || len(dry.set) != 0 {
 		t.Errorf("dry run = %+v, %v", res, err)
 	}
+}
+
+func TestPowerOffUnconfirmed(t *testing.T) {
+	interval, timeout := powerOffInterval, powerOffTimeout
+	powerOffInterval, powerOffTimeout = time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { powerOffInterval, powerOffTimeout = interval, timeout })
+	connect := func(bmc Power) func(BMCTarget) (Power, error) {
+		return func(BMCTarget) (Power, error) { return bmc, nil }
+	}
+	targets := []BMCTarget{{Host: "x"}}
+
+	res, err := PowerOff(context.Background(), targets, connect(&fakeBMC{state: "On", stuck: true}), false)
+	if err == nil || !strings.Contains(err.Error(), "power state On") || res[0].Action != "failed" {
+		t.Errorf("stays on: %+v, %v", res, err)
+	}
+	// A BMC that stops answering after the reset is not a confirmation either.
+	if _, err := PowerOff(context.Background(), targets, connect(&silentBMC{}), false); err == nil ||
+		!strings.Contains(err.Error(), "unreachable") {
+		t.Errorf("silent: %v", err)
+	}
+}
+
+// silentBMC reports On until it is reset, then fails every read.
+type silentBMC struct{ reset bool }
+
+func (s *silentBMC) PowerState(context.Context) (string, error) {
+	if s.reset {
+		return "", errors.New("unreachable")
+	}
+	return "On", nil
+}
+
+func (s *silentBMC) SetPower(context.Context, string) error {
+	s.reset = true
+	return nil
 }
 
 func TestRedactAddress(t *testing.T) {
