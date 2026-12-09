@@ -129,7 +129,7 @@ ocloud hub inventory wait-ready
 ingress host, CA bundle, per-server settings, readiness and the status
 conditions. The spec only ever holds Secret *names*, never content.
 
-`set` patches only the fields given (`--smo-url`, `--oauth-client-secret`,
+`set` patches only the fields given (`--cloud-id`, `--smo-url`, `--oauth-client-secret`,
 `--ca-bundle-configmap`, `--ingress-host`) and prints each change first.
 `--dry-run` writes nothing.
 
@@ -584,14 +584,47 @@ detached).
 ## qe
 
 ```sh
-ocloud qe precheck --spoke-kubeconfig ./spoke.kubeconfig
-ocloud qe precheck --spoke-kubeconfig ./spoke.kubeconfig --print-env > oran.env
+ocloud qe init --wait                      # set the hub up for the suite
+ocloud qe precheck                         # check it
+ocloud qe env --dir ~/.config/ocloud/qe    # write the suite's inputs
+source ~/.config/ocloud/qe/oran.env
+make run-tests                             # in eco-gotests
+ocloud qe teardown                         # remove the mock SMO again
 ```
 
-`qe precheck` checks a hub for what the O-RAN suite in
+These commands run the O-RAN suite in
 [eco-gotests](https://github.com/rh-ecosystem-edge/eco-gotests/tree/main/tests/cnf/ran/oran)
-needs, and prints OK/WARN/FAIL. A failing check names the specs it breaks and
-how to fix it. It exits non-zero on any FAIL.
+against a lab hub and spoke without the QE CI setup.
+
+### qe init
+
+`qe init` adds what a lab hub is missing for the suite. Each step only creates
+what is missing and leaves what someone else configured alone, so running it
+again changes nothing:
+
+| Step | What it does | Skipped when | Flag |
+|---|---|---|---|
+| cloudID | Sets the Inventory `spec.cloudID` to a new UUID (or `--cloud-id`) | It is already set | `--skip-cloud-id` |
+| ClusterTemplate | Copies the newest template of the family to `<name>.<affix>-v1`, with its defaults ConfigMaps and without `templateId` | `-v1` exists, or the source is managed by Argo CD (add it to the Git repo instead) | `--skip-template`, `--from-template` |
+| mock SMO | Deploys the oran-mock-smo server, its RBAC, a serving-cert Service and the Route `<--smo-subdomain>.<apps domain>` in `--smo-namespace` | `oran-smo-server` already exists | `--skip-smo`, `--smo-image` |
+| SMO registration | Writes the router CA to ConfigMap `o2ims-smo-ca-bundle` and points the Inventory `spec.smo` at the mock SMO | The Inventory registers another SMO | `--skip-smo` |
+
+The mock SMO runs without OAuth (`USE_KUBERNETES_AUTH=false`). That matches
+an Inventory without `spec.smo.oauth`, which is what token mode needs, so
+Keycloak is not required. OAuth mode and spec 89915's OAuth path still need
+the QE setup from eco-ci-cd (`playbooks/ran/hub-sno-oran-setup.yml`).
+
+O-Cloud Manager registers with the SMO only while `SmoRegistrationCompleted`
+is not True. When the mock SMO was redeployed behind a URL that is already
+registered, `qe init` removes and restores `spec.smo` so the new mock hears
+the registration. `--wait` waits until the Inventory reports the mock SMO
+registered; `--dry-run` prints the plan without changing the hub.
+
+### qe precheck
+
+`qe precheck` checks a hub for what the suite needs, and prints OK/WARN/FAIL.
+A failing check names the specs it breaks and how to fix it. It exits
+non-zero on any FAIL.
 
 | Check | FAIL or WARN when | Specs it breaks |
 |---|---|---|
@@ -616,9 +649,38 @@ endpoint is `https://` plus the Inventory ingress host, or `--endpoint`.
 
 `--print-env` prints the suite's inputs as shell exports instead of the
 report: the kubeconfigs, `ECO_CNF_RAN_HUB_APPS_DOMAIN`, the template affix,
-the mock SMO namespace and subdomain. The token line is an `oc create token`
+the mock SMO namespace and subdomain. The token line is an `ocloud qe token`
 command, so no token is printed. `-o json` and `-o yaml` print the checks and
 the same values.
+
+### qe env
+
+`qe env --dir DIR` writes everything the suite reads, so a run needs no
+manual `oc` steps:
+
+| File | Suite input |
+|---|---|
+| `<spoke>.kubeconfig` | `KUBECONFIG`: the spoke's admin kubeconfig from the hub |
+| `provisioningrequest.yaml` | `ECO_CNF_RAN_PROVISIONING_REQUEST_PATH`: the spoke's ProvisioningRequest, reduced to its name and spec |
+| `oran.env` | The exports, with absolute paths so it can be sourced from any directory |
+
+The ProvisioningRequest is the only one for the suite's template family, or
+`--provisioning-request`; the spoke is its `clusterName`, or `--spoke`. The
+directory and files are mode 700/600, since the kubeconfig is cluster-admin.
+
+### qe token
+
+`qe token` prints a token for the test client (`--test-client`, 2 hours by
+default) with the audiences the hub's release expects. `oran.env` calls it,
+so each `source` mints a fresh token and none is stored.
+
+### qe teardown
+
+`qe teardown` removes what `qe init` deployed for the mock SMO: the Inventory
+`spec.smo` (only when it still points at the mock), the `o2ims-smo-ca-bundle`
+ConfigMap, the cluster roles and bindings, and the namespace. The cloudID and
+the `-v1` ClusterTemplate are kept: changing the cloudID changes the
+O-Cloud's global ID, and the template may be in use.
 
 ## nar
 

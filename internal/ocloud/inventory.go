@@ -107,6 +107,7 @@ func inventoryConditions(u *unstructured.Unstructured) []metav1.Condition {
 
 // InventoryChanges are the fields `hub inventory set` can change.
 type InventoryChanges struct {
+	CloudID           *string
 	SMOURL            *string
 	OAuthClientSecret *string
 	CABundleName      *string
@@ -115,7 +116,7 @@ type InventoryChanges struct {
 
 // IsEmpty reports whether no change was requested.
 func (c InventoryChanges) IsEmpty() bool {
-	return c.SMOURL == nil && c.OAuthClientSecret == nil && c.CABundleName == nil && c.IngressHost == nil
+	return c.CloudID == nil && c.SMOURL == nil && c.OAuthClientSecret == nil && c.CABundleName == nil && c.IngressHost == nil
 }
 
 // patch is the JSON merge patch for the changes.
@@ -132,6 +133,9 @@ func (c InventoryChanges) patch() map[string]any {
 		smo["oauth"] = oauth
 	}
 	spec := map[string]any{}
+	if c.CloudID != nil {
+		spec["cloudID"] = *c.CloudID
+	}
 	if len(smo) > 0 {
 		spec["smo"] = smo
 	}
@@ -155,6 +159,9 @@ func DiffChanges(inventory *unstructured.Unstructured, c InventoryChanges) []str
 		default:
 			diff = append(diff, fmt.Sprintf("~ change %s: %s -> %s", path, current, next))
 		}
+	}
+	if c.CloudID != nil {
+		add("spec.cloudID", str(inventory, "spec", "cloudID"), *c.CloudID)
 	}
 	if c.SMOURL != nil {
 		add("spec.smo.url", str(inventory, "spec", "smo", "url"), *c.SMOURL)

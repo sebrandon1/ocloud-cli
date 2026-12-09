@@ -2,6 +2,7 @@ package ocloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -182,7 +183,7 @@ func qeCheckCloudID(inventory *unstructured.Unstructured) Check {
 		return ok(what, id)
 	}
 	return fail(what, fmt.Sprintf("spec.cloudID is empty, so globalCloudId is the nil UUID and 89890 fails; "+
-		"set it with: oc patch inventory %s -n %s --type merge -p '{\"spec\":{\"cloudID\":\"'$(uuidgen)'\"}}'",
+		"run ocloud qe init, or ocloud hub inventory set --name %s -n %s --cloud-id $(uuidgen)",
 		inventory.GetName(), inventory.GetNamespace()))
 }
 
@@ -191,7 +192,8 @@ func qeCheckSMORegistration(inventory *unstructured.Unstructured) Check {
 	smoURL := str(inventory, "spec", "smo", "url")
 	if smoURL == "" {
 		return fail(what, "spec.smo.url is empty: O2 IMS rejects every subscription callback with "+
-			"400 callback URL validation failed, so 89880-89883, 89886, 89900, 89901 and the alarms specs fail")
+			"400 callback URL validation failed, so 89880-89883, 89886, 89900, 89901 and the alarms specs fail; "+
+			"ocloud qe init deploys a mock SMO and registers it")
 	}
 	cond := findCondition(inventory, qeSMORegistered)
 	if cond == nil {
@@ -209,7 +211,7 @@ func qeCheckMockSMO(ctx context.Context, c *kube.Clients, namespace, smoURL stri
 	deploy, err := c.Kube.AppsV1().Deployments(namespace).Get(ctx, qeMockSMODeployment, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return []Check{fail(what, "not deployed: the notification and alarms specs read its logs "+
-			"(the eco-ci-cd role oran_setup_mtls_oauth deploys it)")}
+			"(ocloud qe init deploys it, as does the eco-ci-cd role oran_setup_mtls_oauth)")}
 	}
 	if err != nil {
 		return []Check{fail(what, err.Error())}
@@ -293,79 +295,31 @@ func qeCheckKeycloak(ctx context.Context, c *kube.Clients) Check {
 	return ok(what, "imported: "+strings.Join(done, ", "))
 }
 
-// qeTemplate is one ClusterTemplate as the suite addresses it.
-type qeTemplate struct {
-	name, affix, version string
-	validated            bool
-}
-
 func qeCheckTemplates(ctx context.Context, c *kube.Clients, name, affix string) ([]Check, string, string) {
 	const what = "ClusterTemplate family"
-	list, err := c.Dyn.Resource(kube.GVRClusterTemplate).List(ctx, metav1.ListOptions{})
+	family, err := qeFindFamily(ctx, c, name, affix)
 	if err != nil {
-		return []Check{fail(what, err.Error())}, name, affix
+		status := fail
+		if errors.Is(err, errSeveralFamilies) {
+			status = warn
+		}
+		return []Check{status(what, err.Error()+"; template-inventory and provisioning specs need one")}, name, affix
 	}
-	var templates []qeTemplate
-	families := map[string]bool{}
-	for i := range list.Items {
-		t := &list.Items[i]
-		base := str(t, "spec", "name")
-		ns := t.GetNamespace()
-		famAffix, found := strings.CutPrefix(ns, base+"-")
-		if base == "" || !found {
-			continue
-		}
-		version, found := strings.CutPrefix(str(t, "spec", "version"), famAffix+"-")
-		if !found {
-			continue
-		}
-		templates = append(templates, qeTemplate{name: base, affix: famAffix, version: version,
-			validated: conditionStatus(t, qeTemplateValidated) == "True"})
-		if (name == "" || name == base) && (affix == "" || affix == famAffix) {
-			families[base+"/"+famAffix] = true
-		}
-	}
-	if name == "" || affix == "" {
-		switch len(families) {
-		case 0:
-			return []Check{fail(what, "no ClusterTemplate named <name>.<affix>-<version> in namespace <name>-<affix>; "+
-				"template-inventory and provisioning specs need one")}, name, affix
-		case 1:
-			for f := range families {
-				name, affix, _ = strings.Cut(f, "/")
-			}
-		default:
-			names := make([]string, 0, len(families))
-			for f := range families {
-				names = append(names, f)
-			}
-			sort.Strings(names)
-			return []Check{warn(what, "several families ("+strings.Join(names, ", ")+"): pass --template and --affix")},
-				name, affix
-		}
-	}
-
-	versions := map[string]bool{}
-	for _, t := range templates {
-		if t.name == name && t.affix == affix {
-			versions[t.version] = t.validated
-		}
-	}
-	full := func(v string) string { return fmt.Sprintf("%s.%s-%s", name, affix, v) }
 	var checks []Check
-	validated, found := versions[qeValidTemplate]
+	v1, found := family.versions[qeValidTemplate]
+	full := "ClusterTemplate " + family.full(qeValidTemplate)
 	switch {
 	case !found:
-		checks = append(checks, fail("ClusterTemplate "+full(qeValidTemplate), fmt.Sprintf(
-			"missing from %s-%s: 82941, 82942 and the provisioning specs pull it", name, affix)))
-	case !validated:
-		checks = append(checks, fail("ClusterTemplate "+full(qeValidTemplate), qeTemplateValidated+" is not True"))
+		checks = append(checks, fail(full, fmt.Sprintf(
+			"missing from %s: 82941, 82942 and the provisioning specs pull it", family.namespace)))
+	case !v1.validated:
+		checks = append(checks, fail(full, qeTemplateValidated+" is not True"))
 	default:
-		checks = append(checks, ok("ClusterTemplate "+full(qeValidTemplate), "validated"))
+		checks = append(checks, ok(full, "validated"))
 	}
 	var missing []string
 	for _, v := range QEProvisionTemplateVersions {
-		if _, found := versions[v]; !found {
+		if _, found := family.versions[v]; !found {
 			missing = append(missing, v)
 		}
 	}
@@ -376,7 +330,7 @@ func qeCheckTemplates(ctx context.Context, c *kube.Clients, name, affix string) 
 	} else {
 		checks = append(checks, ok("provisioning templates", "all present"))
 	}
-	return checks, name, affix
+	return checks, family.name, family.affix
 }
 
 func qeCheckAgents(ctx context.Context, c *kube.Clients) Check {

@@ -122,6 +122,17 @@ func TestInventoryChanges(t *testing.T) {
 	if d := DiffChanges(kubetest.Obj("v1", "Inventory", "ns", "x", nil), fresh); d[0] != "+ set spec.smo.url: https://first" {
 		t.Errorf("fresh diff = %v", d)
 	}
+	// cloudID is set at the top of the spec and patched alone.
+	cloud := InventoryChanges{CloudID: strptr("14bd0876-5d7a-417c-a6c0-63edd6a180e1")}
+	if cloud.IsEmpty() {
+		t.Error("a cloudID change is not empty")
+	}
+	if d := DiffChanges(inv, cloud); len(d) != 1 || d[0] != "~ change spec.cloudID: cloud-1 -> 14bd0876-5d7a-417c-a6c0-63edd6a180e1" {
+		t.Errorf("cloudID diff = %v", d)
+	}
+	if p := cloud.patch()["spec"].(map[string]any); len(p) != 1 || p["cloudID"] != *cloud.CloudID {
+		t.Errorf("cloudID patch = %v", p)
+	}
 	// The same value is no change.
 	same := InventoryChanges{SMOURL: strptr("https://smo.example.com"), CABundleName: strptr("o2ims-custom-ca-certs")}
 	if d := DiffChanges(inv, same); len(d) != 0 {

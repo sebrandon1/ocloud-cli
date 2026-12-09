@@ -26,6 +26,9 @@ func TestShellQuote(t *testing.T) {
 }
 
 func TestPrintQEEnv(t *testing.T) {
+	old := ocloudBinary
+	ocloudBinary = func() string { return "/bin/ocloud" }
+	t.Cleanup(func() { ocloudBinary = old })
 	cmd := &cobra.Command{}
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -42,7 +45,7 @@ func TestPrintQEEnv(t *testing.T) {
 		"export ECO_CNF_RAN_HUB_APPS_DOMAIN=apps.hub.example.com\n",
 		"export ECO_CNF_RAN_CLUSTER_TEMPLATE_AFFIX=v4-22\n",
 		"export ECO_CNF_RAN_MOCK_SMO_SUBDOMAIN=smo\n",
-		`create token test-client -n oran-o2ims --duration=2h)"`,
+		`export ECO_CNF_RAN_O2IMS_TOKEN="$(/bin/ocloud --kubeconfig '/k/hub config' qe token -n oran-o2ims)"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -50,5 +53,29 @@ func TestPrintQEEnv(t *testing.T) {
 	}
 	if strings.Contains(got, "eyJ") {
 		t.Error("printed a token value")
+	}
+}
+
+func TestQEEnvLinesOptional(t *testing.T) {
+	old := ocloudBinary
+	ocloudBinary = func() string { return "/bin/ocloud" }
+	t.Cleanup(func() { ocloudBinary = old })
+	got := strings.Join(qeEnvLines(qeEnvInputs{
+		hubContext: "hub", requestPath: "/d/pr.yaml",
+		env: ocloud.QEEnv{TestClient: "other"},
+	}), "\n")
+	for _, want := range []string{
+		"export ECO_CNF_RAN_PROVISIONING_REQUEST_PATH=/d/pr.yaml",
+		`"$(/bin/ocloud --context hub qe token --test-client other)"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "KUBECONFIG") {
+		t.Errorf("empty kubeconfigs exported:\n%s", got)
+	}
+	if lines := qeEnvLines(qeEnvInputs{}); len(lines) != 1 {
+		t.Errorf("no inputs = %v", lines)
 	}
 }
