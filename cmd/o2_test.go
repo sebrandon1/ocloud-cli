@@ -408,8 +408,10 @@ func TestO2AlarmAckAndConfig(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	var patches int
 	mux.HandleFunc("/O2ims_infrastructureMonitoring/v1/alarmServiceConfiguration", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch {
+			patches++
 			_, _ = w.Write([]byte(`{}`))
 			return
 		}
@@ -436,10 +438,26 @@ func TestO2AlarmAckAndConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := mustRun(t, "o2", "alarm-config", "set", "-f", patchFile, "--token-cache", cache, "--dry-run")
-	if !strings.Contains(out, "retentionPeriod") || !strings.Contains(out, "nested.maxBacklog") {
+	if !strings.Contains(out, "retentionPeriod") || !strings.Contains(out, "nested.maxBacklog") || strings.Contains(out, "same") {
 		t.Errorf("dry run:\n%s", out)
 	}
 	mustRun(t, "o2", "alarm-config", "set", "-f", patchFile, "--token-cache", cache)
+	if patches != 1 {
+		t.Errorf("patches = %d, want 1", patches)
+	}
+
+	// A file holding the current values, the YAML int against the JSON
+	// number included, changes nothing and sends no PATCH.
+	unchanged := filepath.Join(t.TempDir(), "unchanged.yaml")
+	if err := os.WriteFile(unchanged, []byte("retentionPeriod: 1d\nnested:\n  maxBacklog: 10\nsame: x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := mustRun(t, "o2", "alarm-config", "set", "-f", unchanged, "--token-cache", cache); strings.TrimSpace(out) != "unchanged" {
+		t.Errorf("unchanged:\n%s", out)
+	}
+	if patches != 1 {
+		t.Errorf("an unchanged file sent a PATCH")
+	}
 
 	if _, err := run(t, "o2", "alarm-config", "set", "-f", filepath.Join(t.TempDir(), "absent"), "--token-cache", cache); err == nil {
 		t.Error("absent patch file: expected an error")
@@ -479,5 +497,15 @@ func TestO2ServerNameFlag(t *testing.T) {
 	}
 	if _, err := run(t, "o2", "pools", "--endpoint", endpoint, "--o2-ca", caFile, "--o2-server-name", "wrong.example.net"); err == nil {
 		t.Error("wrong server name: expected a verification error")
+	}
+}
+
+func TestDiffMaps(t *testing.T) {
+	current := map[string]any{"n": float64(1), "s": "a", "gone": "x", "m": map[string]any{"k": float64(2)}}
+	patch := map[string]any{"n": 1, "s": "b", "gone": nil, "absent": nil, "m": map[string]any{"k": 2, "new": true}}
+	got := strings.Join(diffMaps("", current, patch), "\n")
+	want := "- remove gone: x\n~ set m.new: <nil> -> true\n~ set s: a -> b"
+	if got != want {
+		t.Errorf("diff:\n%s\nwant:\n%s", got, want)
 	}
 }

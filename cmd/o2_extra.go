@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
 func newO2ClustersCommand() *cobra.Command {
@@ -215,10 +216,14 @@ dry run prints what would change and writes nothing.`,
 				return err
 			}
 			diff := diffMaps("", current, patch)
+			if len(diff) == 0 {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "unchanged")
+				return nil
+			}
 			for _, line := range diff {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
 			}
-			if len(diff) == 0 || dryRun {
+			if dryRun {
 				return nil
 			}
 			return client.PatchAlarmServiceConfiguration(ctx, version, patch)
@@ -243,7 +248,8 @@ func loadYAMLMap(path string) (map[string]any, error) {
 	return out, nil
 }
 
-// diffMaps lists the leaf changes a merge patch would make.
+// diffMaps lists the leaf changes a merge patch would make. Leaves that
+// already hold the patched value are left out; a null removes a key.
 func diffMaps(prefix string, current, patch map[string]any) []string {
 	var out []string
 	for key, value := range patch {
@@ -251,16 +257,23 @@ func diffMaps(prefix string, current, patch map[string]any) []string {
 		if prefix != "" {
 			path = prefix + "." + key
 		}
-		if nested, ok := value.(map[string]any); ok {
-			child, _ := current[key].(map[string]any)
+		old, exists := current[key]
+		switch nested, isMap := value.(map[string]any); {
+		case value == nil:
+			if exists {
+				out = append(out, fmt.Sprintf("- remove %s: %v", path, old))
+			}
+		case isMap:
+			child, _ := old.(map[string]any)
 			out = append(out, diffMaps(path, child, nested)...)
-			continue
+		case !sameLeaf(old, value):
+			out = append(out, fmt.Sprintf("~ set %s: %v -> %v", path, old, value))
 		}
-		out = append(out, fmt.Sprintf("~ set %s: %v -> %v", path, current[key], value))
 	}
 	sort.Strings(out)
 	return out
 }
+
 func newO2SubscriptionsCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use:   "subscriptions",
@@ -394,4 +407,11 @@ func boolValue(b bool) string {
 		return "yes"
 	}
 	return "no"
+}
+
+// sameLeaf reports whether a patch leaf already holds the current value. A
+// value that cannot be compared counts as a change, so it is shown.
+func sameLeaf(current, patched any) bool {
+	same, err := ocloud.SameJSON(current, patched)
+	return err == nil && same
 }

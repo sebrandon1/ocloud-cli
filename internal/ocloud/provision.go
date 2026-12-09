@@ -217,7 +217,7 @@ func ApplyProvision(ctx context.Context, dyn dynamic.Interface, obj *unstructure
 	case err != nil:
 		return res, fmt.Errorf("reading ProvisioningRequest %s: %w", obj.GetName(), err)
 	}
-	same, err := sameJSON(existing.Object["spec"], obj.Object["spec"])
+	same, err := SameJSON(existing.Object["spec"], obj.Object["spec"])
 	if err != nil {
 		return res, err
 	}
@@ -228,9 +228,9 @@ func ApplyProvision(ctx context.Context, dyn dynamic.Interface, obj *unstructure
 	return res, nil
 }
 
-// sameJSON compares two values by their JSON encoding, so int64 from the
+// SameJSON compares two values by their JSON encoding, so int64 from the
 // API server equals float64 from a YAML file.
-func sameJSON(a, b any) (bool, error) {
+func SameJSON(a, b any) (bool, error) {
 	ja, err := roundTrip(a)
 	if err != nil {
 		return false, err
