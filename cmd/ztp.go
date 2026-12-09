@@ -103,6 +103,10 @@ git does not rebuild it, and delete the ClusterInstance and ManagedCluster.
 
 This destroys the cluster, so it needs --confirm. --dry-run shows the plan.
 
+When no Application is found for the ClusterInstance, teardown stops before
+changing anything. Name it with --argo-app or --argo-namespace, or pass
+--no-argo for a cluster GitOps does not manage.
+
 After teardown the Argo CD Application shows OutOfSync. That is expected; do
 not sync it.
 
@@ -132,6 +136,7 @@ Nothing is forced: the finalizers do the cleanup in their own order.`,
 	}
 	f := cmd.Flags()
 	f.BoolVar(&confirm, "confirm", false, "confirm tearing down the cluster")
+	f.BoolVar(&topts.NoArgo, "no-argo", false, "delete although no Argo CD Application manages the cluster")
 	f.BoolVar(&topts.DryRun, "dry-run", false, "show the plan without changing anything")
 	f.BoolVar(&topts.Wait, "wait", false, "wait until the BareMetalHosts, ManagedCluster and namespace are gone")
 	f.DurationVar(&topts.Interval, "interval", 10*time.Second, "how often --wait polls")

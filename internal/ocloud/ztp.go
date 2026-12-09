@@ -297,7 +297,10 @@ type TeardownOptions struct {
 	ArgoNamespace string
 	// Apps are the Argo CD Applications whose sync to turn off; empty means
 	// every Application that manages the ClusterInstance.
-	Apps     []string
+	Apps []string
+	// NoArgo says no Application manages the cluster, so deleting it without
+	// turning off any sync is safe.
+	NoArgo   bool
 	DryRun   bool
 	Wait     bool
 	Interval time.Duration
@@ -314,6 +317,11 @@ func TeardownZTP(ctx context.Context, c *kube.Clients, cluster string, opts Tear
 	if len(apps) == 0 {
 		var err error
 		if apps, err = ManagingApps(ctx, dyn, opts.ArgoNamespace, cluster); err != nil {
+			return nil, err
+		}
+	}
+	if len(apps) == 0 && !opts.NoArgo {
+		if err := checkUnmanaged(ctx, dyn, opts.ArgoNamespace, cluster); err != nil {
 			return nil, err
 		}
 	}
@@ -344,6 +352,21 @@ func TeardownZTP(ctx context.Context, c *kube.Clients, cluster string, opts Tear
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
 	return results, waitTornDown(ctx, c, cluster, opts.Interval, report)
+}
+
+// checkUnmanaged refuses to go on when the ClusterInstance still exists and
+// no Application was found for it: GitOps would rebuild what teardown deletes.
+// A re-run after the ClusterInstance is gone has nothing left to protect.
+func checkUnmanaged(ctx context.Context, dyn dynamic.Interface, argoNamespace, cluster string) error {
+	_, err := dyn.Resource(kube.GVRClusterInstance).Namespace(cluster).Get(ctx, cluster, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return fmt.Errorf("reading ClusterInstance %s/%s: %w", cluster, cluster, err)
+	}
+	return fmt.Errorf("no Argo CD Application in %s manages ClusterInstance %s/%s, so git may rebuild it: "+
+		"pass --argo-app or --argo-namespace, or --no-argo if nothing manages it", argoNamespace, cluster, cluster)
 }
 
 func disableSync(ctx context.Context, dyn dynamic.Interface, ns, app string, dryRun bool) (Result, error) {

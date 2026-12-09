@@ -493,7 +493,7 @@ ocloud ztp restore <cluster> --backup ./backup
 | Command | What it does |
 |---|---|
 | `backup` | Saves the ClusterInstance, its pull and BMC Secrets, the BareMetalHosts, the ManagedCluster and the Argo CD Applications that manage the cluster (auto-detected, or `--argo-app`). Files are mode 600 in a mode 700 directory; they hold credentials, so keep them out of git. Exits non-zero, after writing what it read, when a node's BMC address or credentials are missing: do not tear down then. |
-| `teardown` | Turns off Argo CD auto-sync and checks it stayed off, then deletes the ClusterInstance and ManagedCluster. Needs `--confirm`. Nothing is forced. The Application then shows `OutOfSync`: expected, do not sync it. |
+| `teardown` | Turns off Argo CD auto-sync and checks it stayed off, then deletes the ClusterInstance and ManagedCluster. Needs `--confirm`. Stops, even with `--dry-run`, when no Application is found for an existing ClusterInstance; `--no-argo` says none manages it. Nothing is forced. The Application then shows `OutOfSync`: expected, do not sync it. |
 | `power-off` | Force-off every node of the backed-up cluster through its BMC (`ComputerSystem.Reset` `ForceOff`). Touches only those systems, since a shared endpoint such as sushy-tools may serve other labs. Needs `--confirm`. |
 | `restore` | Puts back the sync policy from the backup, so git rebuilds the spoke. `--automated` fills in automated sync with prune and self-heal for a backup taken after sync was already off. |
 
