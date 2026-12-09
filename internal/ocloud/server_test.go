@@ -467,3 +467,79 @@ func TestCheckBMCConflictErrors(t *testing.T) {
 		t.Errorf("junk address err = %v", err)
 	}
 }
+
+func TestAddServersNetworkDataFormatting(t *testing.T) {
+	cfg, err := LoadLab(writeServerLab(t))
+	if err != nil {
+		t.Fatalf("LoadLab: %v", err)
+	}
+	want, err := cfg.Servers[0].Network.nmstate("ens3f0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same document with other key order, indentation and a comment.
+	const reformatted = `# written by hand
+routes:
+    config:
+        - {table-id: 254, next-hop-interface: ens3f0, next-hop-address: 192.0.2.1, destination: 0.0.0.0/0}
+dns-resolver: {config: {server: ["192.0.2.2"]}}
+interfaces:
+    - state: up
+      type: ethernet
+      name: ens3f0
+      ipv6: {enabled: false}
+      ipv4: {dhcp: false, enabled: true, address: [{prefix-length: 24, ip: 192.0.2.10}]}
+`
+	cases := map[string]struct {
+		stored string
+		same   bool
+	}{
+		"formatting only": {reformatted, true},
+		"other address":   {strings.Replace(reformatted, "ip: 192.0.2.10", "ip: 192.0.2.11", 1), false},
+		"not YAML":        {"interfaces: [", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			c := kubetest.Clients(nil)
+			if _, err := AddServers(ctx, c, cfg, nil, false); err != nil {
+				t.Fatalf("AddServers: %v", err)
+			}
+			secrets := c.Kube.CoreV1().Secrets("example-pool")
+			secret, err := secrets.Get(ctx, "network-data-example-server-1", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			secret.Data = map[string][]byte{"nmstate": []byte(tc.stored)}
+			if _, err := secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, dryRun := range []bool{true, false} {
+				wantAction, wantData := "unchanged", tc.stored
+				if !tc.same {
+					wantAction = "would update"
+					if !dryRun {
+						wantAction, wantData = "updated", want
+					}
+				}
+				results, err := AddServers(ctx, c, cfg, nil, dryRun)
+				if err != nil {
+					t.Fatalf("AddServers: %v", err)
+				}
+				for _, r := range results {
+					if r.Name == secret.Name && string(r.Action) != wantAction {
+						t.Errorf("dryRun=%v: action = %q, want %q", dryRun, r.Action, wantAction)
+					}
+				}
+				got, err := secrets.Get(ctx, secret.Name, metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got.Data["nmstate"]) != wantData {
+					t.Errorf("dryRun=%v: stored nmstate =\n%s", dryRun, got.Data["nmstate"])
+				}
+			}
+		})
+	}
+}
