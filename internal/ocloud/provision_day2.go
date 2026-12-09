@@ -193,55 +193,60 @@ func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, id, version st
 	return diff, "updated", nil
 }
 
-// ChangeHardwareProfile sets the hardware profile of one node group's
-// AllocatedNodes. It returns the diff and the nodes in it.
-func ChangeHardwareProfile(ctx context.Context, c *kube.Clients, id, group, profile string, dryRun bool) ([]string, []types.NamespacedName, string, error) {
-	nodes, err := ListAllocatedNodes(ctx, c.Dyn, id)
+// ChangeHardwareProfile sets a node group's hardware profile on the request,
+// in templateParameters.hwMgmtParameters, which is where O-Cloud Manager reads
+// it: an AllocatedNode changed by hand is reverted or ignored. Other node
+// groups and settings are kept.
+func ChangeHardwareProfile(ctx context.Context, dyn dynamic.Interface, id, group, profile string, dryRun bool) ([]string, []string, string, error) {
+	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
+	}
+	if _, err := GetHardwareProfile(ctx, dyn, profile); err != nil {
+		return nil, nil, "", err
+	}
+	ct, err := FindTemplate(ctx, dyn, str(pr, "spec", "templateName"), str(pr, "spec", "templateVersion"))
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if _, err := GetHardwareProfile(ctx, c.Dyn, profile); err != nil {
-		return nil, nil, "", err
+	defaults, _, _ := unstructured.NestedSlice(ct.Object, "spec", "templateDefaults", "hwMgmtDefaults", "nodeGroupData")
+	given, _, _ := unstructured.NestedSlice(pr.Object, "spec", "templateParameters", "hwMgmtParameters", "nodeGroupData")
+	inDefaults, inRequest := nodeGroup(defaults, group), nodeGroup(given, group)
+	if inDefaults == nil && inRequest == nil {
+		return nil, nil, "", fmt.Errorf("ProvisioningRequest %s has no node group %q", id, group)
 	}
-	var targets []AllocatedNodeInfo
-	for _, n := range nodes {
-		if n.Group == group {
-			targets = append(targets, n)
-		}
+	current, _ := inRequest["hwProfile"].(string)
+	if current == "" {
+		current, _ = inDefaults["hwProfile"].(string)
 	}
-	if len(targets) == 0 {
-		return nil, nil, "", fmt.Errorf("ProvisioningRequest %s has no nodes in group %q", id, group)
-	}
-	var diff []string
-	var changed []types.NamespacedName
-	for _, n := range targets {
-		an, err := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace(n.Namespace).Get(ctx, n.Name, metav1.GetOptions{})
-		if err != nil {
-			return nil, nil, "", fmt.Errorf("reading AllocatedNode %s: %w", n.Name, err)
-		}
-		current := str(an, "spec", "hwProfile")
-		if current == profile {
-			continue
-		}
-		diff = append(diff, fmt.Sprintf("~ change spec.hwProfile of AllocatedNode %s: %s -> %s", n.Name, dashValue(current), profile))
-		changed = append(changed, types.NamespacedName{Namespace: n.Namespace, Name: n.Name})
-	}
-	if len(diff) == 0 {
+	if current == profile {
 		return nil, nil, "unchanged", nil
 	}
-	if dryRun {
-		return diff, changed, "would update", nil
+	if inRequest == nil {
+		inRequest = map[string]any{"name": group}
+		given = append(given, inRequest)
 	}
-	for _, ref := range changed {
-		patch, err := json.Marshal(map[string]any{"spec": map[string]any{"hwProfile": profile}})
-		if err != nil {
-			return diff, changed, "", err
-		}
-		if _, err := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace(ref.Namespace).Patch(ctx, ref.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-			return diff, changed, "", fmt.Errorf("patching AllocatedNode %s: %w", ref, err)
+	inRequest["hwProfile"] = profile
+	return UpdateProvision(ctx, dyn, id, map[string]any{"hwMgmtParameters": map[string]any{"nodeGroupData": given}}, dryRun)
+}
+
+// nodeGroup returns the entry of a nodeGroupData list with this name.
+func nodeGroup(list []any, name string) map[string]any {
+	for _, item := range list {
+		if m, ok := item.(map[string]any); ok && m["name"] == name {
+			return m
 		}
 	}
-	return diff, changed, "updated", nil
+	return nil
+}
+
+const conditionHardwareConfigured = "HardwareConfigured"
+
+// HardwareConfigured reports whether O-Cloud Manager says the request's
+// hardware settings are applied.
+func HardwareConfigured(pr *unstructured.Unstructured) bool {
+	c := findCondition(pr, conditionHardwareConfigured)
+	return c != nil && c["status"] == string(metav1.ConditionTrue)
 }
 
 // ConditionTransitions records when each condition last changed.
@@ -262,53 +267,12 @@ func ConditionTransitions(u *unstructured.Unstructured) map[string]time.Time {
 	return out
 }
 
-// WaitCondition waits until condType reports True on a condition that
-// changed after `after`. A False with reason Failed ends the wait with an
-// error.
-func WaitCondition(ctx context.Context, get func(context.Context) (*unstructured.Unstructured, error), what, condType string, after time.Time, interval, timeout time.Duration, report func(string)) (Condition, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	last := ""
-	for {
-		u, err := get(ctx)
-		if err != nil {
-			return Condition{}, err
-		}
-		if c := findCondition(u, condType); c != nil {
-			cond := Condition{}
-			cond.Type, _ = c["type"].(string)
-			cond.Status, _ = c["status"].(string)
-			cond.Reason, _ = c["reason"].(string)
-			cond.Message, _ = c["message"].(string)
-			line := cond.Status + " " + cond.Reason
-			if line != last {
-				report(line)
-				last = line
-			}
-			if ts, _ := c["lastTransitionTime"].(string); ts != "" {
-				if t, err := time.Parse(time.RFC3339, ts); err == nil && !t.Before(after) {
-					if cond.Status == string(metav1.ConditionTrue) {
-						return cond, nil
-					}
-					if cond.Reason == reasonFailed {
-						return cond, fmt.Errorf("%s failed: %s", what, cond.Message)
-					}
-				}
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return Condition{}, fmt.Errorf("timed out waiting for %s (%s)", what, condType)
-		case <-time.After(interval):
-		}
-	}
-}
-
 // WaitRequest waits until O-Cloud Manager has finished with a request's
 // current spec: it has seen that generation and reports it fulfilled or failed.
+// done, when set, must also hold for the fulfilled request.
 // Condition times cannot tell: a condition that stays True keeps its old
 // lastTransitionTime.
-func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.Unstructured, error), what string, interval, timeout time.Duration, report func(string)) error {
+func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.Unstructured, error), what string, done func(*unstructured.Unstructured) bool, interval, timeout time.Duration, report func(string)) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	last := ""
@@ -332,7 +296,7 @@ func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.U
 		if seen && phase == PhaseFailed {
 			return false, fmt.Errorf("%s failed: %s", what, details)
 		}
-		return seen && phase == PhaseFulfilled, nil
+		return seen && phase == PhaseFulfilled && (done == nil || done(u)), nil
 	})
 }
 
@@ -340,12 +304,5 @@ func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.U
 func ProvisionGetter(dyn dynamic.Interface, id string) func(context.Context) (*unstructured.Unstructured, error) {
 	return func(ctx context.Context) (*unstructured.Unstructured, error) {
 		return dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
-	}
-}
-
-// NodeGetter reads one AllocatedNode.
-func NodeGetter(dyn dynamic.Interface, ns, name string) func(context.Context) (*unstructured.Unstructured, error) {
-	return func(ctx context.Context) (*unstructured.Unstructured, error) {
-		return dyn.Resource(kube.GVRAllocatedNode).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
 	}
 }

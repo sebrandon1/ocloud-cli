@@ -475,16 +475,16 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile exa
   request's ClusterTemplate before patching, also with `--dry-run`.
 - **`upgrade`** moves `spec.templateVersion` to another ClusterTemplate
   version, which must exist and be validated.
-- **`hwprofile-change`** does not change the hardware yet
-  ([#91](https://github.com/sebrandon1/ocloud-cli/issues/91)): it sets
-  `spec.hwProfile` on each AllocatedNode of the node group, which O-Cloud
-  Manager does not act on. Set `hwMgmtParameters` with `update` instead, as in
-  the [walkthrough](walkthrough-sno.md#6-day-2-optional).
+- **`hwprofile-change`** sets the node group's `hwProfile` in the request's
+  `templateParameters.hwMgmtParameters.nodeGroupData`, keeping the other
+  entries, and checks the result against the schema. O-Cloud Manager then
+  applies the profile's BIOS settings and firmware, which reboots the nodes.
 
 Every command takes `--dry-run`, which prints the diff and writes nothing.
-With `--watch`, `update` and `upgrade` wait until O-Cloud Manager has seen the
-change (`status.observedGeneration`) and reports the request `fulfilled`, and
-exit non-zero if it reports `failed`.
+With `--watch`, they wait until O-Cloud Manager has seen the change
+(`status.observedGeneration`) and reports the request `fulfilled`
+(`hwprofile-change` also waits for `HardwareConfigured`), and exit non-zero if
+it reports `failed`.
 
 ## ztp
 

@@ -8,11 +8,9 @@ import (
 	"testing"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -210,71 +208,89 @@ func TestUpgradeProvision(t *testing.T) {
 	}
 }
 
+// hwHub is a request whose template has controller and worker groups.
+func hwHub(t *testing.T, params map[string]any) *kube.Clients {
+	t.Helper()
+	pr := provisioningRequest(prUUID, PhaseFulfilled)
+	if err := unstructured.SetNestedMap(pr.Object, params, "spec", "templateParameters"); err != nil {
+		t.Fatal(err)
+	}
+	ct := clusterTemplate("True", nil)
+	if err := unstructured.SetNestedSlice(ct.Object, []any{
+		map[string]any{"name": "controller", "role": "master", "hwProfile": "p1"},
+		map[string]any{"name": "worker", "role": "worker"},
+	}, "spec", "templateDefaults", "hwMgmtDefaults", "nodeGroupData"); err != nil {
+		t.Fatal(err)
+	}
+	return kubetest.Clients(nil, pr, ct, hwProfileObj("p1"), hwProfileObj("p2"))
+}
+
 func TestChangeHardwareProfile(t *testing.T) {
 	ctx := context.Background()
-	profile := hwProfileObj("p1")
-	an := allocatedObj("node-a", prUUID, "pool", "host-a")
-	_ = unstructured.SetNestedField(an.Object, "controller", "spec", "groupName")
-	worker := allocatedObj("node-w", prUUID, "pool", "host-w")
-	_ = unstructured.SetNestedField(worker.Object, "worker", "spec", "groupName")
-	c := kubetest.Clients(nil, profile, an, worker)
-	c.Dyn.(*dynfake.FakeDynamicClient).PrependReactor("list", "allocatednodes", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return false, nil, nil
-	})
+	c := hwHub(t, map[string]any{"nodeClusterName": "a", "hwMgmtParameters": map[string]any{
+		"hardwareProvisioningTimeout": "90m",
+		"nodeGroupData":               []any{map[string]any{"name": "worker", "hwProfile": "p1"}},
+	}})
+	params := func() map[string]any {
+		pr, err := c.Dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, prUUID, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _, _ := unstructured.NestedMap(pr.Object, "spec", "templateParameters", "hwMgmtParameters")
+		return m
+	}
 
-	diff, nodes, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", true)
-	if err != nil || action != "would update" || len(diff) != 1 || !strings.Contains(diff[0], "node-a") {
+	// The template default already is p1.
+	if _, _, action, err := ChangeHardwareProfile(ctx, c.Dyn, prUUID, "controller", "p1", false); err != nil || action != "unchanged" {
+		t.Errorf("default = %q %v", action, err)
+	}
+	diff, _, action, err := ChangeHardwareProfile(ctx, c.Dyn, prUUID, "controller", "p2", true)
+	if err != nil || action != "would update" || len(diff) != 2 {
 		t.Fatalf("dry run = %v %q %v", diff, action, err)
 	}
-	// The watch looks the nodes up by namespace and name.
-	if len(nodes) != 1 || nodes[0].Namespace == "" || nodes[0].Name == "" {
-		t.Errorf("nodes = %v", nodes)
+	if _, _, action, err = ChangeHardwareProfile(ctx, c.Dyn, prUUID, "controller", "p2", false); err != nil || action != "updated" {
+		t.Fatalf("add group = %q %v", action, err)
 	}
-	if _, _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "updated" {
-		t.Fatalf("update = %q %v", action, err)
+	if _, _, action, err = ChangeHardwareProfile(ctx, c.Dyn, prUUID, "worker", "p2", false); err != nil || action != "updated" {
+		t.Fatalf("change group = %q %v", action, err)
 	}
-	got, _ := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(ctx, "node-a", metav1.GetOptions{})
-	if str(got, "spec", "hwProfile") != "p1" {
-		t.Errorf("hwProfile = %q", str(got, "spec", "hwProfile"))
-	}
-	if _, _, action, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "p1", false); err != nil || action != "unchanged" {
-		t.Errorf("unchanged = %q %v", action, err)
-	}
-	if _, _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "absent", "p1", true); err == nil || !strings.Contains(err.Error(), "no nodes in group") {
-		t.Errorf("no group: %v", err)
-	}
-	if _, _, _, err := ChangeHardwareProfile(ctx, c, prUUID, "controller", "absent", true); err == nil || !strings.Contains(err.Error(), "no HardwareProfile") {
-		t.Errorf("no profile: %v", err)
-	}
-	failing := kubetest.Clients(nil, profile)
-	breakList(t, failing, "allocatednodes")
-	if _, _, _, err := ChangeHardwareProfile(ctx, failing, prUUID, "controller", "p1", true); err == nil {
-		t.Error("list error: expected an error")
+	got := params()
+	list, _ := got["nodeGroupData"].([]any)
+	if got["hardwareProvisioningTimeout"] != "90m" || len(list) != 2 ||
+		nodeGroup(list, "controller")["hwProfile"] != "p2" || nodeGroup(list, "worker")["hwProfile"] != "p2" {
+		t.Errorf("hwMgmtParameters = %v", got)
 	}
 
-	// A node that cannot be read, and a patch that fails.
-	broken := kubetest.Clients(nil, profile, an2Obj())
-	bd := broken.Dyn.(*dynfake.FakeDynamicClient)
-	bd.PrependReactor("get", "allocatednodes", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "allocatednodes"}, "", nil)
-	})
-	if _, _, _, err := ChangeHardwareProfile(ctx, broken, prUUID, "controller", "p1", true); err == nil {
-		t.Error("get error: expected an error")
+	for want, args := range map[string][2]string{
+		"no node group":      {"absent", "p1"},
+		"no HardwareProfile": {"controller", "absent"},
+	} {
+		if _, _, _, err := ChangeHardwareProfile(ctx, c.Dyn, prUUID, args[0], args[1], true); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
 	}
-	deny := kubetest.Clients(nil, profile, an2Obj())
-	dd := deny.Dyn.(*dynfake.FakeDynamicClient)
-	dd.PrependReactor("patch", "allocatednodes", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("denied")
-	})
-	if _, _, _, err := ChangeHardwareProfile(ctx, deny, prUUID, "controller", "p1", false); err == nil {
-		t.Error("patch error: expected an error")
+	if _, _, _, err := ChangeHardwareProfile(ctx, c.Dyn, "absent", "controller", "p2", true); err == nil {
+		t.Error("absent request: expected an error")
+	}
+	noTemplate := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled), hwProfileObj("p2"))
+	if _, _, _, err := ChangeHardwareProfile(ctx, noTemplate.Dyn, prUUID, "controller", "p2", true); err == nil ||
+		!strings.Contains(err.Error(), "no ClusterTemplate") {
+		t.Errorf("no template: %v", err)
 	}
 }
 
-func an2Obj() *unstructured.Unstructured {
-	an := allocatedObj("node-a", prUUID, "pool", "host-a")
-	_ = unstructured.SetNestedField(an.Object, "controller", "spec", "groupName")
-	return an
+func TestHardwareConfigured(t *testing.T) {
+	pr := provisioningRequest(prUUID, PhaseFulfilled)
+	if HardwareConfigured(pr) {
+		t.Error("no condition")
+	}
+	if err := unstructured.SetNestedSlice(pr.Object, []any{map[string]any{"type": "HardwareConfigured", "status": "True"}},
+		"status", "conditions"); err != nil {
+		t.Fatal(err)
+	}
+	if !HardwareConfigured(pr) {
+		t.Error("True condition")
+	}
 }
 
 func TestWaitRequest(t *testing.T) {
@@ -292,7 +308,7 @@ func TestWaitRequest(t *testing.T) {
 		var lines []string
 		err := WaitRequest(ctx, func(context.Context) (*unstructured.Unstructured, error) {
 			return states[min(int(n.Add(1))-1, len(states)-1)], nil
-		}, "request", time.Millisecond, timeout, func(l string) { lines = append(lines, l) })
+		}, "request", nil, time.Millisecond, timeout, func(l string) { lines = append(lines, l) })
 		return lines, err
 	}
 
@@ -308,61 +324,8 @@ func TestWaitRequest(t *testing.T) {
 		t.Errorf("failed: %v", err)
 	}
 	if err := WaitRequest(ctx, func(context.Context) (*unstructured.Unstructured, error) { return nil, errors.New("boom") },
-		"request", time.Millisecond, time.Second, func(string) {}); err == nil {
+		"request", nil, time.Millisecond, time.Second, func(string) {}); err == nil {
 		t.Error("get error: expected an error")
-	}
-}
-
-func TestWaitCondition(t *testing.T) {
-	ctx := context.Background()
-	now := time.Now()
-	after := now.Add(-time.Minute)
-	seq := func(conditions ...map[string]any) func(context.Context) (*unstructured.Unstructured, error) {
-		var n atomic.Int32
-		return func(context.Context) (*unstructured.Unstructured, error) {
-			i := min(int(n.Add(1))-1, len(conditions)-1)
-			u := kubetest.Obj("v1", "X", "", "x", nil)
-			_ = unstructured.SetNestedField(u.Object, []any{conditions[i]}, "status", "conditions")
-			return u, nil
-		}
-	}
-	cond := func(status, reason string, at time.Time) map[string]any {
-		return map[string]any{"type": "UpgradeCompleted", "status": status, "reason": reason,
-			"message": reason + " message", "lastTransitionTime": at.Format(time.RFC3339)}
-	}
-	var lines []string
-	report := func(l string) { lines = append(lines, l) }
-
-	// In progress, then completed.
-	c, err := WaitCondition(ctx, seq(cond("False", "Progressing", after), cond("True", "Completed", now)),
-		"upgrade", "UpgradeCompleted", after, time.Millisecond, time.Second, report)
-	if err != nil || c.Status != "True" || len(lines) != 2 {
-		t.Errorf("completed = %+v, %v, %v", c, lines, err)
-	}
-	// A stale True (before the change) is not the answer.
-	_, err = WaitCondition(ctx, seq(cond("True", "Completed", after.Add(-time.Hour))),
-		"upgrade", "UpgradeCompleted", after, time.Millisecond, 20*time.Millisecond, report)
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
-		t.Errorf("stale = %v", err)
-	}
-	// Failed ends the wait.
-	_, err = WaitCondition(ctx, seq(cond("False", "Failed", now)), "upgrade", "UpgradeCompleted", after,
-		time.Millisecond, time.Second, report)
-	if err == nil || !strings.Contains(err.Error(), "upgrade failed") {
-		t.Errorf("failed = %v", err)
-	}
-	// A condition without a timestamp is never an answer.
-	noTime := cond("True", "Completed", now)
-	delete(noTime, "lastTransitionTime")
-	_, err = WaitCondition(ctx, seq(noTime), "upgrade", "UpgradeCompleted", after, time.Millisecond, 20*time.Millisecond, report)
-	if err == nil {
-		t.Error("no timestamp: expected an error")
-	}
-	// The getter can fail.
-	if _, err := WaitCondition(ctx, func(context.Context) (*unstructured.Unstructured, error) {
-		return nil, errors.New("boom")
-	}, "upgrade", "UpgradeCompleted", after, time.Millisecond, time.Second, report); err == nil {
-		t.Error("getter: expected an error")
 	}
 }
 
@@ -383,11 +346,6 @@ func TestProvisionGetter(t *testing.T) {
 	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled))
 	if u, err := ProvisionGetter(c.Dyn, prUUID)(context.Background()); err != nil || u.GetName() != prUUID {
 		t.Errorf("getter = %v, %v", u, err)
-	}
-	an := an2Obj()
-	c2 := kubetest.Clients(nil, an)
-	if u, err := NodeGetter(c2.Dyn, "oran-o2ims", "node-a")(context.Background()); err != nil || u.GetName() != "node-a" {
-		t.Errorf("node getter = %v, %v", u, err)
 	}
 }
 
@@ -415,11 +373,5 @@ func TestDay2PatchErrors(t *testing.T) {
 	deny(c2, "provisioningrequests")
 	if _, _, err := UpgradeProvision(ctx, c2.Dyn, prUUID, "v2", false); err == nil {
 		t.Error("upgrade patch: expected an error")
-	}
-	an := an2Obj()
-	c3 := kubetest.Clients(nil, hwProfileObj("p1"), an)
-	deny(c3, "allocatednodes")
-	if _, _, _, err := ChangeHardwareProfile(ctx, c3, prUUID, "controller", "p1", false); err == nil {
-		t.Error("node patch: expected an error")
 	}
 }

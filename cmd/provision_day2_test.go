@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -110,7 +109,10 @@ func TestProvisionUpgrade(t *testing.T) {
 func templateObject() runtime.Object {
 	return kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v1", map[string]any{
 		"spec": map[string]any{"name": "example", "version": "v1", "release": "4.22.1",
-			"templateParameterSchema": map[string]any{"type": "object"}},
+			"templateParameterSchema": map[string]any{"type": "object"},
+			"templateDefaults": map[string]any{"hwMgmtDefaults": map[string]any{"nodeGroupData": []any{
+				map[string]any{"name": "controller", "role": "master"},
+			}}}},
 		"status": map[string]any{"conditions": []any{map[string]any{
 			"type": "ClusterTemplateValidated", "status": "True", "reason": "Completed",
 		}}},
@@ -120,57 +122,30 @@ func templateObject() runtime.Object {
 func TestProvisionHWProfileChange(t *testing.T) {
 	c := day2Hub()
 	useClients(t, c)
-	out := mustRun(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1", "--dry-run")
-	if !strings.Contains(out, "spec.hwProfile of AllocatedNode node-a") {
-		t.Errorf("diff:\n%s", out)
+	profile := func() string {
+		pr, err := c.Dyn.Resource(kube.GVRProvisioningRequest).Get(context.Background(), testUUID, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, _, _ := unstructured.NestedSlice(pr.Object, "spec", "templateParameters", "hwMgmtParameters", "nodeGroupData")
+		if len(list) != 1 {
+			return ""
+		}
+		group, _ := list[0].(map[string]any)
+		name, _ := group["hwProfile"].(string)
+		return name
 	}
-	an, _ := c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(context.Background(), "node-a", metav1.GetOptions{})
-	if v, _, _ := unstructured.NestedString(an.Object, "spec", "hwProfile"); v != "" {
-		t.Errorf("dry run wrote %q", v)
+	out := mustRun(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1", "--dry-run")
+	if !strings.Contains(out, "hwMgmtParameters.nodeGroupData[0].hwProfile: p1") || profile() != "" {
+		t.Errorf("dry run wrote %q:\n%s", profile(), out)
 	}
 	mustRun(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1")
-	an, _ = c.Dyn.Resource(kube.GVRAllocatedNode).Namespace("oran-o2ims").Get(context.Background(), "node-a", metav1.GetOptions{})
-	if v, _, _ := unstructured.NestedString(an.Object, "spec", "hwProfile"); v != "p1" {
-		t.Errorf("hwProfile = %q", v)
+	if profile() != "p1" {
+		t.Errorf("hwProfile = %q", profile())
 	}
 	if _, err := run(t, "provision", "hwprofile-change", testUUID, "--node-group", "worker", "--hwprofile", "p1"); err == nil {
 		t.Error("no such group: expected an error")
 	}
-}
-
-// transitionSequence makes the next gets of the request show the condition
-// moving from Progressing to Completed (or Failed).
-func transitionSequence(t *testing.T, c *kube.Clients, resource, condType, finalStatus, finalReason string) {
-	t.Helper()
-	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
-	if !ok {
-		t.Fatal("unexpected dynamic client")
-	}
-	_ = ok
-	var n atomic.Int32
-	d.PrependReactor("get", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
-		i := n.Add(1)
-		var u *unstructured.Unstructured
-		if resource == "provisioningrequests" {
-			u = kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
-				"spec": map[string]any{"name": "example", "templateName": "example", "templateVersion": "v1"},
-			})
-		} else {
-			u = kubetest.Obj("clcm.openshift.io/v1alpha1", "AllocatedNode", "oran-o2ims", "node-a", map[string]any{
-				"spec": map[string]any{"nodeAllocationRequest": testUUID, "groupName": "controller"},
-			})
-		}
-		status, reason := "False", "Progressing"
-		if i > 1 {
-			status, reason = finalStatus, finalReason
-		}
-		_ = unstructured.SetNestedSlice(u.Object, []any{map[string]any{
-			"type": condType, "status": status, "reason": reason, "message": "step",
-			"lastTransitionTime": time.Now().Format(time.RFC3339),
-		}}, "status", "conditions")
-		return true, u, nil
-	})
-	_ = ok
 }
 
 // requestSequence makes gets of the request show the change as unobserved,
@@ -190,6 +165,7 @@ func requestSequence(t *testing.T, c *kube.Clients, phase string) {
 		u := kubetest.Obj("clcm.openshift.io/v1alpha1", "ProvisioningRequest", "", testUUID, map[string]any{
 			"spec": map[string]any{"name": "example", "templateName": "example", "templateVersion": "v1"},
 			"status": map[string]any{"observedGeneration": observed,
+				"conditions":         []any{map[string]any{"type": "HardwareConfigured", "status": "True"}},
 				"provisioningStatus": map[string]any{"provisioningPhase": now, "provisioningDetails": "details"}},
 		})
 		u.SetGeneration(2)
@@ -236,7 +212,7 @@ func TestProvisionDay2Watch(t *testing.T) {
 func TestProvisionHWProfileWatch(t *testing.T) {
 	c := day2Hub()
 	useClients(t, c)
-	transitionSequence(t, c, "allocatednodes", "Provisioned", "True", "Completed")
+	requestSequence(t, c, "fulfilled")
 	if _, err := run(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller", "--hwprofile", "p1",
 		"--watch", "--timeout", "5s"); err != nil {
 		t.Errorf("watch: %v", err)
@@ -320,16 +296,16 @@ func TestProvisionDay2StructuredOutputAfterWatch(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		status, reason string
-		watched        bool
-	}{{"True", "Completed", true}, {"False", "Failed", false}} {
+		phase   string
+		watched bool
+	}{{"fulfilled", true}, {"failed", false}} {
 		c := day2Hub()
 		useClients(t, c)
-		transitionSequence(t, c, "allocatednodes", "Provisioned", tc.status, tc.reason)
+		requestSequence(t, c, tc.phase)
 		r, err := runDay2JSON(t, "provision", "hwprofile-change", testUUID, "--node-group", "controller",
 			"--hwprofile", "p1", "--watch", "--timeout", "5s")
 		if (err == nil) != tc.watched || r.Action != "updated" || r.Watched != tc.watched {
-			t.Errorf("hwprofile %s: %v %+v", tc.reason, err, r)
+			t.Errorf("hwprofile %s: %v %+v", tc.phase, err, r)
 		}
 	}
 }
