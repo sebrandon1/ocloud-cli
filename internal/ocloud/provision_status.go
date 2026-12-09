@@ -271,7 +271,7 @@ func (g gatherer) list(gvr schema.GroupVersionResource, ns, selector string) []u
 // nodes joins the AllocatedNodes of the request with the host map and
 // resource phases in the request status.
 func (g gatherer) nodes(pr *unstructured.Unstructured) []NodeStatus {
-	hosts, _, _ := unstructured.NestedStringMap(pr.Object, "status", "extensions", "allocatedNodeHostMap")
+	hosts := allocatedNodeHosts(pr)
 	phases := map[string]string{}
 	resources, _, _ := unstructured.NestedSlice(pr.Object, "status", "extensions", "infrastructureResourceStatuses")
 	for _, r := range resources {

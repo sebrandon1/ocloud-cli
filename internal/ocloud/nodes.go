@@ -3,6 +3,7 @@ package ocloud
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -115,8 +116,38 @@ func ListAllocatedNodes(ctx context.Context, dyn dynamic.Interface, nar string) 
 		}
 		out = append(out, info)
 	}
+	fillHostnames(ctx, dyn, out)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// fillHostnames takes missing hostnames from the ProvisioningRequests: a day-0
+// install leaves AllocatedNode status.hostname empty, and the request, named
+// like the node's NodeAllocationRequest, maps node names to hostnames. It is
+// best effort, so a user who may not list requests still gets the nodes.
+func fillHostnames(ctx context.Context, dyn dynamic.Interface, nodes []AllocatedNodeInfo) {
+	if !slices.ContainsFunc(nodes, func(n AllocatedNodeInfo) bool { return n.Hostname == "" }) {
+		return
+	}
+	prs, err := dyn.Resource(kube.GVRProvisioningRequest).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return
+	}
+	hosts := map[string]map[string]string{}
+	for i := range prs.Items {
+		hosts[prs.Items[i].GetName()] = allocatedNodeHosts(&prs.Items[i])
+	}
+	for i := range nodes {
+		if nodes[i].Hostname == "" {
+			nodes[i].Hostname = hosts[nodes[i].NAR][nodes[i].Name]
+		}
+	}
+}
+
+// allocatedNodeHosts maps a request's AllocatedNode names to hostnames.
+func allocatedNodeHosts(pr *unstructured.Unstructured) map[string]string {
+	hosts, _, _ := unstructured.NestedStringMap(pr.Object, "status", "extensions", "allocatedNodeHostMap")
+	return hosts
 }
 
 // GetAllocatedNode reads one AllocatedNode, with its conditions.
@@ -127,8 +158,9 @@ func GetAllocatedNode(ctx context.Context, dyn dynamic.Interface, name string) (
 	}
 	for i := range list.Items {
 		if list.Items[i].GetName() == name {
-			info := allocatedNodeInfo(&list.Items[i])
-			return &info, conditionsOf(&list.Items[i]), nil
+			info := []AllocatedNodeInfo{allocatedNodeInfo(&list.Items[i])}
+			fillHostnames(ctx, dyn, info)
+			return &info[0], conditionsOf(&list.Items[i]), nil
 		}
 	}
 	return nil, nil, fmt.Errorf("no AllocatedNode %s on the hub", name)
