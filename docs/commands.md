@@ -638,6 +638,10 @@ ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --apply --wait      
 ocloud lab extra-ips --cluster example-sno --ips 192.0.2.11 --apply --server-ip 192.0.2.10
 ```
 
+`--wait` returns once the master pool runs a rendered config that includes the
+change. The node reboots meanwhile, so failed reads are reported and retried
+until `--timeout`.
+
 These are lab workarounds for DNS records written for a multi-node install.
 **The clean fix is proper DNS records for the SNO.**
 

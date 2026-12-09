@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
@@ -246,6 +247,16 @@ func ExtraManifestConfigMap(cluster string, mc *unstructured.Unstructured) (*uns
 // ApplyExtraIPs creates the MachineConfig on the spoke and waits for the
 // master MachineConfigPool to finish rolling it out.
 func ApplyExtraIPs(ctx context.Context, dyn dynamic.Interface, mc *unstructured.Unstructured, wait bool, interval, timeout time.Duration, report func(string)) (Result, error) {
+	// The pool still says Updated until the operator notices the change, so
+	// remember what it runs now. A failed read only matters if we wait.
+	var before string
+	if wait {
+		pool, err := masterPool(ctx, dyn)
+		if err != nil {
+			return Result{Kind: "MachineConfig", Name: mc.GetName()}, err
+		}
+		before = str(pool, "status", "configuration", "name")
+	}
 	res, err := Upsert(ctx, dyn, kube.GVRMachineConfig, mc, UpsertOptions{DryRun: false})
 	if err != nil {
 		return Result{Kind: "MachineConfig", Name: mc.GetName()}, err
@@ -253,30 +264,61 @@ func ApplyExtraIPs(ctx context.Context, dyn dynamic.Interface, mc *unstructured.
 	if !wait {
 		return res, nil
 	}
-	if err := waitMasterPool(ctx, dyn, interval, timeout, report); err != nil {
-		return res, err
+	// A changed MachineConfig keeps its name, so only a new rendered config
+	// shows the pool has it.
+	if res.Action != ActionUpdated {
+		before = ""
 	}
-	return res, nil
+	return res, waitMasterPool(ctx, dyn, mc.GetName(), before, interval, timeout, report)
 }
 
-// waitMasterPool waits until the master pool has finished updating.
-func waitMasterPool(ctx context.Context, dyn dynamic.Interface, interval, timeout time.Duration, report func(string)) error {
+func masterPool(ctx context.Context, dyn dynamic.Interface) (*unstructured.Unstructured, error) {
+	pool, err := dyn.Resource(kube.GVRMachineConfigPool).Get(ctx, "master", metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("reading MachineConfigPool master: %w", err)
+	}
+	return pool, nil
+}
+
+// waitMasterPool waits until the master pool runs a rendered config that
+// includes mcName and, when previous is set, differs from it. The rollout
+// reboots the node, on a single node the API too, so read errors are reported
+// and retried until the timeout.
+func waitMasterPool(ctx context.Context, dyn dynamic.Interface, mcName, previous string, interval, timeout time.Duration, report func(string)) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	last := ""
-	check := func() (bool, error) {
-		mcp, err := dyn.Resource(kube.GVRMachineConfigPool).Get(ctx, "master", metav1.GetOptions{})
-		if err != nil {
-			return false, fmt.Errorf("reading MachineConfigPool master: %w", err)
-		}
-		updated := conditionStatus(mcp, "Updated")
-		updating := conditionStatus(mcp, "Updating")
-		line := "Updated=" + updated + " Updating=" + updating
+	say := func(line string) {
 		if line != last {
 			report(line)
 			last = line
 		}
-		return updated == string(metav1.ConditionTrue) && updating != string(metav1.ConditionTrue), nil
+	}
+	check := func() (bool, error) {
+		mcp, err := masterPool(ctx, dyn)
+		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) || apierrors.IsUnauthorized(err) {
+			return false, err
+		}
+		if err != nil {
+			say(err.Error())
+			return false, nil
+		}
+		updated := conditionStatus(mcp, "Updated")
+		updating := conditionStatus(mcp, "Updating")
+		rendered := str(mcp, "status", "configuration", "name")
+		included := poolRuns(mcp, mcName) && (previous == "" || rendered != previous)
+		say(fmt.Sprintf("Updated=%s Updating=%s applied=%t", updated, updating, included))
+		return included && updated == string(metav1.ConditionTrue) && updating != string(metav1.ConditionTrue), nil
 	}
 	return poll(ctx, interval, "the master MachineConfigPool", check)
+}
+
+// poolRuns reports whether the config the pool's machines run was rendered
+// from the named MachineConfig.
+func poolRuns(mcp *unstructured.Unstructured, mcName string) bool {
+	sources, _, _ := unstructured.NestedSlice(mcp.Object, "status", "configuration", "source")
+	return slices.ContainsFunc(sources, func(s any) bool {
+		m, ok := s.(map[string]any)
+		return ok && m["name"] == mcName
+	})
 }
