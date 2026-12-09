@@ -37,28 +37,28 @@ const (
 
 // ServerConfig describes one bare-metal host in lab.yaml.
 type ServerConfig struct {
-	Name           string         `yaml:"name"`
-	Description    string         `yaml:"description"`
-	ServerType     string         `yaml:"serverType"`
-	BootMACAddress string         `yaml:"bootMACAddress"`
-	BootInterface  string         `yaml:"bootInterface"`
-	BMC            BMCConfig      `yaml:"bmc"`
-	Network        *NetworkConfig `yaml:"network"`
+	Name           string         `json:"name" yaml:"name"`
+	Description    string         `json:"description,omitempty" yaml:"description,omitempty"`
+	ServerType     string         `json:"serverType,omitempty" yaml:"serverType,omitempty"`
+	BootMACAddress string         `json:"bootMACAddress,omitempty" yaml:"bootMACAddress,omitempty"`
+	BootInterface  string         `json:"bootInterface,omitempty" yaml:"bootInterface,omitempty"`
+	BMC            BMCConfig      `json:"bmc" yaml:"bmc"`
+	Network        *NetworkConfig `json:"network,omitempty" yaml:"network,omitempty"`
 }
 
 // BMCConfig points at the BMC and the credentials file.
 type BMCConfig struct {
-	Address         string `yaml:"address"`
-	CredentialsFile string `yaml:"credentialsFile"`
-	InsecureTLS     bool   `yaml:"insecureTLS"`
+	Address         string `json:"address" yaml:"address"`
+	CredentialsFile string `json:"credentialsFile" yaml:"credentialsFile"`
+	InsecureTLS     bool   `json:"insecureTLS,omitempty" yaml:"insecureTLS,omitempty"`
 }
 
 // NetworkConfig describes the static inspection network.
 type NetworkConfig struct {
-	NodeIP       string   `yaml:"nodeIP"`
-	PrefixLength int      `yaml:"prefixLength"`
-	Gateway      string   `yaml:"gateway"`
-	DNS          []string `yaml:"dns"`
+	NodeIP       string   `json:"nodeIP" yaml:"nodeIP"`
+	PrefixLength int      `json:"prefixLength" yaml:"prefixLength"`
+	Gateway      string   `json:"gateway" yaml:"gateway"`
+	DNS          []string `json:"dns" yaml:"dns"`
 }
 
 // BMCCredentials is the content of the credentials file.

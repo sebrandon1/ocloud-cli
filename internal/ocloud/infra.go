@@ -24,12 +24,12 @@ const hierarchyAPIVersion = "ocloud.openshift.io/v1alpha1"
 // LabConfig is the single-input hierarchy description read from lab.yaml.
 type LabConfig struct {
 	// Namespace overrides the --namespace flag when set.
-	Namespace string         `yaml:"namespace"`
-	Location  LocationConfig `yaml:"location"`
-	Site      SiteConfig     `yaml:"site"`
-	Pool      PoolConfig     `yaml:"pool"`
+	Namespace string         `json:"namespace,omitempty" yaml:"namespace,omitempty"`
+	Location  LocationConfig `json:"location" yaml:"location"`
+	Site      SiteConfig     `json:"site" yaml:"site"`
+	Pool      PoolConfig     `json:"pool" yaml:"pool"`
 	// Servers are the bare-metal hosts managed by `ocloud server`.
-	Servers []ServerConfig `yaml:"servers"`
+	Servers []ServerConfig `json:"servers,omitempty" yaml:"servers,omitempty"`
 
 	// dir is the directory the file was loaded from, for relative paths.
 	dir string
@@ -37,19 +37,21 @@ type LabConfig struct {
 
 // LocationConfig describes the Location CR.
 type LocationConfig struct {
-	Name        string `yaml:"name"`
-	Description string `yaml:"description"`
-	Address     string `yaml:"address"`
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	Address     string `json:"address" yaml:"address"`
 }
 
 // SiteConfig describes the OCloudSite CR.
 type SiteConfig struct {
-	Name string `yaml:"name"`
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 }
 
 // PoolConfig describes the ResourcePool CR.
 type PoolConfig struct {
-	Name string `yaml:"name"`
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 }
 
 // Action reports what an apply or delete did to one object.
@@ -168,12 +170,18 @@ func (c *LabConfig) objects() []hierarchyObject {
 	if c.Location.Description != "" {
 		locationSpec["description"] = c.Location.Description
 	}
+	siteSpec := map[string]any{"globalLocationName": c.Location.Name}
+	if c.Site.Description != "" {
+		siteSpec["description"] = c.Site.Description
+	}
+	poolSpec := map[string]any{"oCloudSiteName": c.Site.Name}
+	if c.Pool.Description != "" {
+		poolSpec["description"] = c.Pool.Description
+	}
 	return []hierarchyObject{
 		{kind: "Location", gvr: kube.GVRLocation, name: c.Location.Name, spec: locationSpec},
-		{kind: "OCloudSite", gvr: kube.GVROCloudSite, name: c.Site.Name,
-			spec: map[string]any{"globalLocationName": c.Location.Name}},
-		{kind: "ResourcePool", gvr: kube.GVRResourcePool, name: c.Pool.Name,
-			spec: map[string]any{"oCloudSiteName": c.Site.Name}},
+		{kind: "OCloudSite", gvr: kube.GVROCloudSite, name: c.Site.Name, spec: siteSpec},
+		{kind: "ResourcePool", gvr: kube.GVRResourcePool, name: c.Pool.Name, spec: poolSpec},
 	}
 }
 
