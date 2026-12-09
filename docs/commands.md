@@ -581,6 +581,45 @@ token for series with `cluster="<cluster>"`, and with `--baremetal` for
 `baremetal_*` hardware sensor series (none is a warning: a host is probably
 detached).
 
+## qe
+
+```sh
+ocloud qe precheck --spoke-kubeconfig ./spoke.kubeconfig
+ocloud qe precheck --spoke-kubeconfig ./spoke.kubeconfig --print-env > oran.env
+```
+
+`qe precheck` checks a hub for what the O-RAN suite in
+[eco-gotests](https://github.com/rh-ecosystem-edge/eco-gotests/tree/main/tests/cnf/ran/oran)
+needs, and prints OK/WARN/FAIL. A failing check names the specs it breaks and
+how to fix it. It exits non-zero on any FAIL.
+
+| Check | FAIL or WARN when | Specs it breaks |
+|---|---|---|
+| O-Cloud Manager, operand pods | No CSV, or pods not ready | all |
+| test client | `<ocm-namespace>/test-client` is missing (`--test-client`) | all, in token mode |
+| Inventory cloudID | `spec.cloudID` is empty, so `globalCloudId` is the nil UUID | 89890 |
+| SMO registration | `spec.smo.url` is empty, or `SmoRegistrationCompleted` is not True; O2 IMS then rejects every callback with `400 callback URL validation failed` | 89880-89883, 89886, 89900, 89901, alarms |
+| mock SMO | `oran-smo-server` is missing or unavailable in `--smo-namespace`, or its Ingress/Route host differs from the SMO URL | notification and alarms specs |
+| Keycloak realm | No finished KeycloakRealmImport (WARN: token mode works without it) | OAuth mode, 89915 |
+| ClusterTemplate `<name>.<affix>-v1` | Missing or not validated. The family is inferred when the hub has one; otherwise pass `--template` and `--affix` | 82941, 82942, provisioning |
+| provisioning templates | Any of v7-v12, v14-v20 missing (WARN) | `provision`, `post-provision`, `metal3-day2` |
+| ORAN-eligible Agents | No installed Agent from a ClusterTemplate | cluster-api |
+| O2 IMS API | The API fails as the test client (WARN when skipped) | all |
+| ClusterResourceTypes | A type no ClusterResource uses (WARN) | 89876, 89877 on older eco-gotests |
+| spoke cluster | `--spoke-kubeconfig` is unreachable, for example a stale CA (WARN when not given) | post-provision |
+
+The command only reads. For the O2 check it mints a 10-minute token for the
+test client and verifies the endpoint's certificate against `--o2-ca`, or
+else the hub's default router CA from `openshift-config-managed`. The
+endpoint is `https://` plus the Inventory ingress host, or `--endpoint`.
+`--skip-o2` leaves the API out.
+
+`--print-env` prints the suite's inputs as shell exports instead of the
+report: the kubeconfigs, `ECO_CNF_RAN_HUB_APPS_DOMAIN`, the template affix,
+the mock SMO namespace and subdomain. The token line is an `oc create token`
+command, so no token is printed. `-o json` and `-o yaml` print the checks and
+the same values.
+
 ## nar
 
 ```sh

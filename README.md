@@ -48,6 +48,7 @@ make build
 | [`nar`](docs/commands.md#nar) / [`node`](docs/commands.md#node) | NodeAllocationRequests and AllocatedNodes |
 | [`hwprofile`](docs/commands.md#hwprofile) / [`firmware`](docs/commands.md#firmware) | BIOS and firmware profiles, FirmwareCatalogs (5.x) |
 | [`lab`](docs/commands.md#lab-lab-only) | Lab-only DNS and extra-IP workarounds |
+| [`qe`](docs/commands.md#qe) | Check a hub for what the eco-gotests O-RAN suite needs |
 | [`o2`](docs/commands.md#o2) | The O2 IMS APIs: inventory, clusters, provisioning, alarms, artifacts |
 | [`version`](docs/commands.md#version) | Build version |
 

@@ -179,6 +179,20 @@ func (c *Client) NodeClusters(ctx context.Context) ([]NodeCluster, error) {
 	return out, err
 }
 
+// ClusterResourceType is one resource type of the cluster service.
+type ClusterResourceType struct {
+	ClusterResourceTypeID string `json:"clusterResourceTypeId" yaml:"clusterResourceTypeId"`
+	Name                  string `json:"name,omitempty" yaml:"name,omitempty"`
+	Description           string `json:"description,omitempty" yaml:"description,omitempty"`
+}
+
+// ClusterResourceTypes lists the cluster service's resource types.
+func (c *Client) ClusterResourceTypes(ctx context.Context) ([]ClusterResourceType, error) {
+	var out []ClusterResourceType
+	err := c.getList(ctx, ClusterPrefix+"/clusterResourceTypes", "clusterResourceTypes", &out)
+	return out, err
+}
+
 // ClusterResources lists the cluster service's resources.
 func (c *Client) ClusterResources(ctx context.Context) ([]ClusterResource, error) {
 	var out []ClusterResource
