@@ -325,6 +325,8 @@ completion in editors.
 The `topology` key in the values file is `sno`, `compact` (3 control-plane
 nodes) or `std` (plus workers). The node layout follows the O-Cloud Manager
 release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.1.
+On 5.1 a request may also set `cpuArchitecture`, a `nodeNetwork.config` shared
+by a group, and per-host `nodeNetwork.interfaces[].addresses`.
 `--ocm-version` sets the release; otherwise `--apply` and `--dry-run` read it
 from the hub, and then the file's `ocmVersion` is used. A release other than
 4.22 is saved to the file.
