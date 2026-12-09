@@ -71,7 +71,18 @@ func newInfraListCommand(opts *options, namespace *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printInfraResults(cmd, results)
+			// A listing has no action, so the table leaves that column out.
+			if done, err := printStructured(cmd, results); done || err != nil {
+				return err
+			}
+			rows := make([][]string, 0, len(results))
+			for _, r := range results {
+				rows = append(rows, []string{r.Kind, r.Name, r.Namespace, dash(r.Detail)})
+			}
+			if len(rows) == 0 {
+				rows = append(rows, []string{"(none)", "-", "-", "-"})
+			}
+			return cliout.PrintTable(cmd.OutOrStdout(), []string{"KIND", "NAME", "NAMESPACE", "DETAIL"}, rows)
 		},
 	}
 }

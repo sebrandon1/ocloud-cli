@@ -566,11 +566,13 @@ ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig --server-ip 1
 ```
 
 `spoke list` lists the hub's ManagedClusters: `NAME`, the `TEMPLATE` O-Cloud
-Manager provisioned it from (`-` when it was only imported), and the ACM
+Manager provisioned it from as `namespace/name` (the template ID when that
+ClusterTemplate is gone, `-` when the cluster was only imported), and the ACM
 `AVAILABLE` and `JOINED` conditions. The clusters O-Cloud Manager owns sort
 first, so a hub that also runs plain ZTP answers "what does O-Cloud Manager
 own" without scanning the column. ACM's `local-cluster`, which is the hub
-itself, is left out. `-o json` and `-o yaml` print the same list.
+itself, is left out. `-o json` and `-o yaml` print the same list, with the
+ID also in `templateId`.
 
 `spoke kubeconfig` writes the `<cluster>-admin-kubeconfig` Secret from the hub at
 mode 600 and never prints it. `--server-ip` points it at a node IP and keeps
