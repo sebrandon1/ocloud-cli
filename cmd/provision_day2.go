@@ -8,14 +8,10 @@ import (
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
-)
-
-// condition names the day-2 commands watch.
-const (
-	conditionProvision = "Provisioned"
 )
 
 // loadTemplateParameters reads only templateParameters from a values file.
@@ -60,8 +56,7 @@ request fulfilled, and fails if it reports it failed.`,
 			if err != nil {
 				return err
 			}
-			ctx := cmd.Context()
-			diff, warnings, action, err := ocloud.UpdateProvision(ctx, clients.Dyn, args[0], params, dryRun)
+			diff, warnings, action, err := ocloud.UpdateProvision(cmd.Context(), clients.Dyn, args[0], params, dryRun)
 			printDiff(cmd, diff)
 			for _, w := range warnings {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
@@ -70,7 +65,7 @@ request fulfilled, and fails if it reports it failed.`,
 				return err
 			}
 			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff, Warnings: warnings}
-			return finishDay2(cmd, clients, result, watch, timeout)
+			return finishDay2(cmd, clients, result, watch, nil, timeout)
 		},
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "values file with the new templateParameters")
@@ -104,14 +99,13 @@ reports it failed, such as on a precondition check.`,
 			if err != nil {
 				return err
 			}
-			ctx := cmd.Context()
-			diff, action, err := ocloud.UpgradeProvision(ctx, clients.Dyn, args[0], version, dryRun)
+			diff, action, err := ocloud.UpgradeProvision(cmd.Context(), clients.Dyn, args[0], version, dryRun)
 			printDiff(cmd, diff)
 			if err != nil {
 				return err
 			}
 			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
-			return finishDay2(cmd, clients, result, watch, timeout)
+			return finishDay2(cmd, clients, result, watch, nil, timeout)
 		},
 	}
 	cmd.Flags().StringVar(&version, "template-version", "", "ClusterTemplate version to move to")
@@ -133,46 +127,34 @@ func newProvisionHardwareProfileCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hwprofile-change UUID --node-group GROUP --hwprofile PROFILE",
 		Short: "Change the hardware profile of a node group",
-		Long: `Set spec.hwProfile on every AllocatedNode of the group. The HardwareProfile
-must exist. --dry-run prints the diff and writes nothing.
+		Long: `Set the group's hwProfile in the request's
+templateParameters.hwMgmtParameters.nodeGroupData, keeping everything else.
+O-Cloud Manager then applies the profile's BIOS settings and firmware, which
+reboots the nodes. The HardwareProfile must exist, and the result must match
+the template's schema. --dry-run prints the diff and writes nothing.
 
---watch waits for each changed node's Provisioned condition to be reported
-again after the change, which is when the hardware manager has applied the
-new BIOS settings and firmware.`,
+--watch waits until O-Cloud Manager has seen the change, reports the hardware
+configured and the request fulfilled, and fails if it reports it failed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
 			}
-			ctx := cmd.Context()
-			before := time.Now().Add(-time.Second)
-			diff, nodes, action, err := ocloud.ChangeHardwareProfile(ctx, clients, args[0], group, profile, dryRun)
+			diff, warnings, action, err := ocloud.ChangeHardwareProfile(cmd.Context(), clients.Dyn, args[0], group, profile, dryRun)
 			printDiff(cmd, diff)
 			if err != nil {
 				return err
 			}
-			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
-			if !watch || dryRun || action != "updated" {
-				printDay2Action(cmd, action)
-				return reportDay2(cmd, result, nil)
-			}
-			for _, n := range nodes {
-				if _, err := ocloud.WaitCondition(ctx, ocloud.NodeGetter(clients.Dyn, n.Namespace, n.Name),
-					"AllocatedNode "+n.Name, conditionProvision, before, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
-					return reportDay2(cmd, result, err)
-				}
-			}
-			result.Watched = true
-			printDay2Action(cmd, action)
-			return reportDay2(cmd, result, nil)
+			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff, Warnings: warnings}
+			return finishDay2(cmd, clients, result, watch, ocloud.HardwareConfigured, timeout)
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&group, "node-group", "", "node group to change, such as controller or worker")
 	f.StringVar(&profile, "hwprofile", "", "HardwareProfile to apply")
 	f.BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
-	f.BoolVar(&watch, "watch", false, "wait for each node's Provisioned condition to be reported again")
+	f.BoolVar(&watch, "watch", false, "wait until the hardware is configured and the request fulfilled")
 	f.DurationVar(&timeout, "timeout", time.Hour, "how long --watch waits")
 	_ = cmd.MarkFlagRequired("node-group")
 	_ = cmd.MarkFlagRequired("hwprofile")
@@ -206,14 +188,14 @@ func printDiff(cmd *cobra.Command, diff []string) {
 	}
 }
 
-func finishDay2(cmd *cobra.Command, clients *kube.Clients, r day2Result, watch bool, timeout time.Duration) error {
+func finishDay2(cmd *cobra.Command, clients *kube.Clients, r day2Result, watch bool, done func(*unstructured.Unstructured) bool, timeout time.Duration) error {
 	printDay2Action(cmd, r.Action)
 	if !watch || r.Action != "updated" {
 		return reportDay2(cmd, r, nil)
 	}
 	id := r.ProvisioningRequest
 	if err := ocloud.WaitRequest(cmd.Context(), ocloud.ProvisionGetter(clients.Dyn, id), "ProvisioningRequest "+id,
-		10*time.Second, timeout, day2Reporter(cmd)); err != nil {
+		done, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
 		return reportDay2(cmd, r, err)
 	}
 	r.Watched = true

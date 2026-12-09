@@ -205,9 +205,9 @@ After install, O-Cloud Manager accepts changes to
 hardware profile. Other cluster instance parameters are fixed
 ([upstream](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/cluster-configuration.md)).
 
-**Parameters.** Edit `templateParameters` in `provision-values.yaml` and keep
-the whole block: a partial file makes the diff report removals
-([#85](https://github.com/sebrandon1/ocloud-cli/issues/85)).
+**Parameters.** Put what changes under `templateParameters` in a values file,
+or edit `provision-values.yaml`. The file is merged into the request, and the
+result is checked against the template's schema.
 
 ```sh
 ocloud provision update <uuid> -f ./provision-values.yaml --dry-run
@@ -216,19 +216,13 @@ ocloud provision status <uuid>
 ```
 
 **Hardware profile.** Create the HardwareProfile (`ocloud hwprofile apply`),
-then add this under `templateParameters` and run the same `provision update`.
-The group is `controller` on 4.22 and `master` on 5.x:
+then switch the node group to it. The group is `controller` on 4.22 and
+`master` on 5.x. The host reboots to apply it.
 
-```yaml
-  hwMgmtParameters:
-    nodeGroupData:
-      - name: controller
-        hwProfile: <profile>
+```sh
+ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile <profile> --dry-run
+ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile <profile> --watch
 ```
-
-The host reboots to apply it; follow the `HardwareConfigured` condition. Do not
-use `provision hwprofile-change`
-([#91](https://github.com/sebrandon1/ocloud-cli/issues/91)).
 
 **Upgrade.** O-Cloud Manager upgrades only when the new template's `release` is
 higher than the cluster's version and it carries `upgradeDefaults` (an
@@ -241,8 +235,7 @@ do not add them: render with `--out`, add them as in the
 ocloud provision upgrade <uuid> --template-version <new-version> --dry-run
 ```
 
-Drop `--dry-run` to apply. Leave out `--watch` on these commands for now
-([#92](https://github.com/sebrandon1/ocloud-cli/issues/92)).
+Drop `--dry-run` to apply, and add `--watch` to wait for the result.
 
 ## 7. Tear down (optional, destructive)
 
