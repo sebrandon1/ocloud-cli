@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
+	sigsyaml "sigs.k8s.io/yaml"
 
 	"github.com/sebrandon1/go-toolbox/yamlx"
 
@@ -24,6 +25,7 @@ import (
 
 const (
 	bmhAPIVersion = "metal3.io/v1alpha1"
+	nmstateKey    = "nmstate"
 
 	labelResourcePool = version.LabelResourcePool
 	labelServerID     = "resourceselector.clcm.openshift.io/server-id"
@@ -278,7 +280,7 @@ func upsertServer(ctx context.Context, c *kube.Clients, s *ServerConfig, pool st
 	if networkData != "" {
 		res, err = upsertSecret(ctx, c, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "network-data-" + s.Name, Namespace: pool},
-			Data:       map[string][]byte{"nmstate": []byte(networkData)},
+			Data:       map[string][]byte{nmstateKey: []byte(networkData)},
 		}, dryRun)
 		results = append(results, res)
 		if err != nil {
@@ -357,7 +359,7 @@ func upsertSecret(ctx context.Context, c *kube.Clients, desired *corev1.Secret, 
 	case err != nil:
 		return res, fmt.Errorf("reading secret %s/%s: %w", desired.Namespace, desired.Name, err)
 	}
-	if reflect.DeepEqual(existing.Data, desired.Data) {
+	if reflect.DeepEqual(existing.Data, desired.Data) || sameNMState(existing.Data, desired.Data) {
 		res.Action = "unchanged"
 		return res, nil
 	}
@@ -371,6 +373,20 @@ func upsertSecret(ctx context.Context, c *kube.Clients, desired *corev1.Secret, 
 	}
 	res.Action = "updated"
 	return res, nil
+}
+
+// sameNMState reports that two network data Secrets differ only in how the
+// nmstate document is written. Rewriting such a Secret on a provisioned host
+// leaves its PreprovisioningImage out of date, which stalls Metal3 servicing.
+func sameNMState(a, b map[string][]byte) bool {
+	if len(a) != 1 || len(b) != 1 || a[nmstateKey] == nil || b[nmstateKey] == nil {
+		return false
+	}
+	var x, y any
+	if sigsyaml.Unmarshal(a[nmstateKey], &x) != nil || sigsyaml.Unmarshal(b[nmstateKey], &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 // upsertBMH creates or updates a BareMetalHost, managing only the fields

@@ -199,7 +199,10 @@ ocloud server remove -f lab.yaml --confirm
 
 `server add` ensures the pool namespace, the BMC credentials Secret, the
 preprovisioning network data Secret (when `network` is set) and the
-BareMetalHost, reporting `created`/`updated`/`unchanged` for each. The BMH is
+BareMetalHost, reporting `created`/`updated`/`unchanged` for each. Network
+data that differs only in formatting (key order, indentation, comments) is left
+as it is, because rewriting it can stall later BIOS or firmware changes on a
+provisioned host. The BMH is
 created with `online: false`; O-Cloud Manager drives power during
 provisioning, and running the command again never changes the power setting of
 an existing host (use `bmc power` for that). It refuses a server whose BMC (same endpoint and Redfish
