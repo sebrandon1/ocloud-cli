@@ -343,6 +343,7 @@ mints a fresh token and none is written to disk:
 			if ocloud.AnyFailed(result.Checks) {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "note: `ocloud qe precheck` reports failures; some specs will fail until they are fixed")
 			}
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "\nnext, in eco-gotests:\n  source %s\n  make run-tests\n", shellQuote(absPath(envPath)))
 			return nil
 		},
 	}
