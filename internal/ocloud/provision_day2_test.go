@@ -16,6 +16,7 @@ import (
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 func TestFlattenAndDiffParameters(t *testing.T) {
@@ -173,18 +174,18 @@ func TestUpgradeProvision(t *testing.T) {
 	pr := provisioningRequest(prUUID, PhaseFulfilled) // template example v1
 	c := kubetest.Clients(nil, pr, ct)
 
-	diff, action, err := UpgradeProvision(ctx, c.Dyn, prUUID, "v1", true)
+	diff, _, action, err := UpgradeProvision(ctx, c.Dyn, version.Profiles["4.22"], prUUID, "v1", true)
 	if err != nil || action != "unchanged" || diff != nil {
 		t.Errorf("same version = %v %q %v", diff, action, err)
 	}
-	if _, _, err := UpgradeProvision(ctx, c.Dyn, prUUID, "v9", true); err == nil || !strings.Contains(err.Error(), "no ClusterTemplate") {
+	if _, _, _, err := UpgradeProvision(ctx, c.Dyn, version.Profiles["4.22"], prUUID, "v9", true); err == nil || !strings.Contains(err.Error(), "no ClusterTemplate") {
 		t.Errorf("missing: %v", err)
 	}
 	unvalidated := clusterTemplate("False", nil)
 	unvalidated.SetName("example.v2")
 	_ = unstructured.SetNestedField(unvalidated.Object, "v2", "spec", "version")
 	c2 := kubetest.Clients(nil, pr, ct, unvalidated)
-	if _, _, err := UpgradeProvision(ctx, c2.Dyn, prUUID, "v2", true); err == nil || !strings.Contains(err.Error(), "not validated") {
+	if _, _, _, err := UpgradeProvision(ctx, c2.Dyn, version.Profiles["4.22"], prUUID, "v2", true); err == nil || !strings.Contains(err.Error(), "not validated") {
 		t.Errorf("unvalidated: %v", err)
 	}
 
@@ -192,18 +193,18 @@ func TestUpgradeProvision(t *testing.T) {
 	v2.SetName("example.v2")
 	_ = unstructured.SetNestedField(v2.Object, "v2", "spec", "version")
 	c3 := kubetest.Clients(nil, pr, ct, v2)
-	diff, action, err = UpgradeProvision(ctx, c3.Dyn, prUUID, "v2", true)
+	diff, _, action, err = UpgradeProvision(ctx, c3.Dyn, version.Profiles["4.22"], prUUID, "v2", true)
 	if err != nil || action != "would update" || len(diff) != 1 || !strings.Contains(diff[0], "v1 -> v2") {
 		t.Fatalf("dry run = %v %q %v", diff, action, err)
 	}
-	if _, action, err = UpgradeProvision(ctx, c3.Dyn, prUUID, "v2", false); err != nil || action != "updated" {
+	if _, _, action, err = UpgradeProvision(ctx, c3.Dyn, version.Profiles["4.22"], prUUID, "v2", false); err != nil || action != "updated" {
 		t.Fatalf("upgrade = %q %v", action, err)
 	}
 	got, _ := c3.Dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, prUUID, metav1.GetOptions{})
 	if str(got, "spec", "templateVersion") != "v2" {
 		t.Errorf("version = %q", str(got, "spec", "templateVersion"))
 	}
-	if _, _, err := UpgradeProvision(ctx, c3.Dyn, "absent", "v2", true); err == nil {
+	if _, _, _, err := UpgradeProvision(ctx, c3.Dyn, version.Profiles["4.22"], "absent", "v2", true); err == nil {
 		t.Error("absent request: expected an error")
 	}
 }
@@ -371,7 +372,7 @@ func TestDay2PatchErrors(t *testing.T) {
 	_ = unstructured.SetNestedField(v2.Object, "v2", "spec", "version")
 	c2 := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled), v2)
 	deny(c2, "provisioningrequests")
-	if _, _, err := UpgradeProvision(ctx, c2.Dyn, prUUID, "v2", false); err == nil {
+	if _, _, _, err := UpgradeProvision(ctx, c2.Dyn, version.Profiles["4.22"], prUUID, "v2", false); err == nil {
 		t.Error("upgrade patch: expected an error")
 	}
 }

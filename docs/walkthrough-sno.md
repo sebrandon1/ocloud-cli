@@ -227,9 +227,22 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile <pr
 **Upgrade.** O-Cloud Manager upgrades only when the new template's `release` is
 higher than the cluster's version and it carries `upgradeDefaults` (an
 image-based upgrade for an SNO on 4.22, which also needs a seed image and the
-LCA and OADP operators on the spoke). `template scaffold` and `template bump`
-do not add them: render with `--out`, add them as in the
-[upgrade guide](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/upgrade.md), and apply the files.
+LCA and OADP operators on the spoke). Put them under `upgradeDefaults` in the
+template values file, as in the
+[upgrade guide](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/upgrade.md), with a new `version`, `release` and `imageSet`, then
+`template scaffold` again:
+
+```yaml
+upgradeDefaults:
+  imageBasedGroupUpgrade:
+    ibuSpec:
+      seedImageRef:
+        image: registry.example.com/seed:4.22.2
+        version: 4.22.2
+    plan:
+      - actions: [Prep]
+        rolloutStrategy: {maxConcurrency: 1, timeout: 15}
+```
 
 ```sh
 ocloud provision upgrade <uuid> --template-version <new-version> --dry-run

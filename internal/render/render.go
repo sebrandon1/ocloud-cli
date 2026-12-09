@@ -14,6 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -49,6 +51,30 @@ func ParseTopology(s string) (Topology, error) {
 	return "", fmt.Errorf("unknown topology %q; use sno, compact or std", s)
 }
 
+// The upgrade types upgradeDefaults can hold, one per template.
+const (
+	UpgradeClusterVersion = "clusterVersion"
+	UpgradeImageBased     = "imageBasedGroupUpgrade"
+)
+
+// upgradeType returns the type upgradeDefaults configures, or "" for none.
+func upgradeType(defaults map[string]any, p version.Profile) (string, error) {
+	if len(defaults) == 0 {
+		return "", nil
+	}
+	kind := slices.Sorted(maps.Keys(defaults))[0]
+	_, isMap := defaults[kind].(map[string]any)
+	switch {
+	case len(defaults) > 1 || kind != UpgradeClusterVersion && kind != UpgradeImageBased:
+		return "", fmt.Errorf("upgradeDefaults must hold exactly one of %s or %s", UpgradeClusterVersion, UpgradeImageBased)
+	case !isMap:
+		return "", fmt.Errorf("upgradeDefaults.%s must be a map", kind)
+	case kind == UpgradeClusterVersion && !p.ClusterVersionUpgrade:
+		return "", fmt.Errorf("O-Cloud Manager %s does not carry out %s upgrades; use %s", p.Release, kind, UpgradeImageBased)
+	}
+	return kind, nil
+}
+
 // Node is one ClusterInstance node default (release-4.22 layout).
 type Node struct{ Role string }
 
@@ -68,6 +94,7 @@ type data struct {
 	ClusterInstanceDefaults string
 	PolicyTemplateDefaults  string
 	ExtraIPsConfigMap       string
+	UpgradeType             string
 }
 
 // newData computes the template inputs. v must already be validated.
@@ -125,8 +152,12 @@ func Render(v *Values, p version.Profile) ([]*unstructured.Unstructured, error) 
 	if err != nil {
 		return nil, err
 	}
+	d := newData(v, p)
+	if d.UpgradeType, err = upgradeType(v.UpgradeDefaults, p); err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
-	if err := tmpl.ExecuteTemplate(&buf, "clustertemplate.yaml.tmpl", newData(v, p)); err != nil {
+	if err := tmpl.ExecuteTemplate(&buf, "clustertemplate.yaml.tmpl", d); err != nil {
 		return nil, fmt.Errorf("rendering templates for %s: %w", p.Release, err)
 	}
 	return decode(buf.Bytes())
