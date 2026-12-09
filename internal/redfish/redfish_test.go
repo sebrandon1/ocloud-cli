@@ -156,6 +156,22 @@ func TestSystemDiscoveryEmpty(t *testing.T) {
 	}
 }
 
+func TestSystemDiscoveryRefusesSeveralSystems(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/redfish/v1/Systems" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Systems/a"},{"@odata.id":"/redfish/v1/Systems/b"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	err := clientFor(t, srv, "").SetPower(context.Background(), "ForceOff")
+	if err == nil || !strings.Contains(err.Error(), "/redfish/v1/Systems/a, /redfish/v1/Systems/b") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestPowerStateError(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)

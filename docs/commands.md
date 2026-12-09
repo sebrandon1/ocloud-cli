@@ -248,7 +248,9 @@ ocloud server bmc power example-server-1 --state reset --force --confirm
 ```
 
 `ping` checks that the BMC answers Redfish and reports its version and power
-state. `power` sends a `ComputerSystem.Reset`: `on` needs no confirmation;
+state. A BMC address with no `/redfish/v1/Systems/<id>` part works only when
+the endpoint has exactly one system; otherwise the commands list the systems
+and do nothing. `power` sends a `ComputerSystem.Reset`: `on` needs no confirmation;
 `off` and `reset` require `--confirm` and are graceful unless `--force` is
 given (`ForceOff`/`ForceRestart`). `--dry-run` prints the reset type without
 sending it. Use `--bmc-insecure-tls` for a self-signed BMC certificate.

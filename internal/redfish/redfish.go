@@ -84,7 +84,9 @@ func (c *Client) Ping(ctx context.Context) (string, error) {
 }
 
 // SystemPath returns the computer system path, discovering it when the BMC
-// address did not include one.
+// address did not include one. Discovery needs the endpoint to have exactly
+// one system: on a shared endpoint such as sushy-tools, picking one could act
+// on another machine.
 func (c *Client) SystemPath(ctx context.Context) (string, error) {
 	if c.systemPath != "" {
 		return c.systemPath, nil
@@ -99,6 +101,14 @@ func (c *Client) SystemPath(ctx context.Context) (string, error) {
 	}
 	if len(collection.Members) == 0 || collection.Members[0].ODataID == "" {
 		return "", fmt.Errorf("the BMC reports no computer systems")
+	}
+	if len(collection.Members) > 1 {
+		paths := make([]string, 0, len(collection.Members))
+		for _, m := range collection.Members {
+			paths = append(paths, m.ODataID)
+		}
+		return "", fmt.Errorf("the BMC serves %d computer systems; put one in the BMC address: %s",
+			len(paths), strings.Join(paths, ", "))
 	}
 	return collection.Members[0].ODataID, nil
 }
