@@ -277,6 +277,42 @@ func an2Obj() *unstructured.Unstructured {
 	return an
 }
 
+func TestWaitRequest(t *testing.T) {
+	ctx := context.Background()
+	state := func(generation, observed int64, phase Phase) *unstructured.Unstructured {
+		u := kubetest.Obj("v1", "X", "", "x", map[string]any{"status": map[string]any{
+			"observedGeneration": observed,
+			"provisioningStatus": map[string]any{"provisioningPhase": string(phase), "provisioningDetails": "details"},
+		}})
+		u.SetGeneration(generation)
+		return u
+	}
+	wait := func(timeout time.Duration, states ...*unstructured.Unstructured) ([]string, error) {
+		var n atomic.Int32
+		var lines []string
+		err := WaitRequest(ctx, func(context.Context) (*unstructured.Unstructured, error) {
+			return states[min(int(n.Add(1))-1, len(states)-1)], nil
+		}, "request", time.Millisecond, timeout, func(l string) { lines = append(lines, l) })
+		return lines, err
+	}
+
+	// The old fulfilled status does not count until the change is observed.
+	lines, err := wait(time.Second, state(2, 1, PhaseFulfilled), state(2, 2, "progressing"), state(2, 2, PhaseFulfilled))
+	if err != nil || len(lines) != 3 {
+		t.Errorf("fulfilled = %v, %v", lines, err)
+	}
+	if _, err := wait(20*time.Millisecond, state(2, 1, PhaseFailed)); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("stale failure: %v", err)
+	}
+	if _, err := wait(time.Second, state(2, 2, PhaseFailed)); err == nil || !strings.Contains(err.Error(), "request failed: details") {
+		t.Errorf("failed: %v", err)
+	}
+	if err := WaitRequest(ctx, func(context.Context) (*unstructured.Unstructured, error) { return nil, errors.New("boom") },
+		"request", time.Millisecond, time.Second, func(string) {}); err == nil {
+		t.Error("get error: expected an error")
+	}
+}
+
 func TestWaitCondition(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()

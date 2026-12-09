@@ -15,8 +15,6 @@ import (
 
 // condition names the day-2 commands watch.
 const (
-	conditionRendered  = "ClusterInstanceRendered"
-	conditionUpgrade   = "UpgradeCompleted"
 	conditionProvision = "Provisioned"
 )
 
@@ -50,7 +48,8 @@ the operator refuses after install (the cluster instance parameters), and
 check the result against the template's schema before patching. --dry-run does
 all but the patch.
 
---watch waits for the operator to re-render the ClusterInstance.`,
+--watch waits until O-Cloud Manager has seen the change and reports the
+request fulfilled, and fails if it reports it failed.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := loadTemplateParameters(file)
@@ -62,7 +61,6 @@ all but the patch.
 				return err
 			}
 			ctx := cmd.Context()
-			before := time.Now().Add(-time.Second)
 			diff, warnings, action, err := ocloud.UpdateProvision(ctx, clients.Dyn, args[0], params, dryRun)
 			printDiff(cmd, diff)
 			for _, w := range warnings {
@@ -72,12 +70,12 @@ all but the patch.
 				return err
 			}
 			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff, Warnings: warnings}
-			return finishDay2(cmd, clients, result, watch, conditionRendered, before, timeout)
+			return finishDay2(cmd, clients, result, watch, timeout)
 		},
 	}
 	cmd.Flags().StringVarP(&file, "file", "f", "", "values file with the new templateParameters")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
-	cmd.Flags().BoolVar(&watch, "watch", false, "wait for the operator to re-render the ClusterInstance")
+	cmd.Flags().BoolVar(&watch, "watch", false, "wait until the request is fulfilled or failed")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "how long --watch waits")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
@@ -97,7 +95,9 @@ func newProvisionUpgradeCommand(opts *options) *cobra.Command {
 for a newer OpenShift release. The target template must exist and be
 validated.
 
---watch waits for the UpgradeCompleted condition.`,
+--watch waits until O-Cloud Manager has seen the change and reports the
+request fulfilled, which for an upgrade is after it completes, and fails if it
+reports it failed, such as on a precondition check.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -105,19 +105,18 @@ validated.
 				return err
 			}
 			ctx := cmd.Context()
-			before := time.Now().Add(-time.Second)
 			diff, action, err := ocloud.UpgradeProvision(ctx, clients.Dyn, args[0], version, dryRun)
 			printDiff(cmd, diff)
 			if err != nil {
 				return err
 			}
 			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
-			return finishDay2(cmd, clients, result, watch, conditionUpgrade, before, timeout)
+			return finishDay2(cmd, clients, result, watch, timeout)
 		},
 	}
 	cmd.Flags().StringVar(&version, "template-version", "", "ClusterTemplate version to move to")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
-	cmd.Flags().BoolVar(&watch, "watch", false, "wait for the UpgradeCompleted condition")
+	cmd.Flags().BoolVar(&watch, "watch", false, "wait until the request is fulfilled or failed")
 	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Hour, "how long --watch waits")
 	_ = cmd.MarkFlagRequired("template-version")
 	return cmd
@@ -207,14 +206,14 @@ func printDiff(cmd *cobra.Command, diff []string) {
 	}
 }
 
-func finishDay2(cmd *cobra.Command, clients *kube.Clients, r day2Result, watch bool, condType string, before time.Time, timeout time.Duration) error {
+func finishDay2(cmd *cobra.Command, clients *kube.Clients, r day2Result, watch bool, timeout time.Duration) error {
 	printDay2Action(cmd, r.Action)
 	if !watch || r.Action != "updated" {
 		return reportDay2(cmd, r, nil)
 	}
 	id := r.ProvisioningRequest
-	if _, err := ocloud.WaitCondition(cmd.Context(), ocloud.ProvisionGetter(clients.Dyn, id), "ProvisioningRequest "+id,
-		condType, before, 10*time.Second, timeout, day2Reporter(cmd)); err != nil {
+	if err := ocloud.WaitRequest(cmd.Context(), ocloud.ProvisionGetter(clients.Dyn, id), "ProvisioningRequest "+id,
+		10*time.Second, timeout, day2Reporter(cmd)); err != nil {
 		return reportDay2(cmd, r, err)
 	}
 	r.Watched = true
