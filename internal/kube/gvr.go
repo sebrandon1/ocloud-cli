@@ -35,6 +35,9 @@ var (
 	GVRMachineConfigPool     = schema.GroupVersionResource{Group: "machineconfiguration.openshift.io", Version: "v1", Resource: "machineconfigpools"}
 	GVRPods                  = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	GVRClusterVersion        = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "clusterversions"}
+	GVRIngressConfig         = schema.GroupVersionResource{Group: "config.openshift.io", Version: "v1", Resource: "ingresses"}
+	GVRKeycloak              = schema.GroupVersionResource{Group: "k8s.keycloak.org", Version: "v2alpha1", Resource: "keycloaks"}
+	GVRKeycloakRealmImport   = schema.GroupVersionResource{Group: "k8s.keycloak.org", Version: "v2alpha1", Resource: "keycloakrealmimports"}
 )
 
 // ListKinds maps every GVR to its list kind so the fake dynamic client can
@@ -70,5 +73,8 @@ func ListKinds() map[schema.GroupVersionResource]string {
 		GVRMachineConfigPool:     "MachineConfigPoolList",
 		GVRPods:                  "PodList",
 		GVRClusterVersion:        "ClusterVersionList",
+		GVRIngressConfig:         "IngressList",
+		GVRKeycloak:              "KeycloakList",
+		GVRKeycloakRealmImport:   "KeycloakRealmImportList",
 	}
 }

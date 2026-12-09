@@ -77,6 +77,7 @@ through ProvisioningRequests.`,
 		newFirmwareCommand(opts),
 		newSpokeCommand(opts),
 		newVerifyCommand(opts),
+		newQECommand(opts),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
 	return root

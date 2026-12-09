@@ -255,6 +255,7 @@ func TestWaitValidated(t *testing.T) {
 func TestBumpTemplate(t *testing.T) {
 	ctx := context.Background()
 	ct := clusterTemplate("True", map[string]any{"clcm.openshift.io/skip-clusterimageset-validation": "true"})
+	_ = unstructured.SetNestedField(ct.Object, "11111111-2222-3333-4444-555555555555", "spec", "templateId")
 	c := templateHub(goodDefaults, ct)
 	opts := BumpOptions{Version: "v2", Release: "4.22.2", ImageSet: "img4.22.2", ClusterVersion: "v2"}
 
@@ -274,6 +275,9 @@ func TestBumpTemplate(t *testing.T) {
 	}
 	spec, _, _ := unstructured.NestedMap(next.Object, "spec")
 	ciName, _, _ := unstructured.NestedString(spec, "templateDefaults", "clusterInstanceDefaults")
+	if _, kept := spec["templateId"]; kept {
+		t.Errorf("new template kept the original templateId: %v", spec["templateId"])
+	}
 	if spec["version"] != "v2" || spec["release"] != "4.22.2" || ciName != "example-ci-defaults-v2" ||
 		next.GetAnnotations()["clcm.openshift.io/skip-clusterimageset-validation"] != "true" {
 		t.Errorf("new template = %v", next.Object)

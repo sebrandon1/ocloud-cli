@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
@@ -89,6 +90,7 @@ func newHubInventorySetCommand(opts *options) *cobra.Command {
 		namespace string
 		name      string
 		dryRun    bool
+		cloudID   string
 		smoURL    string
 		oauth     string
 		caBundle  string
@@ -99,6 +101,7 @@ func newHubInventorySetCommand(opts *options) *cobra.Command {
 		Short: "Change selected Inventory fields, showing the diff first",
 		Long: `Patch only the fields you give; everything else is left alone.
 
+  --cloud-id               spec.cloudID (a UUID; it is the O-Cloud's globalCloudId)
   --smo-url                spec.smo.url
   --oauth-client-secret    spec.smo.oauth.clientSecretName
   --ca-bundle-configmap    spec.caBundleName
@@ -120,15 +123,21 @@ or printed: only the Secret's name is set.`,
 			if err != nil {
 				return err
 			}
+			if cmd.Flags().Changed("cloud-id") {
+				if _, err := uuid.Parse(cloudID); err != nil {
+					return fmt.Errorf("--cloud-id %q is not a UUID", cloudID)
+				}
+			}
 			changes := ocloud.InventoryChanges{}
 			for flag, target := range map[string]**string{
+				"cloud-id":            &changes.CloudID,
 				"smo-url":             &changes.SMOURL,
 				"oauth-client-secret": &changes.OAuthClientSecret,
 				"ca-bundle-configmap": &changes.CABundleName,
 				"ingress-host":        &changes.IngressHost,
 			} {
 				if cmd.Flags().Changed(flag) {
-					value := map[string]string{"smo-url": smoURL, "oauth-client-secret": oauth,
+					value := map[string]string{"cloud-id": cloudID, "smo-url": smoURL, "oauth-client-secret": oauth,
 						"ca-bundle-configmap": caBundle, "ingress-host": ingress}[flag]
 					*target = &value
 				}
@@ -150,6 +159,7 @@ or printed: only the Secret's name is set.`,
 	f.StringVarP(&namespace, "namespace", "n", "", "namespace of the Inventory (default: O-Cloud Manager's)")
 	f.StringVar(&name, "name", "", "Inventory name (default: the one in the namespace)")
 	f.BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
+	f.StringVar(&cloudID, "cloud-id", "", "spec.cloudID, a UUID")
 	f.StringVar(&smoURL, "smo-url", "", "spec.smo.url")
 	f.StringVar(&oauth, "oauth-client-secret", "", "spec.smo.oauth.clientSecretName")
 	f.StringVar(&caBundle, "ca-bundle-configmap", "", "spec.caBundleName")

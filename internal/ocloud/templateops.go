@@ -334,6 +334,9 @@ func BumpTemplate(ctx context.Context, c *kube.Clients, namespace, name string, 
 	}
 
 	spec["version"] = opts.Version
+	// O-Cloud Manager allocates templateId per template; a copy that kept the
+	// original's would give two templates one O2 artifact ID.
+	delete(spec, "templateId")
 	if opts.Release != "" {
 		spec["release"] = opts.Release
 	}
