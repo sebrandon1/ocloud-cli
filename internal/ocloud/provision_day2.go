@@ -283,11 +283,16 @@ func WaitRequest(ctx context.Context, get func(context.Context) (*unstructured.U
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	last := ""
+	var failed failures
 	return poll(ctx, interval, what, func() (bool, error) {
 		u, err := get(ctx)
 		if err != nil {
+			if failed.tolerate(ctx, err, report) {
+				return false, nil
+			}
 			return false, err
 		}
+		failed.ok()
 		observed, _, _ := unstructured.NestedInt64(u.Object, "status", "observedGeneration")
 		phase := Phase(str(u, "status", "provisioningStatus", "provisioningPhase"))
 		details := str(u, "status", "provisioningStatus", "provisioningDetails")
