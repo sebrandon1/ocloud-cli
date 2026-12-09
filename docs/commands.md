@@ -197,10 +197,12 @@ ocloud server remove -f lab.yaml --confirm
 preprovisioning network data Secret (when `network` is set) and the
 BareMetalHost, reporting `created`/`updated`/`unchanged` for each. The BMH is
 created with `online: false`; O-Cloud Manager drives power during
-provisioning. It refuses a server whose BMC (same endpoint and Redfish
+provisioning, and running the command again never changes the power setting of
+an existing host (use `bmc power` for that). It refuses a server whose BMC (same endpoint and Redfish
 system) already belongs to another BareMetalHost, typically a GitOps ZTP
 spoke that still owns the host: tear that down first. `server remove` refuses
-to delete a host that is provisioning, provisioned or deprovisioning —
+to delete a host that is provisioning, provisioned, externally provisioned or
+deprovisioning —
 deprovision the cluster first.
 
 ### `ocloud server inspect-wait`
