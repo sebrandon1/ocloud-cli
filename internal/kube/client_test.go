@@ -267,3 +267,21 @@ func TestServerVersionError(t *testing.T) {
 func failedDiscovery(k8stesting.Action) (bool, runtime.Object, error) {
 	return true, nil, errors.New("discovery unavailable")
 }
+
+func TestNewNoKubeconfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KUBECONFIG", "")
+	_, err := kube.New("", "", "")
+	if err == nil || strings.Contains(err.Error(), "KUBERNETES_MASTER") || !strings.Contains(err.Error(), "pass --kubeconfig or set KUBECONFIG") {
+		t.Errorf("no kubeconfig: %v", err)
+	}
+	t.Setenv("KUBECONFIG", "/nonexistent/kc")
+	_, err = kube.New("", "", "")
+	if err == nil || !strings.Contains(err.Error(), "KUBECONFIG names /nonexistent/kc, which does not exist") {
+		t.Errorf("missing KUBECONFIG: %v", err)
+	}
+	_, err = kube.New("/nonexistent/explicit", "", "")
+	if err == nil || !strings.Contains(err.Error(), "/nonexistent/explicit") {
+		t.Errorf("missing --kubeconfig: %v", err)
+	}
+}

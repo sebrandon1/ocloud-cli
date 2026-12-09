@@ -3,9 +3,11 @@ package kube
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -41,7 +43,7 @@ func New(kubeconfig, kubeContext, caFile string) (*Clients, error) {
 
 	cfg, err := cc.ClientConfig()
 	if err != nil {
-		return nil, fmt.Errorf("loading kubeconfig: %w", err)
+		return nil, kubeconfigError(rules, err)
 	}
 	raw, err := cc.RawConfig()
 	if err != nil {
@@ -130,4 +132,27 @@ func HasAPIGroup(dc discovery.DiscoveryInterface, group string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// kubeconfigError explains a kubeconfig that could not be loaded. client-go
+// reports an empty or missing one as "no configuration has been provided,
+// try setting KUBERNETES_MASTER", which is no help with a kubeconfig.
+func kubeconfigError(rules *clientcmd.ClientConfigLoadingRules, err error) error {
+	if !clientcmd.IsEmptyConfig(err) {
+		return fmt.Errorf("loading kubeconfig: %w", err)
+	}
+	looked := rules.GetLoadingPrecedence()
+	noneExist := true
+	for _, path := range looked {
+		if _, statErr := os.Stat(path); statErr == nil {
+			noneExist = false
+		}
+	}
+	msg := "no kubeconfig found: pass --kubeconfig or set KUBECONFIG"
+	if env := os.Getenv(clientcmd.RecommendedConfigPathEnvVar); env != "" && noneExist {
+		msg = fmt.Sprintf("KUBECONFIG names %s, which does not exist: fix KUBECONFIG or pass --kubeconfig", env)
+	} else if len(looked) > 0 {
+		msg += " (looked in " + strings.Join(looked, ", ") + ")"
+	}
+	return errors.New(msg)
 }
