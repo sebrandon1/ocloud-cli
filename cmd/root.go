@@ -44,6 +44,9 @@ through ProvisioningRequests.`,
 				}
 			}
 			opts.output = strings.ToLower(opts.output)
+			if err := checkTextOnly(cmd, opts.output); err != nil {
+				return err
+			}
 			if opts.verbose {
 				trace.Enable(cmd.ErrOrStderr())
 			} else {
@@ -81,6 +84,7 @@ through ProvisioningRequests.`,
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
 	explainErrors(root, opts)
+	markTextOnly(root)
 	return root
 }
 

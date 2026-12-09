@@ -75,8 +75,13 @@ func TestHubInventorySet(t *testing.T) {
 		t.Errorf("smo = %q", got)
 	}
 
-	if out := mustRun(t, "hub", "inventory", "set", "--smo-url", "https://new"); out != "" {
-		t.Errorf("unchanged printed a diff:\n%s", out)
+	if out := mustRun(t, "hub", "inventory", "set", "--smo-url", "https://new"); strings.Contains(out, "~") ||
+		!strings.Contains(out, "unchanged") {
+		t.Errorf("unchanged: want an unchanged row and no diff:\n%s", out)
+	}
+	out = mustRun(t, "hub", "inventory", "set", "--smo-url", "https://newer", "--dry-run", "-o", "json")
+	if !strings.Contains(out, `"action": "would update"`) || !strings.Contains(out, "https://newer") {
+		t.Errorf("json dry run:\n%s", out)
 	}
 	if _, err := run(t, "hub", "inventory", "set"); err == nil || !strings.Contains(err.Error(), "no changes") {
 		t.Errorf("no changes: %v", err)
