@@ -197,11 +197,16 @@ func newQETeardownCommand(opts *options) *cobra.Command {
 delete its CA bundle ConfigMap, its cluster roles and bindings, and its
 namespace.
 
-The Inventory is only changed when it still registers the mock SMO at
-<--smo-subdomain>.<apps domain>; an SMO registered by someone else is left
-alone. The Inventory cloudID and the v1 ClusterTemplate are kept: changing
-the cloudID changes the O-Cloud's global ID, and the template may be in use.
---dry-run reports what would be removed.`,
+Only what ` + "`qe init`" + ` created is removed. It labels each object
+app.kubernetes.io/managed-by=ocloud-qe and records its registration in the
+Inventory annotation qe.ocloud-cli/registered-smo; anything without those
+marks, such as an SMO from the eco-ci-cd setup, is reported as skipped. Hubs
+set up before ` + "`qe init`" + ` added the marks need --force; check with
+--dry-run first, since --force deletes the whole --smo-namespace.
+
+The CA bundle ConfigMap is kept while the Inventory still names it. The
+Inventory cloudID and the v1 ClusterTemplate are kept: changing the cloudID
+changes the O-Cloud's global ID, and the template may be in use.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -220,6 +225,7 @@ the cloudID changes the O-Cloud's global ID, and the template may be in use.
 	f.StringVar(&topts.SMONamespace, "smo-namespace", ocloud.QEDefaultSMONamespace, "namespace of the mock SMO")
 	f.StringVar(&topts.SMOSubdomain, "smo-subdomain", ocloud.QEDefaultSMOSubdomain, "route host of the mock SMO in front of the apps domain")
 	f.BoolVar(&topts.DryRun, "dry-run", false, "report what would be removed without changing the hub")
+	f.BoolVar(&topts.Force, "force", false, "also remove objects and a registration qe init did not mark as its own")
 	return cmd
 }
 

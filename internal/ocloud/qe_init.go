@@ -44,6 +44,14 @@ const (
 	qeCABundleKey             = "ca-bundle.crt"
 	qeArgoTrackingAnnotation  = "argocd.argoproj.io/tracking-id"
 	qeArgoInstanceLabel       = "app.kubernetes.io/instance"
+
+	// QEManagedByLabel and QEManagedBy mark every object QEInit creates, so
+	// QETeardown deletes only those.
+	QEManagedByLabel = "app.kubernetes.io/managed-by"
+	QEManagedBy      = "ocloud-qe"
+	// QERegisteredAnnotation on the Inventory holds the SMO URL QEInit
+	// registered, so QETeardown unregisters only its own registration.
+	QERegisteredAnnotation = "qe.ocloud-cli/registered-smo"
 )
 
 // QEInitOptions configures QEInit.
@@ -65,6 +73,9 @@ type QEInitOptions struct {
 	SMOSubdomain string
 	// Skip steps.
 	SkipCloudID, SkipTemplate, SkipSMO bool
+	// Force makes QETeardown remove the mock SMO's objects and registration
+	// even without the marks QEInit leaves, for hubs set up before them.
+	Force bool
 	// Profile is the O-Cloud Manager release profile, for copying templates.
 	Profile version.Profile
 	DryRun  bool
@@ -131,7 +142,13 @@ func inventoryResult(inventory *unstructured.Unstructured) Result {
 }
 
 func patchInventory(ctx context.Context, c *kube.Clients, inventory *unstructured.Unstructured, spec map[string]any) error {
-	body, err := json.Marshal(map[string]any{"spec": spec})
+	return patchInventoryBody(ctx, c, inventory, map[string]any{"spec": spec})
+}
+
+// patchInventoryBody merge-patches the Inventory with body, for changes
+// that also touch metadata.
+func patchInventoryBody(ctx context.Context, c *kube.Clients, inventory *unstructured.Unstructured, patch map[string]any) error {
+	body, err := json.Marshal(patch)
 	if err != nil {
 		return err
 	}
@@ -289,6 +306,14 @@ func qeInitSMO(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Resu
 
 	// Leave an SMO someone else deployed, such as the eco-ci-cd OAuth setup.
 	deployRes := Result{Kind: "Deployment", Name: qeMockSMODeployment, Namespace: opts.SMONamespace}
+	// A namespace still terminating after QETeardown keeps its Deployment
+	// for a while; it must be gone before checking, or the old Deployment
+	// passes for an existing SMO and nothing is recreated.
+	if !opts.DryRun {
+		if err := qeWaitNamespaceGone(ctx, c, opts.SMONamespace, qeSMOConditionWait); err != nil {
+			return []Result{deployRes}, err
+		}
+	}
 	if _, err := c.Kube.AppsV1().Deployments(opts.SMONamespace).Get(ctx, qeMockSMODeployment, metav1.GetOptions{}); err == nil {
 		deployRes.Action, deployRes.Detail = ActionSkipped, "already deployed; not changed"
 		res, err := qeInitRegistration(ctx, c, opts, smoURL)
@@ -299,7 +324,10 @@ func qeInitSMO(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Resu
 
 	var results []Result
 	steps := []func() (Result, error){
-		func() (Result, error) { return ensureNamespace(ctx, c, opts.SMONamespace, opts.DryRun) },
+		func() (Result, error) {
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: opts.SMONamespace}}
+			return qeEnsureTyped(ctx, c.Kube.CoreV1().Namespaces(), "Namespace", ns, opts.DryRun)
+		},
 	}
 	for _, sa := range []string{qeMockSMODeployment, qeSMOTestClient} {
 		obj := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: sa, Namespace: opts.SMONamespace}}
@@ -338,6 +366,13 @@ func qeInitSMO(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Resu
 			return results, err
 		}
 	}
+	// O-Cloud Manager calls the mock SMO as soon as the Inventory names it;
+	// calls that fail while the pod starts push its retries into a backoff.
+	if !opts.DryRun {
+		if err := qeWaitDeploymentReady(ctx, c, opts.SMONamespace, qeSMOConditionWait); err != nil {
+			return results, err
+		}
+	}
 	res, err := qeInitRegistration(ctx, c, opts, smoURL)
 	results = append(results, res...)
 	if err != nil || opts.DryRun || len(res) == 0 || res[len(res)-1].Action != ActionUnchanged {
@@ -361,7 +396,16 @@ func qeReregister(ctx context.Context, c *kube.Clients, namespace string) (Resul
 	res := inventoryResult(inventory)
 	smo, _, _ := unstructured.NestedMap(inventory.Object, "spec", "smo")
 	if conditionStatus(inventory, qeSMORegistered) != "True" {
-		res.Action, res.Detail = ActionUnchanged, "registration pending; O-Cloud Manager will register with the new mock SMO"
+		// Earlier calls to an SMO that was not serving yet leave O-Cloud
+		// Manager retrying with a backoff that can reach minutes. Changing
+		// spec.smo queues a reconcile now.
+		if err := patchInventory(ctx, c, inventory, map[string]any{"smo": nil}); err != nil {
+			return res, err
+		}
+		if err := patchInventory(ctx, c, inventory, map[string]any{"smo": smo}); err != nil {
+			return res, err
+		}
+		res.Action, res.Detail = ActionUpdated, "registration retried now: the mock SMO was redeployed"
 		return res, nil
 	}
 	if err := patchInventory(ctx, c, inventory, map[string]any{"smo": nil}); err != nil {
@@ -426,7 +470,11 @@ func qeInitRegistration(ctx context.Context, c *kube.Clients, opts QEInitOptions
 		invRes.Action = ActionWouldUpdate
 		return append(results, invRes), nil
 	}
-	if err := patchInventory(ctx, c, inventory, spec); err != nil {
+	patch := map[string]any{
+		"metadata": map[string]any{"annotations": map[string]any{QERegisteredAnnotation: smoURL}},
+		"spec":     spec,
+	}
+	if err := patchInventoryBody(ctx, c, inventory, patch); err != nil {
 		return append(results, invRes), err
 	}
 	invRes.Action = ActionUpdated
@@ -445,6 +493,18 @@ func RouterCA(ctx context.Context, c *kube.Clients) ([]byte, error) {
 	}
 	return []byte(cm.Data[qeCABundleKey]), nil
 }
+
+// qeOwned adds the QEInit mark to labels.
+func qeOwned(labels map[string]string) map[string]string {
+	out := map[string]string{QEManagedByLabel: QEManagedBy}
+	for k, v := range labels {
+		out[k] = v
+	}
+	return out
+}
+
+// qeIsOwned reports whether QEInit created the object.
+func qeIsOwned(labels map[string]string) bool { return labels[QEManagedByLabel] == QEManagedBy }
 
 // pointer returns a pointer to v, for optional API fields.
 func pointer[T any](v T) *T { return &v }
@@ -585,8 +645,10 @@ type typedClient[T metav1.Object] interface {
 	Create(ctx context.Context, obj T, opts metav1.CreateOptions) (T, error)
 }
 
-// qeEnsureTyped creates obj with a typed client unless it exists.
+// qeEnsureTyped creates obj with a typed client unless it exists, marked
+// as created by QEInit.
 func qeEnsureTyped[T metav1.Object](ctx context.Context, client typedClient[T], kind string, obj T, dryRun bool) (Result, error) {
+	obj.SetLabels(qeOwned(obj.GetLabels()))
 	return qeEnsure(Result{Kind: kind, Name: obj.GetName(), Namespace: obj.GetNamespace()}, dryRun,
 		func() error { _, err := client.Get(ctx, obj.GetName(), metav1.GetOptions{}); return err },
 		func() error { _, err := client.Create(ctx, obj, metav1.CreateOptions{}); return err })
@@ -597,7 +659,10 @@ func qeEnsureRoute(ctx context.Context, c *kube.Clients, namespace, host string,
 	route := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "route.openshift.io/v1",
 		"kind":       "Route",
-		"metadata":   map[string]any{"name": "oran-smo", "namespace": namespace},
+		"metadata": map[string]any{
+			"name": "oran-smo", "namespace": namespace,
+			"labels": map[string]any{QEManagedByLabel: QEManagedBy},
+		},
 		"spec": map[string]any{
 			"host": host,
 			"to":   map[string]any{"kind": "Service", "name": qeMockSMODeployment},
@@ -615,87 +680,79 @@ func qeEnsureRoute(ctx context.Context, c *kube.Clients, namespace, host string,
 	return res, err
 }
 
-// QETeardown removes the mock SMO that QEInit deploys and its registration.
-// The Inventory is only changed when it still registers that mock SMO, and
-// the CA bundle ConfigMap only when the Inventory still names it. The
-// cloudID and the v1 ClusterTemplate are kept: removing a cloudID changes the
-// O-Cloud's global ID, and the template may be in use.
+// QETeardown removes the mock SMO that QEInit deployed and its
+// registration. It only removes what QEInit marked as its own: objects with
+// the QEManagedByLabel label, and an Inventory registration recorded in the
+// QERegisteredAnnotation annotation. Force also removes unmarked ones, for
+// hubs set up before the marks. The cloudID and the v1 ClusterTemplate are
+// kept: removing a cloudID changes the O-Cloud's global ID, and the template
+// may be in use.
 func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result, error) {
 	opts = opts.withDefaults(ctx, c)
-	var results []Result
 	inventory, err := FindInventory(ctx, c.Dyn, opts.OCMNamespace, "")
 	if err != nil {
 		return nil, err
 	}
-	invRes := inventoryResult(inventory)
-	smoURL := QESMOURL(ctx, c, opts.SMOSubdomain)
-	current := str(inventory, "spec", "smo", "url")
-	ownBundle := str(inventory, "spec", "caBundleName") == QESMOCABundle
-	switch {
-	case current == "":
-		invRes.Action, invRes.Detail = ActionUnchanged, "no SMO registered"
-	case current != smoURL:
-		invRes.Action, invRes.Detail = ActionSkipped, "registers "+current+", not the mock SMO; not changed"
-		ownBundle = false
-	default:
-		spec := map[string]any{"smo": nil}
-		invRes.Detail = "unregister SMO " + current
-		if ownBundle {
-			spec["caBundleName"] = nil
-			invRes.Detail += ", unset caBundleName " + QESMOCABundle
-		}
-		if opts.DryRun {
-			invRes.Action = ActionWouldUpdate
-		} else if err := patchInventory(ctx, c, inventory, spec); err != nil {
-			return []Result{invRes}, err
-		} else {
-			invRes.Action = ActionUpdated
-			// Until O-Cloud Manager reports the SMO gone, its condition stays
-			// True, and a later `qe init` would not register again.
-			if err := qeWaitSMOStatus(ctx, c.Dyn, opts.OCMNamespace, inventory.GetName(), "False", qeSMOConditionWait); err != nil {
-				invRes.Detail += "; " + err.Error() + ": a later qe init re-registers"
-			}
-		}
+	invRes, err := qeTeardownRegistration(ctx, c, inventory, opts)
+	results := []Result{invRes}
+	if err != nil {
+		return results, err
 	}
-	results = append(results, invRes)
 
+	none := metav1.DeleteOptions{}
+	kube := c.Kube
 	type deletion struct {
 		res    Result
+		get    func() (metav1.Object, error)
 		delete func() error
 	}
-	none := metav1.DeleteOptions{}
 	var deletions []deletion
-	if ownBundle || str(inventory, "spec", "caBundleName") == "" {
+	// The CA bundle goes only when the Inventory no longer names it.
+	unregistered := invRes.Action == ActionUpdated || invRes.Action == ActionWouldUpdate
+	if bundle := str(inventory, "spec", "caBundleName"); bundle == "" || (bundle == QESMOCABundle && unregistered) {
 		deletions = append(deletions, deletion{Result{Kind: "ConfigMap", Name: QESMOCABundle, Namespace: opts.OCMNamespace},
-			func() error {
-				return c.Kube.CoreV1().ConfigMaps(opts.OCMNamespace).Delete(ctx, QESMOCABundle, none)
-			}})
+			func() (metav1.Object, error) {
+				return kube.CoreV1().ConfigMaps(opts.OCMNamespace).Get(ctx, QESMOCABundle, metav1.GetOptions{})
+			},
+			func() error { return kube.CoreV1().ConfigMaps(opts.OCMNamespace).Delete(ctx, QESMOCABundle, none) }})
 	}
 	for _, b := range qeSMOClusterRoleBindings(opts.SMONamespace) {
 		deletions = append(deletions, deletion{Result{Kind: "ClusterRoleBinding", Name: b.Name},
-			func() error { return c.Kube.RbacV1().ClusterRoleBindings().Delete(ctx, b.Name, none) }})
+			func() (metav1.Object, error) {
+				return kube.RbacV1().ClusterRoleBindings().Get(ctx, b.Name, metav1.GetOptions{})
+			},
+			func() error { return kube.RbacV1().ClusterRoleBindings().Delete(ctx, b.Name, none) }})
 	}
 	for _, r := range qeSMOClusterRoles() {
 		deletions = append(deletions, deletion{Result{Kind: "ClusterRole", Name: r.Name},
-			func() error { return c.Kube.RbacV1().ClusterRoles().Delete(ctx, r.Name, none) }})
+			func() (metav1.Object, error) {
+				return kube.RbacV1().ClusterRoles().Get(ctx, r.Name, metav1.GetOptions{})
+			},
+			func() error { return kube.RbacV1().ClusterRoles().Delete(ctx, r.Name, none) }})
 	}
 	deletions = append(deletions, deletion{Result{Kind: "Namespace", Name: opts.SMONamespace, Namespace: opts.SMONamespace},
-		func() error { return c.Kube.CoreV1().Namespaces().Delete(ctx, opts.SMONamespace, none) }})
+		func() (metav1.Object, error) {
+			return kube.CoreV1().Namespaces().Get(ctx, opts.SMONamespace, metav1.GetOptions{})
+		},
+		func() error { return kube.CoreV1().Namespaces().Delete(ctx, opts.SMONamespace, none) }})
 
 	for _, d := range deletions {
 		res := d.res
-		if opts.DryRun {
-			res.Action = ActionWouldDelete
-			results = append(results, res)
-			continue
-		}
-		switch err := d.delete(); {
-		case err == nil:
-			res.Action = ActionDeleted
+		obj, err := d.get()
+		switch {
 		case apierrors.IsNotFound(err):
 			res.Action = ActionNotFound
+		case err != nil:
+			return append(results, res), fmt.Errorf("reading %s %s: %w", res.Kind, res.Name, err)
+		case !opts.Force && !qeIsOwned(obj.GetLabels()):
+			res.Action, res.Detail = ActionSkipped, "not created by qe init (no "+QEManagedByLabel+"="+QEManagedBy+" label); pass --force to delete it"
+		case opts.DryRun:
+			res.Action = ActionWouldDelete
 		default:
-			return append(results, res), fmt.Errorf("deleting %s %s: %w", res.Kind, res.Name, err)
+			if err := d.delete(); err != nil && !apierrors.IsNotFound(err) {
+				return append(results, res), fmt.Errorf("deleting %s %s: %w", res.Kind, res.Name, err)
+			}
+			res.Action = ActionDeleted
 		}
 		results = append(results, res)
 	}
@@ -705,10 +762,87 @@ func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Res
 	), nil
 }
 
+// qeTeardownRegistration unregisters the mock SMO from the Inventory when
+// QEInit registered it, and waits for O-Cloud Manager to notice, so a later
+// QEInit registers again.
+func qeTeardownRegistration(ctx context.Context, c *kube.Clients, inventory *unstructured.Unstructured, opts QEInitOptions) (Result, error) {
+	res := inventoryResult(inventory)
+	smoURL := QESMOURL(ctx, c, opts.SMOSubdomain)
+	current := str(inventory, "spec", "smo", "url")
+	marked := inventory.GetAnnotations()[QERegisteredAnnotation] == current
+	switch {
+	case current == "":
+		res.Action, res.Detail = ActionUnchanged, "no SMO registered"
+		return res, nil
+	case current != smoURL:
+		res.Action, res.Detail = ActionSkipped, "registers "+current+", not the mock SMO; not changed"
+		return res, nil
+	case !marked && !opts.Force:
+		res.Action, res.Detail = ActionSkipped, "registration of "+current+" not made by qe init (no "+QERegisteredAnnotation+" annotation); pass --force to remove it"
+		return res, nil
+	}
+	spec := map[string]any{"smo": nil}
+	res.Detail = "unregister SMO " + current
+	if str(inventory, "spec", "caBundleName") == QESMOCABundle {
+		spec["caBundleName"] = nil
+		res.Detail += ", unset caBundleName " + QESMOCABundle
+	}
+	if opts.DryRun {
+		res.Action = ActionWouldUpdate
+		return res, nil
+	}
+	patch := map[string]any{
+		"metadata": map[string]any{"annotations": map[string]any{QERegisteredAnnotation: nil}},
+		"spec":     spec,
+	}
+	if err := patchInventoryBody(ctx, c, inventory, patch); err != nil {
+		return res, err
+	}
+	res.Action = ActionUpdated
+	// Until O-Cloud Manager reports the SMO gone, its condition stays True,
+	// and a later `qe init` would not register again.
+	if err := qeWaitSMOStatus(ctx, c.Dyn, opts.OCMNamespace, inventory.GetName(), "False", qeSMOConditionWait); err != nil {
+		res.Detail += "; " + err.Error() + ": a later qe init re-registers"
+	}
+	return res, nil
+}
+
 // qeSMOConditionWait bounds how long teardown and re-registration wait for
 // O-Cloud Manager to notice the SMO configuration changed. A variable so
 // tests can shorten it.
 var qeSMOConditionWait = 3 * time.Minute
+
+// qeWaitDeploymentReady waits until the mock SMO Deployment has a ready
+// replica.
+func qeWaitDeploymentReady(ctx context.Context, c *kube.Clients, namespace string, timeout time.Duration) error {
+	name := qeMockSMODeployment
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return poll(ctx, 2*time.Second, "deployment "+namespace+"/"+name+" to be ready", func() (bool, error) {
+		d, err := c.Kube.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return false, fmt.Errorf("reading deployment %s/%s: %w", namespace, name, err)
+		}
+		return d.Status.ReadyReplicas > 0, nil
+	})
+}
+
+// qeWaitNamespaceGone waits while namespace is terminating, such as right
+// after QETeardown, since nothing can be created in it until it is gone.
+func qeWaitNamespaceGone(ctx context.Context, c *kube.Clients, namespace string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return poll(ctx, 2*time.Second, "namespace "+namespace+" to finish terminating", func() (bool, error) {
+		ns, err := c.Kube.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+		switch {
+		case apierrors.IsNotFound(err):
+			return true, nil
+		case err != nil:
+			return false, fmt.Errorf("reading namespace %s: %w", namespace, err)
+		}
+		return ns.DeletionTimestamp == nil, nil
+	})
+}
 
 // qeSMOCondition is the Inventory's SmoRegistrationCompleted status and
 // message, empty when the condition is missing.
