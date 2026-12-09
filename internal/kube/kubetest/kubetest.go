@@ -81,3 +81,14 @@ func Ready(status, reason, message string) map[string]any {
 		"type": "Ready", "status": status, "reason": reason, "message": message,
 	}}}
 }
+
+// ServeOCloudGroups makes c's discovery advertise the O-Cloud Manager API
+// groups, as a real hub does, and returns c.
+func ServeOCloudGroups(c *kube.Clients) *kube.Clients {
+	if fd, ok := c.Discovery.(*fakediscovery.FakeDiscovery); ok {
+		fd.Resources = append(fd.Resources,
+			&metav1.APIResourceList{GroupVersion: "ocloud.openshift.io/v1alpha1"},
+			&metav1.APIResourceList{GroupVersion: "clcm.openshift.io/v1alpha1"})
+	}
+	return c
+}

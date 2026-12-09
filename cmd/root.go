@@ -80,6 +80,7 @@ through ProvisioningRequests.`,
 		newQECommand(opts),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
+	explainMissingAPIs(root, opts)
 	return root
 }
 
