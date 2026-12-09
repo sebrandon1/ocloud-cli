@@ -322,6 +322,10 @@ silently dropped. The file carries a `yaml-language-server` schema comment
 ([template-values.schema.json](../examples/template-values.schema.json)) for
 completion in editors.
 
+`upgradeDefaults` in the values file becomes the template's
+`templateDefaults.upgradeDefaults`, with the matching `upgradeParameters`
+schema: one of `imageBasedGroupUpgrade`, or `clusterVersion` on 5.x.
+
 The `topology` key in the values file is `sno`, `compact` (3 control-plane
 nodes) or `std` (plus workers). The node layout follows the O-Cloud Manager
 release: a top-level `nodes` list on 4.22, `nodeGroups` on 5.0 and 5.1.
@@ -474,7 +478,12 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile exa
   parameters rejected, and checks the merged result against the schema of the
   request's ClusterTemplate before patching, also with `--dry-run`.
 - **`upgrade`** moves `spec.templateVersion` to another ClusterTemplate
-  version, which must exist and be validated.
+  version, which must exist and be validated. O-Cloud Manager upgrades only
+  when that template's `release` is higher than the ManagedCluster's
+  `openshiftVersion`, and then needs `upgradeDefaults` on the template or
+  `upgradeParameters` on the request. `upgrade`, with `--dry-run` too, refuses
+  such a move without one (or a `clusterVersion` one on 4.22, which does not
+  carry it out), and warns when a move upgrades nothing.
 - **`hwprofile-change`** sets the node group's `hwProfile` in the request's
   `templateParameters.hwMgmtParameters.nodeGroupData`, keeping the other
   entries, and checks the result against the schema. O-Cloud Manager then

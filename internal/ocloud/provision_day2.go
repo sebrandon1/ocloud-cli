@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/dynamic"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 // FlattenPaths renders a nested map as dotted leaf paths, for diffs.
@@ -160,37 +161,43 @@ func UpdateProvision(ctx context.Context, dyn dynamic.Interface, id string, para
 	return diff, warnings, "updated", nil
 }
 
-// UpgradeProvision moves a request to another ClusterTemplate version.
-func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, id, version string, dryRun bool) ([]string, string, error) {
+// UpgradeProvision moves a request to another ClusterTemplate version. It
+// refuses a target that asks for an upgrade the operator cannot run, and warns
+// when moving to it upgrades nothing.
+func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, profile version.Profile, id, target string, dryRun bool) (diff, warnings []string, action string, err error) {
 	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
 	if err != nil {
-		return nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
+		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
 	}
 	templateName := str(pr, "spec", "templateName")
 	current := str(pr, "spec", "templateVersion")
-	ct, err := FindTemplate(ctx, dyn, templateName, version)
+	ct, err := FindTemplate(ctx, dyn, templateName, target)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if !templateValidated(ct) {
-		return nil, "", fmt.Errorf("ClusterTemplate %s/%s is not validated; see `ocloud template validate %s/%s`",
+		return nil, nil, "", fmt.Errorf("ClusterTemplate %s/%s is not validated; see `ocloud template validate %s/%s`",
 			ct.GetNamespace(), ct.GetName(), ct.GetNamespace(), ct.GetName())
 	}
-	if current == version {
-		return nil, "unchanged", nil
+	if current == target {
+		return nil, nil, "unchanged", nil
 	}
-	diff := []string{fmt.Sprintf("~ change spec.templateVersion: %s -> %s (ClusterTemplate %s/%s)", current, version, ct.GetNamespace(), ct.GetName())}
-	if dryRun {
-		return diff, "would update", nil
-	}
-	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"templateVersion": version}})
+	diff = []string{fmt.Sprintf("~ change spec.templateVersion: %s -> %s (ClusterTemplate %s/%s)", current, target, ct.GetNamespace(), ct.GetName())}
+	warnings, err = checkUpgrade(ctx, dyn, profile, pr, ct)
 	if err != nil {
-		return diff, "", err
+		return diff, warnings, "", err
+	}
+	if dryRun {
+		return diff, warnings, "would update", nil
+	}
+	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"templateVersion": target}})
+	if err != nil {
+		return diff, warnings, "", err
 	}
 	if _, err := dyn.Resource(kube.GVRProvisioningRequest).Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		return diff, "", fmt.Errorf("patching ProvisioningRequest %s: %w", id, err)
+		return diff, warnings, "", fmt.Errorf("patching ProvisioningRequest %s: %w", id, err)
 	}
-	return diff, "updated", nil
+	return diff, warnings, "updated", nil
 }
 
 // ChangeHardwareProfile sets a node group's hardware profile on the request,

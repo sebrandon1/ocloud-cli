@@ -64,6 +64,9 @@ type Profile struct {
 
 	// ManagedServiceAccount reports whether the hub needs that MCE add-on.
 	ManagedServiceAccount bool
+	// ClusterVersionUpgrade reports whether the release carries out
+	// clusterVersion upgrades; release-4.22 accepts them and does nothing.
+	ClusterVersionUpgrade bool
 
 	// AlarmsAPIVersion is the monitoring API the alarms server serves.
 	AlarmsAPIVersion string
@@ -113,6 +116,7 @@ var Profiles = map[string]Profile{
 		TokenAudience:         AudiencePerService,
 		FirmwareCatalog:       true,
 		ManagedServiceAccount: true,
+		ClusterVersionUpgrade: true,
 		AlarmsAPIVersion:      "v1",
 	},
 	"5.1": {
@@ -128,6 +132,7 @@ var Profiles = map[string]Profile{
 		TokenAudience:         AudiencePerService,
 		FirmwareCatalog:       true,
 		ManagedServiceAccount: true,
+		ClusterVersionUpgrade: true,
 		AlarmsAPIVersion:      "v2",
 	},
 }

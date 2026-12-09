@@ -107,6 +107,20 @@
       },
       "description": "Addresses the node must also answer on at day 0"
     },
+    "upgradeDefaults": {
+      "type": "object",
+      "description": "templateDefaults.upgradeDefaults: one of imageBasedGroupUpgrade, or clusterVersion on 5.x",
+      "additionalProperties": false,
+      "maxProperties": 1,
+      "properties": {
+        "clusterVersion": {
+          "type": "object"
+        },
+        "imageBasedGroupUpgrade": {
+          "type": "object"
+        }
+      }
+    },
     "ocmVersion": {
       "type": "string",
       "description": "O-Cloud Manager release whose layout to render"

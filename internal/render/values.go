@@ -32,6 +32,9 @@ type Values struct {
 	SSHPublicKeyFile string `yaml:"sshPublicKeyFile"`
 	PullSecretFile   string `yaml:"pullSecretFile"`
 
+	// UpgradeDefaults becomes templateDefaults.upgradeDefaults, for a
+	// template that upgrades a cluster to its release.
+	UpgradeDefaults map[string]any `yaml:"upgradeDefaults"`
 	// ExtraIPs are addresses the node must keep answering on at day 0, such
 	// as the API and ingress VIPs a multi-node DNS record points at. They are
 	// rendered as an extra-manifests ConfigMap the template references.

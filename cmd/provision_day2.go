@@ -58,9 +58,7 @@ request fulfilled, and fails if it reports it failed.`,
 			}
 			diff, warnings, action, err := ocloud.UpdateProvision(cmd.Context(), clients.Dyn, args[0], params, dryRun)
 			printDiff(cmd, diff)
-			for _, w := range warnings {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
-			}
+			printWarnings(cmd, warnings)
 			if err != nil {
 				return err
 			}
@@ -88,7 +86,10 @@ func newProvisionUpgradeCommand(opts *options) *cobra.Command {
 		Short: "Move a request to a newer ClusterTemplate version",
 		Long: `Move spec.templateVersion to another ClusterTemplate version, such as one
 for a newer OpenShift release. The target template must exist and be
-validated.
+validated. O-Cloud Manager upgrades only when the template's release is higher
+than the cluster's version, and then needs upgradeDefaults on the template or
+upgradeParameters on the request; the command refuses a move without them and
+warns when one upgrades nothing.
 
 --watch waits until O-Cloud Manager has seen the change and reports the
 request fulfilled, which for an upgrade is after it completes, and fails if it
@@ -99,12 +100,14 @@ reports it failed, such as on a precondition check.`,
 			if err != nil {
 				return err
 			}
-			diff, action, err := ocloud.UpgradeProvision(cmd.Context(), clients.Dyn, args[0], version, dryRun)
+			diff, warnings, action, err := ocloud.UpgradeProvision(cmd.Context(), clients.Dyn,
+				hubProfile(cmd.Context(), cmd, clients.Dyn), args[0], version, dryRun)
 			printDiff(cmd, diff)
+			printWarnings(cmd, warnings)
 			if err != nil {
 				return err
 			}
-			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff}
+			result := day2Result{ProvisioningRequest: args[0], Action: action, Changes: diff, Warnings: warnings}
 			return finishDay2(cmd, clients, result, watch, nil, timeout)
 		},
 	}
@@ -143,6 +146,7 @@ configured and the request fulfilled, and fails if it reports it failed.`,
 			}
 			diff, warnings, action, err := ocloud.ChangeHardwareProfile(cmd.Context(), clients.Dyn, args[0], group, profile, dryRun)
 			printDiff(cmd, diff)
+			printWarnings(cmd, warnings)
 			if err != nil {
 				return err
 			}
@@ -185,6 +189,12 @@ func printDiff(cmd *cobra.Command, diff []string) {
 	}
 	for _, line := range diff {
 		_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+}
+
+func printWarnings(cmd *cobra.Command, warnings []string) {
+	for _, w := range warnings {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", w)
 	}
 }
 

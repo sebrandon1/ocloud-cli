@@ -48,7 +48,7 @@ func TestProfileFor(t *testing.T) {
 
 	p, ok = ProfileFor("o-cloud-manager.v5.0.0")
 	if !ok || p.Nodes != NodesInGroups || p.TokenAudience != AudiencePerService ||
-		p.AlarmsAPIVersion != "v1" || !p.FirmwareCatalog || !p.ManagedServiceAccount || p.Verified {
+		p.AlarmsAPIVersion != "v1" || !p.FirmwareCatalog || !p.ManagedServiceAccount || !p.ClusterVersionUpgrade || p.Verified {
 		t.Errorf("5.0 = %+v, %v", p, ok)
 	}
 

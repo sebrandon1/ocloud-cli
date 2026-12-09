@@ -104,6 +104,9 @@ spec:
 {{- end }}
     clusterInstanceDefaults: {{ json .ClusterInstanceDefaults }}
     policyTemplateDefaults: {{ json .PolicyTemplateDefaults }}
+{{- if .UpgradeType }}
+    upgradeDefaults: {{ json .V.UpgradeDefaults }}
+{{- end }}
   templateParameterSchema:
     type: object
     required:
@@ -116,6 +119,14 @@ spec:
         type: string
       oCloudSiteId:
         type: string
+{{- if .UpgradeType }}
+      # Required by O-Cloud Manager whenever upgradeDefaults is set.
+      upgradeParameters:
+        type: object
+        properties:
+          {{ .UpgradeType }}:
+            type: object
+{{- end }}
       hwMgmtParameters:
         type: object
         properties:
