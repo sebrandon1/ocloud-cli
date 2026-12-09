@@ -38,7 +38,7 @@ func day2Hub() *kube.Clients {
 
 func day2HubObjects() []runtime.Object {
 	profile := kubetest.Obj("clcm.openshift.io/v1alpha1", "HardwareProfile", "oran-o2ims", "p1", nil)
-	return append(provisionedObjects("fulfilled"), profile)
+	return append(provisionedObjects("fulfilled"), profile, templateObject())
 }
 
 func TestProvisionUpdate(t *testing.T) {
@@ -109,7 +109,8 @@ func TestProvisionUpgrade(t *testing.T) {
 // templateObject is the v1 template the provisioned request was built from.
 func templateObject() runtime.Object {
 	return kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "example", "example.v1", map[string]any{
-		"spec": map[string]any{"name": "example", "version": "v1", "release": "4.22.1"},
+		"spec": map[string]any{"name": "example", "version": "v1", "release": "4.22.1",
+			"templateParameterSchema": map[string]any{"type": "object"}},
 		"status": map[string]any{"conditions": []any{map[string]any{
 			"type": "ClusterTemplateValidated", "status": "True", "reason": "Completed",
 		}}},
@@ -242,7 +243,7 @@ func TestDay2Warnings(t *testing.T) {
 			"type": "ClusterInstanceRendered", "status": "True", "reason": "Completed",
 		}}},
 	})
-	useClients(t, kubetest.Clients(nil, pr))
+	useClients(t, kubetest.Clients(nil, pr, templateObject()))
 	file := filepath.Join(t.TempDir(), "params.yaml")
 	body := "templateParameters:\n  clusterInstanceParameters:\n    clusterName: new\n"
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
@@ -266,7 +267,7 @@ func runDay2JSON(t *testing.T, args ...string) (day2Result, error) {
 }
 
 func TestProvisionDay2StructuredOutput(t *testing.T) {
-	useClients(t, kubetest.Clients(nil, append(day2HubObjects(), templateObject(), v2Template())...))
+	useClients(t, kubetest.Clients(nil, append(day2HubObjects(), v2Template())...))
 	for _, args := range [][]string{
 		{"provision", "update", testUUID, "-f", writeParams(t), "--dry-run"},
 		{"provision", "upgrade", testUUID, "--template-version", "v2", "--dry-run"},

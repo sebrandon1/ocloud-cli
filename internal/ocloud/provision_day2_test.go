@@ -76,9 +76,64 @@ func TestImmutableWarnings(t *testing.T) {
 	}
 }
 
+// A request with no templateParameters yet gets exactly what was given.
+func TestMergePatchIntoNothing(t *testing.T) {
+	got := mergePatch(nil, map[string]any{"a": map[string]any{"b": "1", "gone": nil}})
+	if diff := DiffParameters(nil, got); strings.Join(diff, "|") != "+ set templateParameters.a.b: 1" {
+		t.Errorf("diff = %v", diff)
+	}
+}
+
+func TestUpdateProvisionMerges(t *testing.T) {
+	ctx := context.Background()
+	pr := provisioningRequest(prUUID, PhaseFulfilled)
+	if err := unstructured.SetNestedMap(pr.Object, map[string]any{
+		"nodeClusterName": "a",
+		"oCloudSiteId":    "site",
+		"extra":           map[string]any{"keep": "1", "drop": "2"},
+	}, "spec", "templateParameters"); err != nil {
+		t.Fatal(err)
+	}
+	ct := clusterTemplate("True", nil)
+	if err := unstructured.SetNestedMap(ct.Object, map[string]any{"type": "object", "properties": map[string]any{
+		"nodeClusterName": map[string]any{"type": "string"},
+	}}, "spec", "templateParameterSchema"); err != nil {
+		t.Fatal(err)
+	}
+	c := kubetest.Clients(nil, pr, ct)
+
+	diff, _, action, err := UpdateProvision(ctx, c.Dyn, prUUID, map[string]any{"nodeClusterName": "b"}, true)
+	if err != nil || action != "would update" || strings.Join(diff, "|") != "~ change templateParameters.nodeClusterName: a -> b" {
+		t.Errorf("partial = %v %q %v", diff, action, err)
+	}
+	diff, _, _, err = UpdateProvision(ctx, c.Dyn, prUUID, map[string]any{"extra": map[string]any{"drop": nil}}, true)
+	if err != nil || strings.Join(diff, "|") != "- remove templateParameters.extra.drop (was 2)" {
+		t.Errorf("null = %v %v", diff, err)
+	}
+	if _, _, action, err := UpdateProvision(ctx, c.Dyn, prUUID, map[string]any{"oCloudSiteId": "site"}, false); err != nil || action != "unchanged" {
+		t.Errorf("no-op = %q %v", action, err)
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		if _, _, _, err := UpdateProvision(ctx, c.Dyn, prUUID, map[string]any{"nodeClusterName": 3}, dryRun); err == nil ||
+			!strings.Contains(err.Error(), "schema") {
+			t.Errorf("dryRun=%v schema violation: %v", dryRun, err)
+		}
+	}
+	got, _ := c.Dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, prUUID, metav1.GetOptions{})
+	if str(got, "spec", "templateParameters", "nodeClusterName") != "a" {
+		t.Error("a refused update wrote")
+	}
+
+	if _, _, _, err := UpdateProvision(ctx, kubetest.Clients(nil, pr).Dyn, prUUID, map[string]any{"nodeClusterName": "b"}, true); err == nil ||
+		!strings.Contains(err.Error(), "no ClusterTemplate") {
+		t.Errorf("no template: %v", err)
+	}
+}
+
 func TestUpdateProvision(t *testing.T) {
 	ctx := context.Background()
-	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled))
+	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled), clusterTemplate("True", nil))
 	params := map[string]any{"nodeClusterName": "new", "replicas": int64(2)}
 
 	diff, _, action, err := UpdateProvision(ctx, c.Dyn, prUUID, params, true)
@@ -312,7 +367,7 @@ func TestDay2PatchErrors(t *testing.T) {
 		})
 	}
 
-	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled))
+	c := kubetest.Clients(nil, provisioningRequest(prUUID, PhaseFulfilled), clusterTemplate("True", nil))
 	deny(c, "provisioningrequests")
 	if _, _, _, err := UpdateProvision(ctx, c.Dyn, prUUID, map[string]any{"x": "y"}, false); err == nil {
 		t.Error("update patch: expected an error")
