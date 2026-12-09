@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	fakediscovery "k8s.io/client-go/discovery/fake"
@@ -244,7 +245,13 @@ func TestCheckObservability(t *testing.T) {
 }
 
 func TestDoctor(t *testing.T) {
-	c := kubetest.Clients(pods(),
+	class := &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "standard",
+		Annotations: map[string]string{annoDefaultClass: "true"}}}
+	c := kubetest.Clients(append(pods(), class),
+		prereqCSV("advanced-cluster-management.v2.15.0", "2.15.0"),
+		prereqCSV("openshift-gitops-operator.v1.13.3", "1.13.3"),
+		prereqCSV("topology-aware-lifecycle-manager.v4.22.1", "4.22.1"),
+		overrides("operator.open-cluster-management.io/v1", "MultiClusterHub", "hub", "siteconfig", true),
 		kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v4.22.3", map[string]any{
 			"spec": map[string]any{"version": "4.22.3"}, "status": map[string]any{"phase": "Succeeded"},
 		}),
@@ -267,9 +274,26 @@ func TestDoctor(t *testing.T) {
 	for _, ch := range checks {
 		names = append(names, string(ch.Status)+" "+ch.Name)
 	}
-	want := "OK version profile,OK operand pods,OK required CRDs,OK ironic exporter,OK provisioning network," +
+	want := "OK version profile,OK operand pods,OK required CRDs,OK acm version,OK openshift gitops," +
+		"OK topology aware lifecycle manager,OK siteconfig,OK default storage class,OK ironic exporter,OK provisioning network," +
 		"OK cluster image sets,OK argo applications,OK bmc conflicts,WARN observability"
 	if got := strings.Join(names, ","); got != want {
 		t.Errorf("checks = %s", got)
+	}
+}
+
+// A release with no profile is checked as the default one, so it is not asked
+// for the 5.x-only add-on.
+func TestDoctorUnknownRelease(t *testing.T) {
+	c := kubetest.Clients(nil,
+		kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v4.20.0", map[string]any{
+			"spec": map[string]any{"version": "4.20.0"},
+		}))
+	names := map[string]bool{}
+	for _, check := range Doctor(context.Background(), c, DoctorOptions{}) {
+		names[check.Name] = true
+	}
+	if !names["siteconfig"] || names["managed service account"] {
+		t.Errorf("checks = %v", names)
 	}
 }

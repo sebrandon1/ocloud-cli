@@ -62,6 +62,9 @@ type Profile struct {
 	// CRD exists in this release.
 	FirmwareCatalog bool
 
+	// ManagedServiceAccount reports whether the hub needs that MCE add-on.
+	ManagedServiceAccount bool
+
 	// AlarmsAPIVersion is the monitoring API the alarms server serves.
 	AlarmsAPIVersion string
 }
@@ -107,6 +110,7 @@ var Profiles = map[string]Profile{
 		TemplateIDLabel:       LabelTemplateID,
 		TokenAudience:         AudiencePerService,
 		FirmwareCatalog:       true,
+		ManagedServiceAccount: true,
 		AlarmsAPIVersion:      "v2",
 	},
 }

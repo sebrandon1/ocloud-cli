@@ -6,13 +6,14 @@ own values; nothing here is specific to a lab.
 
 Required: a hub with O-Cloud Manager installed and a kubeconfig for it. The
 hub also needs what upstream lists in its
-[prerequisites](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/prereqs.md), which
-`ocloud hub doctor` does not check in full:
+[prerequisites](https://github.com/openshift-kni/oran-o2ims/blob/release-4.22/docs/user-guide/prereqs.md):
 
 - Advanced Cluster Management 2.15 or newer, with the SiteConfig operator
   enabled (and the Observability service)
 - OpenShift GitOps and Topology Aware Lifecycle Manager
 - a default StorageClass, with 20 Gi free for the operator's database
+
+`ocloud hub doctor` (step 1) checks these, except the free space.
 
 The servers are onboarded in step 2.
 

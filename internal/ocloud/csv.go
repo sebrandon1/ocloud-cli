@@ -24,12 +24,15 @@ type componentSpec struct {
 	ListPrefixes []string // CSV name prefixes, in preference order
 }
 
+// acmSpec is also looked up on its own by hub doctor.
+var acmSpec = componentSpec{Key: "acm", Display: "ACM", Namespace: "open-cluster-management",
+	Packages: []string{"advanced-cluster-management"}, ListPrefixes: []string{"advanced-cluster-management."}}
+
 var componentSpecs = []componentSpec{
 	// The product ships as o-cloud-manager; upstream builds use oran-o2ims.
 	{Key: "ocm", Display: "O-Cloud Manager", Namespace: "oran-o2ims",
 		Packages: []string{"o-cloud-manager", "oran-o2ims"}, ListPrefixes: []string{"o-cloud-manager.", "oran-o2ims."}},
-	{Key: "acm", Display: "ACM", Namespace: "open-cluster-management",
-		Packages: []string{"advanced-cluster-management"}, ListPrefixes: []string{"advanced-cluster-management."}},
+	acmSpec,
 	{Key: "mce", Display: "MCE", Namespace: "multicluster-engine",
 		Packages: []string{"multicluster-engine"}, ListPrefixes: []string{"multicluster-engine."}},
 }

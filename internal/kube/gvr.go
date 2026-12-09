@@ -25,6 +25,8 @@ var (
 	GVRManagedCluster        = schema.GroupVersionResource{Group: "cluster.open-cluster-management.io", Version: "v1", Resource: "managedclusters"}
 	GVRApplication           = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
 	GVRRoute                 = schema.GroupVersionResource{Group: "route.openshift.io", Version: "v1", Resource: "routes"}
+	GVRMultiClusterHub       = schema.GroupVersionResource{Group: "operator.open-cluster-management.io", Version: "v1", Resource: "multiclusterhubs"}
+	GVRMultiClusterEngine    = schema.GroupVersionResource{Group: "multicluster.openshift.io", Version: "v1", Resource: "multiclusterengines"}
 	GVRProvisioningConfig    = schema.GroupVersionResource{Group: "metal3.io", Version: "v1alpha1", Resource: "provisionings"}
 	GVRMCO                   = schema.GroupVersionResource{Group: "observability.open-cluster-management.io", Version: "v1beta2", Resource: "multiclusterobservabilities"}
 	GVRHardwareProfile       = schema.GroupVersionResource{Group: "clcm.openshift.io", Version: "v1alpha1", Resource: "hardwareprofiles"}
@@ -60,6 +62,8 @@ func ListKinds() map[schema.GroupVersionResource]string {
 		GVRRoute:                 "RouteList",
 		GVRProvisioningConfig:    "ProvisioningList",
 		GVRMCO:                   "MultiClusterObservabilityList",
+		GVRMultiClusterHub:       "MultiClusterHubList",
+		GVRMultiClusterEngine:    "MultiClusterEngineList",
 		GVRHardwareProfile:       "HardwareProfileList",
 		GVRFirmwareCatalog:       "FirmwareCatalogList",
 		GVRMachineConfig:         "MachineConfigList",
