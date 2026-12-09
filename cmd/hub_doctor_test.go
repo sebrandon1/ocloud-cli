@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -225,5 +226,27 @@ func TestHubCAFetchErrors(t *testing.T) {
 	if _, err := run(t, "--kubeconfig", noServer, "hub", "ca", "fetch", "--out", filepath.Join(dir, "ca.pem")); err == nil ||
 		!strings.Contains(err.Error(), "has no server") {
 		t.Errorf("no server: %v", err)
+	}
+}
+
+func TestHubCAFetchRouter(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	useClients(t, kubetest.Clients([]runtime.Object{&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "default-ingress-cert", Namespace: "openshift-config-managed"},
+		Data:       map[string]string{"ca-bundle.crt": ca},
+	}}))
+	out := filepath.Join(t.TempDir(), "router-ca.pem")
+	mustRun(t, "hub", "ca", "fetch", "--router", "--out", out)
+	if got, err := os.ReadFile(out); err != nil || string(got) != ca {
+		t.Errorf("router CA = %q, %v", got, err)
+	}
+	if _, err := run(t, "hub", "ca", "fetch", "--router", "--server", "x", "--out", out); err == nil {
+		t.Error("--router with --server: expected an error")
+	}
+	useClients(t, kubetest.Clients(nil))
+	if _, err := run(t, "hub", "ca", "fetch", "--router", "--out", out); err == nil || !strings.Contains(err.Error(), "default-ingress-cert") {
+		t.Errorf("no router CA: %v", err)
 	}
 }

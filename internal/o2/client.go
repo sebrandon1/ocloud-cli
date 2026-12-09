@@ -39,7 +39,17 @@ type Client struct {
 	// ServerName overrides the TLS server name, for reaching a service by
 	// IP through a port-forward while still verifying its certificate.
 	ServerName string
+	// CAFallback, when set, is asked once for a CA bundle after the
+	// endpoint's certificate fails verification, such as a lab router's CA
+	// read from the hub. The request is then retried trusting it.
+	CAFallback   func(ctx context.Context) ([]byte, error)
+	fallbackUsed bool
 }
+
+// caHint ends an unknown-authority error with where the CA comes from.
+const caHint = "the endpoint's certificate is not trusted: pass --o2-ca with the router CA " +
+	"(on OpenShift, the ca-bundle.crt key of ConfigMap openshift-config-managed/default-ingress-cert), " +
+	"or point --kubeconfig at the hub so ocloud reads it"
 
 // New returns a client with a 30s timeout.
 func New(baseURL, token string) (*Client, error) {
@@ -59,14 +69,54 @@ func NewWithCA(baseURL, token string, ca []byte) (*Client, error) {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	if ca != nil {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(ca) {
-			return nil, errors.New("no certificates in the CA bundle")
+		pool, err := caPool(ca)
+		if err != nil {
+			return nil, err
 		}
 		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
 	return &Client{BaseURL: strings.TrimSuffix(baseURL, "/"), Token: token, transport: transport,
 		HTTP: &http.Client{Timeout: 30 * time.Second, Transport: trace.HTTP(transport)}}, nil
+}
+
+// caPool is the system roots plus the PEM bundle ca.
+func caPool(ca []byte) (*x509.CertPool, error) {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errors.New("no certificates in the CA bundle")
+	}
+	return pool, nil
+}
+
+// trust adds ca to the roots the client verifies the endpoint with.
+func (c *Client) trust(ca []byte) error {
+	pool, err := caPool(ca)
+	if err != nil {
+		return err
+	}
+	base := c.transport
+	if base == nil {
+		base = http.DefaultTransport.(*http.Transport)
+	}
+	c.transport = base.Clone()
+	if c.transport.TLSClientConfig == nil {
+		c.transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	} else {
+		c.transport.TLSClientConfig = c.transport.TLSClientConfig.Clone()
+	}
+	c.transport.TLSClientConfig.RootCAs = pool
+	c.HTTP.Transport = trace.HTTP(c.transportWithName())
+	return nil
+}
+
+// isUnknownAuthority reports whether err is a certificate signed by a CA the
+// client does not trust.
+func isUnknownAuthority(err error) bool {
+	var unknown x509.UnknownAuthorityError
+	return errors.As(err, &unknown)
 }
 
 // get fetches path into out, with the token and optional query.
@@ -99,20 +149,15 @@ func (c *Client) transportWithName() *http.Transport {
 	return cloned
 }
 
-// request performs one call. A nil body means no body; contentType is set
-// for writes (application/json, or a patch media type).
-func (c *Client) request(ctx context.Context, method, path string, body any, contentType string, out any) error {
+// newRequest builds a request; a nil body means none.
+func (c *Client) newRequest(ctx context.Context, method, path string, body []byte, contentType string) (*http.Request, error) {
 	var reader io.Reader
 	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = strings.NewReader(string(encoded))
+		reader = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
@@ -121,8 +166,37 @@ func (c *Client) request(ctx context.Context, method, path string, body any, con
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	resp, err := c.HTTP.Do(req)
+	return req, nil
+}
+
+// request performs one call. A nil body means no body; contentType is set
+// for writes (application/json, or a patch media type).
+func (c *Client) request(ctx context.Context, method, path string, body any, contentType string, out any) error {
+	var encoded []byte
+	if body != nil {
+		var err error
+		if encoded, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	req, err := c.newRequest(ctx, method, path, encoded, contentType)
 	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil && isUnknownAuthority(err) && c.CAFallback != nil && !c.fallbackUsed {
+		c.fallbackUsed = true
+		if ca, caErr := c.CAFallback(ctx); caErr == nil && c.trust(ca) == nil {
+			if req, err = c.newRequest(ctx, method, path, encoded, contentType); err != nil {
+				return err
+			}
+			resp, err = c.HTTP.Do(req)
+		}
+	}
+	if err != nil {
+		if isUnknownAuthority(err) {
+			return fmt.Errorf("requesting %s: %w; %s", path, err, caHint)
+		}
 		return fmt.Errorf("requesting %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()

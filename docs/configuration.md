@@ -74,7 +74,7 @@ production setups use OAuth with mTLS instead.
 
 ```sh
 oc apply -f https://raw.githubusercontent.com/openshift-kni/oran-o2ims/release-4.22/config/testing/client-service-account-rbac.yaml
-ocloud o2 login --endpoint https://o2ims.apps.example.com --service-account oran-o2ims/test-client
+ocloud o2 login --service-account oran-o2ims/test-client
 ocloud o2 login --endpoint https://o2ims.apps.example.com --token "$TOKEN"
 ```
 
@@ -92,7 +92,13 @@ settings are `--o2-token` and `--o2-token-cache`. A saved token is only sent
 to the endpoint it was saved for.
 
 `--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
-system does not know; there is no skip-verify option. `--o2-server-name`
+system does not know; there is no skip-verify option. Without `--o2-ca`, when
+the endpoint's certificate is not trusted, ocloud reads the router CA from the
+hub (`ca-bundle.crt` in ConfigMap
+`openshift-config-managed/default-ingress-cert`), adds it to the system roots
+and retries once; without access to the hub, the error says where the CA
+comes from. `ocloud hub ca fetch --router --out router-ca.pem` saves that CA
+for `--o2-ca`. `--o2-server-name`
 verifies the certificate under its own name when the endpoint is reached by
 IP, such as through `oc port-forward`:
 
@@ -104,7 +110,9 @@ ocloud o2 pools --endpoint https://127.0.0.1:18443 \
 ```
 
 The endpoint is shown by `hub info` (the Inventory's ingress host, prefixed
-with `https://`); `--endpoint` overrides it.
+with `https://`). When neither `--endpoint` nor the `o2 login` cache gives
+one, ocloud reads it from the hub `--kubeconfig` points at; `--endpoint`
+overrides it.
 
 ## Required permissions
 

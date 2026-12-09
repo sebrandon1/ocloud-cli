@@ -267,3 +267,80 @@ func TestTraceSurvivesServerName(t *testing.T) {
 		t.Errorf("got %q", b.String())
 	}
 }
+
+// tlsLocations serves an empty location list over TLS with httptest's own
+// CA, which the system does not trust, and returns that CA as PEM.
+func tlsLocations(t *testing.T) (*httptest.Server, []byte) {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	return srv, ca
+}
+
+func TestCAFallback(t *testing.T) {
+	ctx := context.Background()
+	srv, ca := tlsLocations(t)
+
+	// Without a fallback, the error says where the CA comes from.
+	plain, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := plain.Locations(ctx); err == nil || !strings.Contains(err.Error(), "default-ingress-cert") {
+		t.Errorf("no fallback: %v", err)
+	}
+
+	// The fallback is asked once, and the request is retried trusting it.
+	client, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	client.CAFallback = func(context.Context) ([]byte, error) {
+		calls++
+		return ca, nil
+	}
+	if _, err := client.Locations(ctx); err != nil {
+		t.Fatalf("with fallback: %v", err)
+	}
+	if _, err := client.Locations(ctx); err != nil {
+		t.Fatalf("second call: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("fallback called %d times", calls)
+	}
+
+	// A fallback that fails leaves the hint in place.
+	failing, _ := New(srv.URL, "t")
+	failing.CAFallback = func(context.Context) ([]byte, error) { return nil, errors.New("no hub") }
+	if _, err := failing.Locations(ctx); err == nil || !strings.Contains(err.Error(), "--o2-ca") {
+		t.Errorf("failing fallback: %v", err)
+	}
+
+	// So does a fallback that returns something other than a CA bundle.
+	garbage, _ := New(srv.URL, "t")
+	garbage.CAFallback = func(context.Context) ([]byte, error) { return []byte("not a cert"), nil }
+	if _, err := garbage.Locations(ctx); err == nil || !strings.Contains(err.Error(), "--o2-ca") {
+		t.Errorf("garbage fallback: %v", err)
+	}
+
+	// A client built with its own transport and TLS config keeps it,
+	// adding the fallback CA to the roots.
+	named, _ := NewWithCA(srv.URL, "t", []byte(otherCA(t)))
+	named = named.WithServerName("127.0.0.1")
+	named.CAFallback = func(context.Context) ([]byte, error) { return ca, nil }
+	if _, err := named.Locations(ctx); err != nil {
+		t.Errorf("fallback over a custom CA: %v", err)
+	}
+}
+
+// otherCA is a PEM certificate that did not sign the test server.
+func otherCA(t *testing.T) string {
+	t.Helper()
+	other := httptest.NewTLSServer(http.NotFoundHandler())
+	defer other.Close()
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Certificate().Raw}))
+}
