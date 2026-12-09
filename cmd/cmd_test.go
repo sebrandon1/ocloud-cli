@@ -224,7 +224,9 @@ func TestHubInfoClientError(t *testing.T) {
 
 func TestHubInfoEmptyPods(t *testing.T) {
 	prev := newClients
-	newClients = func(_, _, _ string) (*kube.Clients, error) { return kubetest.Clients(nil), nil }
+	newClients = func(_, _, _ string) (*kube.Clients, error) {
+		return kubetest.ServeOCloudGroups(kubetest.Clients(nil)), nil
+	}
 	t.Cleanup(func() { newClients = prev })
 
 	out := mustRun(t, "hub", "info")
@@ -249,7 +251,9 @@ func hubPod(name, node string, phase corev1.PodPhase, ready bool) *corev1.Pod {
 func useHubPods(t *testing.T, pods ...runtime.Object) {
 	t.Helper()
 	prev := newClients
-	newClients = func(_, _, _ string) (*kube.Clients, error) { return kubetest.Clients(pods), nil }
+	newClients = func(_, _, _ string) (*kube.Clients, error) {
+		return kubetest.ServeOCloudGroups(kubetest.Clients(pods)), nil
+	}
 	t.Cleanup(func() { newClients = prev })
 }
 

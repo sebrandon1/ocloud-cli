@@ -43,7 +43,15 @@ func newHubInfoCommand(opts *options) *cobra.Command {
 			for _, warning := range info.Warnings {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", warning)
 			}
-			return printHubInfo(cmd, info, completed)
+			if err := printHubInfo(cmd, info, completed); err != nil {
+				return err
+			}
+			if info.Inventory == nil {
+				if ok, err := kube.HasAPIGroup(clients.Discovery, kube.GVRInventory.Group); err == nil && !ok {
+					return notHubError(clients, kube.GVRInventory.Group)
+				}
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&namespace, "namespace", ocloud.DefaultOCMNamespace, "namespace of the O-Cloud Manager operator")

@@ -70,7 +70,7 @@ func TestSpokeListJSON(t *testing.T) {
 }
 
 func TestSpokeListYAML(t *testing.T) {
-	useClients(t, kubetest.Clients(nil, spokeMC("example", "tmpl-1")))
+	useClients(t, kubetest.ServeOCloudGroups(kubetest.Clients(nil, spokeMC("example", "tmpl-1"))))
 	out := mustRun(t, "spoke", "list", "-o", "yaml")
 	if !strings.Contains(out, "name: example") || !strings.Contains(out, "template: tmpl-1") {
 		t.Errorf("yaml =\n%s", out)
@@ -104,7 +104,7 @@ func TestSpokeListError(t *testing.T) {
 }
 
 func TestHubInfoIncludesSpokes(t *testing.T) {
-	useClients(t, kubetest.Clients(nil, spokeMC("example", "tmpl-1")))
+	useClients(t, kubetest.ServeOCloudGroups(kubetest.Clients(nil, spokeMC("example", "tmpl-1"))))
 	out := mustRun(t, "hub", "info")
 	if !strings.Contains(out, "Spokes  1  ·  all via O-Cloud Manager") || !strings.Contains(out, "tmpl-1") {
 		t.Errorf("hub info has no spoke section:\n%s", out)
