@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	fakediscovery "k8s.io/client-go/discovery/fake"
@@ -32,6 +33,8 @@ func doctorHub() *kube.Clients {
 		ready("hardwaremanager-server-abc"),
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-config", Name: "pull-secret"},
 			Data: map[string][]byte{corev1.DockerConfigJsonKey: []byte(`{"auths":{}}`)}},
+		&storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "standard",
+			Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}},
 	}
 	dynamic := []runtime.Object{
 		kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v4.22.3", map[string]any{
@@ -43,6 +46,16 @@ func doctorHub() *kube.Clients {
 		kubetest.Obj("hive.openshift.io/v1", "ClusterImageSet", "", "img", map[string]any{
 			"spec": map[string]any{"releaseImage": "quay.io/openshift-release-dev/ocp-release@sha256:abc"},
 		}),
+		kubetest.Obj("operator.open-cluster-management.io/v1", "MultiClusterHub", "open-cluster-management", "hub", map[string]any{
+			"spec": map[string]any{"overrides": map[string]any{"components": []any{
+				map[string]any{"name": "siteconfig", "enabled": true},
+			}}},
+		}),
+	}
+	for name, v := range map[string]string{"advanced-cluster-management": "2.15.0",
+		"openshift-gitops-operator": "1.13.3", "topology-aware-lifecycle-manager": "4.22.1"} {
+		dynamic = append(dynamic, kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion",
+			"openshift-operators", name+".v"+v, map[string]any{"spec": map[string]any{"version": v}}))
 	}
 	c := kubetest.Clients(typed, dynamic...)
 	fd, ok := c.Discovery.(*fakediscovery.FakeDiscovery)

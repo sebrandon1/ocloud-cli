@@ -73,6 +73,10 @@ checks:
 - the O-Cloud Manager version has a profile
 - its operand pods are ready (finished cleanup Jobs are ignored)
 - the required CRDs are served
+- the upstream hub prerequisites: ACM 2.15 or newer, OpenShift GitOps,
+  Topology Aware Lifecycle Manager, the SiteConfig component, the
+  ManagedServiceAccount add-on (5.x only) and a default StorageClass (the
+  20 Gi the database needs is not measured)
 - Ironic's Prometheus exporter and the provisioning network mode
 - every ClusterImageSet's release image is still pullable with the hub's
   `openshift-config/pull-secret`, reporting pruned nightlies

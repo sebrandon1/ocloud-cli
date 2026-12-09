@@ -50,6 +50,11 @@ func Doctor(ctx context.Context, c *kube.Clients, opts DoctorOptions) []Check {
 	checks = append(checks, checkProfile(comp))
 	checks = append(checks, checkOperands(c, opts.OCMNamespace))
 	checks = append(checks, checkCRDs(c, RequiredCRDs)...)
+	profile, found := version.ProfileFor(comp.Version)
+	if !found {
+		profile = version.Profiles[version.Default]
+	}
+	checks = append(checks, checkPrerequisites(ctx, c, profile)...)
 	checks = append(checks, checkIronicExporter(ctx, c)...)
 	checks = append(checks, checkImageSets(ctx, c, opts)...)
 	checks = append(checks, checkArgoApps(ctx, c), checkBMCConflicts(ctx, c))
