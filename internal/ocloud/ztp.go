@@ -57,6 +57,9 @@ func BackupZTP(ctx context.Context, c *kube.Clients, cluster, argoNamespace stri
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading ClusterInstance %s/%s: %w", cluster, cluster, err)
 	}
+	if err := CheckNotProvisioned(ci); err != nil {
+		return nil, nil, err
+	}
 	objs := []*unstructured.Unstructured{sanitize(ci)}
 	var notes []string
 
@@ -313,6 +316,16 @@ type TeardownOptions struct {
 // BareMetalHosts, ManagedCluster and namespace to go. Nothing is forced.
 func TeardownZTP(ctx context.Context, c *kube.Clients, cluster string, opts TeardownOptions, report func(string)) ([]Result, error) {
 	dyn := c.Dyn
+	ci, err := dyn.Resource(kube.GVRClusterInstance).Namespace(cluster).Get(ctx, cluster, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		ci = nil
+	case err != nil:
+		return nil, fmt.Errorf("reading ClusterInstance %s/%s: %w", cluster, cluster, err)
+	}
+	if err := CheckNotProvisioned(ci); err != nil {
+		return nil, err
+	}
 	apps := opts.Apps
 	if len(apps) == 0 {
 		var err error
@@ -321,7 +334,7 @@ func TeardownZTP(ctx context.Context, c *kube.Clients, cluster string, opts Tear
 		}
 	}
 	if len(apps) == 0 && !opts.NoArgo {
-		if err := checkUnmanaged(ctx, dyn, opts.ArgoNamespace, cluster); err != nil {
+		if err := checkUnmanaged(ci != nil, opts.ArgoNamespace, cluster); err != nil {
 			return nil, err
 		}
 	}
@@ -354,16 +367,36 @@ func TeardownZTP(ctx context.Context, c *kube.Clients, cluster string, opts Tear
 	return results, waitTornDown(ctx, c, cluster, opts.Interval, report)
 }
 
+// provisioningRequestLabel names the ProvisioningRequest that created a
+// ClusterInstance. Backups keep it, unlike ownerReferences.
+const provisioningRequestLabel = "provisioningrequest.clcm.openshift.io/name"
+
+// CheckNotProvisioned refuses a ClusterInstance that O-Cloud Manager created
+// from a ProvisioningRequest: the ztp commands would delete or power off a
+// spoke behind its back. Such a spoke is removed with `provision delete`.
+func CheckNotProvisioned(ci *unstructured.Unstructured) error {
+	if ci == nil {
+		return nil
+	}
+	pr := ci.GetLabels()[provisioningRequestLabel]
+	for _, ref := range ci.GetOwnerReferences() {
+		if ref.Kind == "ProvisioningRequest" {
+			pr = ref.Name
+		}
+	}
+	if pr == "" {
+		return nil
+	}
+	return fmt.Errorf("ClusterInstance %s/%s belongs to ProvisioningRequest %s: O-Cloud Manager manages this spoke, not GitOps ZTP; "+
+		"remove it with `ocloud provision delete %s --confirm`", ci.GetNamespace(), ci.GetName(), pr, pr)
+}
+
 // checkUnmanaged refuses to go on when the ClusterInstance still exists and
 // no Application was found for it: GitOps would rebuild what teardown deletes.
 // A re-run after the ClusterInstance is gone has nothing left to protect.
-func checkUnmanaged(ctx context.Context, dyn dynamic.Interface, argoNamespace, cluster string) error {
-	_, err := dyn.Resource(kube.GVRClusterInstance).Namespace(cluster).Get(ctx, cluster, metav1.GetOptions{})
-	switch {
-	case apierrors.IsNotFound(err):
+func checkUnmanaged(ciExists bool, argoNamespace, cluster string) error {
+	if !ciExists {
 		return nil
-	case err != nil:
-		return fmt.Errorf("reading ClusterInstance %s/%s: %w", cluster, cluster, err)
 	}
 	return fmt.Errorf("no Argo CD Application in %s manages ClusterInstance %s/%s, so git may rebuild it: "+
 		"pass --argo-app or --argo-namespace, or --no-argo if nothing manages it", argoNamespace, cluster, cluster)

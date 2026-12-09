@@ -236,6 +236,23 @@ func TestZTPPowerOff(t *testing.T) {
 	}
 }
 
+func TestZTPPowerOffRefusesProvisionedSpoke(t *testing.T) {
+	// A backup of a ClusterInstance O-Cloud Manager created keeps the
+	// ProvisioningRequest label, though not its ownerReferences.
+	dir := t.TempDir()
+	ci := "apiVersion: siteconfig.open-cluster-management.io/v1alpha1\nkind: ClusterInstance\nmetadata:\n" +
+		"  name: " + ztpSpoke + "\n  namespace: " + ztpSpoke + "\n" +
+		"  labels:\n    provisioningrequest.clcm.openshift.io/name: pr-1\nspec: {}\n"
+	if err := os.WriteFile(filepath.Join(dir, "clusterinstance.yaml"), []byte(ci), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useClients(t, spokeHub())
+	_, err := run(t, "ztp", "power-off", ztpSpoke, "--backup", dir, "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "provision delete pr-1") {
+		t.Errorf("power-off of a provisioned spoke: %v", err)
+	}
+}
+
 func TestZTPRestore(t *testing.T) {
 	c := spokeHub()
 	useClients(t, c)
@@ -396,5 +413,26 @@ func TestServerImportSources(t *testing.T) {
 		if _, err := run(t, args...); err == nil || !strings.Contains(err.Error(), "from-backup") {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+func TestZTPTeardownRefusesProvisionedSpoke(t *testing.T) {
+	c := spokeHub()
+	ctx := context.Background()
+	ci, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpSpoke).Get(ctx, ztpSpoke, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci.SetLabels(map[string]string{"provisioningrequest.clcm.openshift.io/name": "pr-1"})
+	if _, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpSpoke).Update(ctx, ci, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	useClients(t, c)
+	out, err := run(t, "ztp", "teardown", ztpSpoke, "--dry-run")
+	if err == nil || !strings.Contains(err.Error(), "provision delete pr-1") {
+		t.Errorf("teardown of a provisioned spoke: %v", err)
+	}
+	if strings.Contains(out, "ACTION") {
+		t.Errorf("printed an empty result table:\n%s", out)
 	}
 }

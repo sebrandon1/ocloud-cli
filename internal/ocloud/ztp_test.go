@@ -675,3 +675,51 @@ func TestBackupCredentialsWithoutName(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// provisionedCI is a ClusterInstance O-Cloud Manager created from a
+// ProvisioningRequest.
+func provisionedCI() *unstructured.Unstructured {
+	ci := ztpCI()
+	ci.SetLabels(map[string]string{provisioningRequestLabel: "pr-1"})
+	ci.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion: "clcm.openshift.io/v1alpha1", Kind: "ProvisioningRequest", Name: "pr-1", UID: "u", Controller: pointer(true),
+	}})
+	return ci
+}
+
+func TestZTPRefusesProvisionedSpoke(t *testing.T) {
+	ctx := context.Background()
+	c := ztpHub()
+	if _, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpCluster).Update(ctx, provisionedCI(), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		_, err := TeardownZTP(ctx, c, ztpCluster, TeardownOptions{ArgoNamespace: argoNS, DryRun: dryRun}, nil)
+		if err == nil || !strings.Contains(err.Error(), "provision delete pr-1") {
+			t.Errorf("teardown dry-run=%v: %v", dryRun, err)
+		}
+	}
+	if _, err := c.Dyn.Resource(kube.GVRClusterInstance).Namespace(ztpCluster).Get(ctx, ztpCluster, metav1.GetOptions{}); err != nil {
+		t.Errorf("ClusterInstance deleted: %v", err)
+	}
+	if len(appSync(t, c)) == 0 {
+		t.Error("sync turned off for a provisioned spoke")
+	}
+	if _, _, err := BackupZTP(ctx, c, ztpCluster, argoNS, nil); err == nil || !strings.Contains(err.Error(), "ProvisioningRequest pr-1") {
+		t.Errorf("backup: %v", err)
+	}
+
+	// Backups drop ownerReferences; the label alone is enough.
+	labelOnly := ztpCI()
+	labelOnly.SetLabels(map[string]string{provisioningRequestLabel: "pr-2"})
+	if err := CheckNotProvisioned(labelOnly); err == nil || !strings.Contains(err.Error(), "pr-2") {
+		t.Errorf("label only: %v", err)
+	}
+	if err := CheckNotProvisioned(ztpCI()); err != nil {
+		t.Errorf("GitOps ZTP spoke: %v", err)
+	}
+	if err := CheckNotProvisioned(nil); err != nil {
+		t.Errorf("nil: %v", err)
+	}
+}

@@ -515,6 +515,11 @@ ocloud ztp power-off <cluster> --backup ./backup --confirm
 ocloud ztp restore <cluster> --backup ./backup
 ```
 
+`ztp backup`, `ztp teardown` and `ztp power-off` refuse a spoke that
+O-Cloud Manager provisioned: one whose ClusterInstance is owned by, or
+labeled with, a ProvisioningRequest. Remove such a spoke with
+`ocloud provision delete <uuid> --confirm`.
+
 | Command | What it does |
 |---|---|
 | `backup` | Saves the ClusterInstance, its pull and BMC Secrets, the BareMetalHosts, the ManagedCluster and the Argo CD Applications that manage the cluster (auto-detected, or `--argo-app`). Files are mode 600 in a mode 700 directory; they hold credentials, so keep them out of git. `--out` must not already hold `*.yaml` files, so a directory only ever holds one run. Exits non-zero, after writing what it read, when a node's BMC address or credentials are missing: do not tear down then. |
