@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,9 +38,13 @@ func notHubError(c *kube.Clients, group string) error {
 		"is --kubeconfig (or --context) pointing at the hub?", host, group)
 }
 
-// explainMissingAPI turns a missing-API error into one that says the
-// cluster is not an O-Cloud Manager hub, when that is why.
-func explainMissingAPI(opts *options, err error) error {
+// explainError adds what to do to the errors a wrong or stale kubeconfig
+// causes: rejected credentials, and a missing API because the cluster is not
+// an O-Cloud Manager hub.
+func explainError(opts *options, err error) error {
+	if apierrors.IsUnauthorized(err) {
+		return fmt.Errorf("%w\nthe cluster rejected the credentials in %s: log in again (oc login) or refresh the token", err, kubeconfigName(opts))
+	}
 	if !isMissingAPI(err) {
 		return err
 	}
@@ -55,11 +60,26 @@ func explainMissingAPI(opts *options, err error) error {
 	return err
 }
 
-// explainMissingAPIs wraps the RunE of every command under root so a
-// missing-API error is explained once, in one place.
-func explainMissingAPIs(root *cobra.Command, opts *options) {
+// kubeconfigName says which kubeconfig the credentials came from.
+func kubeconfigName(opts *options) string {
+	name := "the kubeconfig"
+	switch {
+	case opts.kubeconfig != "":
+		name = opts.kubeconfig
+	case os.Getenv("KUBECONFIG") != "":
+		name = os.Getenv("KUBECONFIG")
+	}
+	if opts.kubeContext != "" {
+		name += " (context " + opts.kubeContext + ")"
+	}
+	return name
+}
+
+// explainErrors wraps the RunE of every command under root so these errors
+// are explained once, in one place.
+func explainErrors(root *cobra.Command, opts *options) {
 	for _, child := range root.Commands() {
-		explainMissingAPIs(child, opts)
+		explainErrors(child, opts)
 	}
 	if root.RunE == nil {
 		return
@@ -67,7 +87,7 @@ func explainMissingAPIs(root *cobra.Command, opts *options) {
 	run := root.RunE
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if err := run(cmd, args); err != nil {
-			return explainMissingAPI(opts, err)
+			return explainError(opts, err)
 		}
 		return nil
 	}
