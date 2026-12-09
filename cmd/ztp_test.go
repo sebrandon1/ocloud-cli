@@ -144,6 +144,18 @@ func TestZTPBackupIncomplete(t *testing.T) {
 	}
 }
 
+func TestZTPBackupClosesExistingDirectory(t *testing.T) {
+	useClients(t, spokeHub())
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // the loose mode is the case under test
+		t.Fatal(err)
+	}
+	mustRun(t, "ztp", "backup", ztpSpoke, "--out", dir)
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("mode = %v, %v", info.Mode().Perm(), err)
+	}
+}
+
 func TestZTPBackupNoApp(t *testing.T) {
 	c := spokeHub()
 	_ = c.Dyn.Resource(kube.GVRApplication).Namespace("openshift-gitops").Delete(context.Background(), "clusters", metav1.DeleteOptions{})
