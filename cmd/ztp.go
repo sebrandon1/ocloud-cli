@@ -138,6 +138,9 @@ Nothing is forced: the finalizers do the cleanup in their own order.`,
 			results, err := ocloud.TeardownZTP(cmd.Context(), clients, args[0], topts, func(line string) {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", time.Now().Format(time.TimeOnly), line)
 			})
+			if err != nil && len(results) == 0 {
+				return err
+			}
 			if perr := printInfraResults(cmd, results); perr != nil && err == nil {
 				err = perr
 			}
@@ -182,6 +185,11 @@ This powers machines off, so it needs --confirm. Dry-run with --dry-run.`,
 			b, err := ocloud.LoadBackup(backup)
 			if err != nil {
 				return err
+			}
+			if ci, err := b.ClusterInstance(args[0]); err == nil {
+				if err := ocloud.CheckNotProvisioned(ci); err != nil {
+					return err
+				}
 			}
 			targets, err := b.BMCTargets(args[0])
 			if err != nil {
