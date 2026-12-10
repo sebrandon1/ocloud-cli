@@ -9,6 +9,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
@@ -16,13 +17,16 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
-// SpokeSummary is one spoke as the hub knows it. Template is set only when
-// O-Cloud Manager provisioned the cluster through a ClusterTemplate.
+// SpokeSummary is one spoke as the hub knows it. Template and TemplateID are
+// set only when O-Cloud Manager provisioned the cluster through a
+// ClusterTemplate. Template is the template's NAMESPACE/NAME, or the ID when
+// no ClusterTemplate on the hub has it any more.
 type SpokeSummary struct {
-	Name      string `json:"name" yaml:"name"`
-	Template  string `json:"template,omitempty" yaml:"template,omitempty"`
-	Available string `json:"available" yaml:"available"`
-	Joined    string `json:"joined" yaml:"joined"`
+	Name       string `json:"name" yaml:"name"`
+	Template   string `json:"template,omitempty" yaml:"template,omitempty"`
+	TemplateID string `json:"templateId,omitempty" yaml:"templateId,omitempty"`
+	Available  string `json:"available" yaml:"available"`
+	Joined     string `json:"joined" yaml:"joined"`
 }
 
 // localClusterName is the ManagedCluster ACM creates for the hub itself. It
@@ -42,17 +46,27 @@ func ListSpokes(ctx context.Context, c *kube.Clients) ([]SpokeSummary, error) {
 		}
 		return nil, fmt.Errorf("listing ManagedClusters: %w", err)
 	}
+	var templates map[string]string // read on the first spoke that has a template
 	spokes := make([]SpokeSummary, 0, len(list.Items))
 	for i := range list.Items {
 		mc := &list.Items[i]
 		if mc.GetName() == localClusterName {
 			continue
 		}
+		id := mc.GetLabels()[version.LabelTemplateID]
+		if id != "" && templates == nil {
+			templates = templateNamesByID(ctx, c)
+		}
+		template := templates[id]
+		if template == "" {
+			template = id
+		}
 		spokes = append(spokes, SpokeSummary{
-			Name:      mc.GetName(),
-			Template:  mc.GetLabels()[version.LabelTemplateID],
-			Available: conditionStatus(mc, conditionMCAvailable),
-			Joined:    conditionStatus(mc, conditionMCJoined),
+			Name:       mc.GetName(),
+			Template:   template,
+			TemplateID: id,
+			Available:  conditionStatus(mc, conditionMCAvailable),
+			Joined:     conditionStatus(mc, conditionMCJoined),
 		})
 	}
 	sort.Slice(spokes, func(i, j int) bool {
@@ -63,6 +77,24 @@ func ListSpokes(ctx context.Context, c *kube.Clients) ([]SpokeSummary, error) {
 		return spokes[i].Name < spokes[j].Name
 	})
 	return spokes, nil
+}
+
+// templateNamesByID maps each ClusterTemplate's spec.templateId to its
+// NAMESPACE/NAME. A hub without ClusterTemplates, or one the caller cannot
+// list them on, gives an empty map, and spokes show the ID instead.
+func templateNamesByID(ctx context.Context, c *kube.Clients) map[string]string {
+	names := map[string]string{}
+	list, err := c.Dyn.Resource(kube.GVRClusterTemplate).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return names
+	}
+	for i := range list.Items {
+		ct := &list.Items[i]
+		if id, _, _ := unstructured.NestedString(ct.Object, "spec", "templateId"); id != "" {
+			names[id] = ct.GetNamespace() + "/" + ct.GetName()
+		}
+	}
+	return names
 }
 
 // SpokeKubeconfig reads a spoke's admin kubeconfig, which the hub keeps in

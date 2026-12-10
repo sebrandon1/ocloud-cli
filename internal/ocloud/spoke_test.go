@@ -121,6 +121,9 @@ func TestListSpokes(t *testing.T) {
 		spoke("alpha", "tmpl-a", "False", "Unknown"),
 		// ACM's record of the hub itself is not a spoke.
 		spoke("local-cluster", "", "True", "True"),
+		// alpha's template is on the hub; beta's was deleted.
+		kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", "templates", "sno.v1",
+			map[string]any{"spec": map[string]any{"templateId": "tmpl-a"}}),
 	)
 	spokes, err := ListSpokes(context.Background(), c)
 	if err != nil {
@@ -128,8 +131,8 @@ func TestListSpokes(t *testing.T) {
 	}
 	// Managed clusters first, then by name.
 	want := []SpokeSummary{
-		{Name: "alpha", Template: "tmpl-a", Available: "False", Joined: "Unknown"},
-		{Name: "beta", Template: "tmpl-b", Available: "True", Joined: "True"},
+		{Name: "alpha", Template: "templates/sno.v1", TemplateID: "tmpl-a", Available: "False", Joined: "Unknown"},
+		{Name: "beta", Template: "tmpl-b", TemplateID: "tmpl-b", Available: "True", Joined: "True"},
 		{Name: "zulu", Available: "True", Joined: "True"},
 	}
 	if len(spokes) != len(want) {
@@ -180,5 +183,21 @@ func TestListSpokesError(t *testing.T) {
 	})
 	if _, err := ListSpokes(context.Background(), c); err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestListSpokesTemplateFallback(t *testing.T) {
+	c := kubetest.Clients(nil, spoke("alpha", "tmpl-a", "True", "True"))
+	breakList(t, c, "clustertemplates")
+	spokes, err := ListSpokes(context.Background(), c)
+	if err != nil || len(spokes) != 1 || spokes[0].Template != "tmpl-a" {
+		t.Errorf("unlistable templates should fall back to the ID: %+v, %v", spokes, err)
+	}
+
+	// A hub with only imported clusters never lists ClusterTemplates.
+	c = kubetest.Clients(nil, spoke("zulu", "", "True", "True"))
+	breakList(t, c, "clustertemplates")
+	if spokes, err := ListSpokes(context.Background(), c); err != nil || spokes[0].Template != "" {
+		t.Errorf("imported only: %+v, %v", spokes, err)
 	}
 }
