@@ -11,7 +11,7 @@ and talks to the O2 IMS REST APIs.
 for linux and macOS, amd64 and arm64, with a `SHA256SUMS` beside them:
 
 ```sh
-VERSION=v0.0.5   # the release you downloaded
+VERSION=v0.0.6   # the release you downloaded
 tar xzf "ocloud_${VERSION}_linux_amd64.tar.gz"
 ./ocloud version
 ```
