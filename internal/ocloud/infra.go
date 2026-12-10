@@ -42,7 +42,8 @@ type LocationConfig struct {
 	Address     string `json:"address" yaml:"address"`
 }
 
-// SiteConfig describes the OCloudSite CR.
+// SiteConfig describes the OCloudSite CR. Description is required by the
+// 5.0 CRD; when it is empty the site name plus " site" is used.
 type SiteConfig struct {
 	Name        string `json:"name" yaml:"name"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
@@ -170,14 +171,16 @@ func (c *LabConfig) objects() []hierarchyObject {
 	if c.Location.Description != "" {
 		locationSpec["description"] = c.Location.Description
 	}
-	siteSpec := map[string]any{"globalLocationName": c.Location.Name}
-	if c.Site.Description != "" {
-		siteSpec["description"] = c.Site.Description
+	siteDesc := c.Site.Description
+	if siteDesc == "" {
+		siteDesc = c.Site.Name + " site"
 	}
-	poolSpec := map[string]any{"oCloudSiteName": c.Site.Name}
-	if c.Pool.Description != "" {
-		poolSpec["description"] = c.Pool.Description
+	siteSpec := map[string]any{"globalLocationName": c.Location.Name, "description": siteDesc}
+	poolDesc := c.Pool.Description
+	if poolDesc == "" {
+		poolDesc = c.Pool.Name + " servers"
 	}
+	poolSpec := map[string]any{"oCloudSiteName": c.Site.Name, "description": poolDesc}
 	return []hierarchyObject{
 		{kind: "Location", gvr: kube.GVRLocation, name: c.Location.Name, spec: locationSpec},
 		{kind: "OCloudSite", gvr: kube.GVROCloudSite, name: c.Site.Name, spec: siteSpec},

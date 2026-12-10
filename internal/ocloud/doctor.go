@@ -65,7 +65,7 @@ func Doctor(ctx context.Context, c *kube.Clients, opts DoctorOptions) []Check {
 func checkProfile(comp Component) Check {
 	const what = "version profile"
 	if !comp.Found {
-		return fail(what, "O-Cloud Manager is not installed; install the o-cloud-manager Subscription first")
+		return fail(what, "O-Cloud Manager is not installed; run `ocloud hub install --wait`")
 	}
 	p, found := version.ProfileFor(comp.Version)
 	if !found {

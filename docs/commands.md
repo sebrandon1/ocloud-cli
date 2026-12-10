@@ -38,6 +38,34 @@ Prints the build version. It works offline.
 
 ## hub
 
+### `ocloud hub install`
+
+Creates the Namespace, OperatorGroup and Subscription that let OLM install the
+O-Cloud Manager operator. It writes only these three objects; a rerun reports
+them `unchanged`, and `--dry-run` reports `would create`/`would update` without
+writing.
+
+```sh
+ocloud hub install --dry-run
+ocloud hub install --wait
+ocloud hub install --channel stable --approval Manual
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--namespace` | `oran-o2ims` | namespace to install into |
+| `--channel` | `stable` | Subscription channel |
+| `--source` | `redhat-operators` | catalog source |
+| `--source-namespace` | `openshift-marketplace` | catalog source namespace |
+| `--approval` | `Automatic` | install plan approval: `Automatic` or `Manual` |
+| `--wait` | `false` | wait for the CSV to `Succeeded` and the Inventory to report ready |
+| `--timeout` | `15m` | how long to wait with `--wait` |
+| `--interval` | `5s` | how often to poll with `--wait` |
+
+The OperatorGroup has an empty spec, which OLM requires for this operator's
+AllNamespaces install mode. An existing OperatorGroup in the namespace that
+targets specific namespaces is refused rather than rewritten.
+
 ### `ocloud hub info`
 
 Reports the state of the O-Cloud Manager installation on the hub:
@@ -164,10 +192,10 @@ location:
   address: 1 Example Way, Example City
 site:
   name: example-site
-  description: Example site        # optional
+  description: Example site        # optional; defaults to "<name> site"
 pool:
   name: example-pool
-  description: Example pool        # optional
+  description: Example pool        # optional; defaults to "<name> servers"
 ```
 
 ```sh
@@ -370,6 +398,11 @@ completion in editors.
 `upgradeDefaults` in the values file becomes the template's
 `templateDefaults.upgradeDefaults`, with the matching `upgradeParameters`
 schema: one of `imageBasedGroupUpgrade`, or `clusterVersion` on 5.x.
+
+A `nodeNetworkConfig` in the values file is rendered as `nodeNetwork.config` on
+every node default: the addresses, DNS and routes the node keeps from install
+on. O-Cloud Manager 5.0 rejects a null config, so a 5.x template needs it; 4.22
+does not.
 
 The `topology` key in the values file is `sno`, `compact` (3 control-plane
 nodes) or `std` (plus workers). The node layout follows the O-Cloud Manager

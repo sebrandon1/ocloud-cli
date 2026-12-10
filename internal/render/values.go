@@ -42,6 +42,10 @@ type Values struct {
 	// OCMVersion is the O-Cloud Manager release whose layout to render when
 	// neither --ocm-version nor a hub says.
 	OCMVersion string `yaml:"ocmVersion"`
+	// NodeNetworkConfig is rendered as nodeNetwork.config on every node
+	// default: the addresses, DNS and routes the node keeps from install on.
+	// O-Cloud Manager 5.0 rejects a null config, so supply it there.
+	NodeNetworkConfig map[string]any `yaml:"nodeNetworkConfig"`
 
 	// Loaded from the files above; never written back out.
 	SSHPublicKey string `yaml:"-"`

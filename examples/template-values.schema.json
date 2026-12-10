@@ -124,6 +124,11 @@
     "ocmVersion": {
       "type": "string",
       "description": "O-Cloud Manager release whose layout to render"
+    },
+    "nodeNetworkConfig": {
+      "type": "object",
+      "description": "nmstate config rendered as nodeNetwork.config on every node default (addresses, DNS, routes). Required by O-Cloud Manager 5.0, which rejects a null config.",
+      "x-kubernetes-preserve-unknown-fields": true
     }
   }
 }

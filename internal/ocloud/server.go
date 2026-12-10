@@ -26,6 +26,10 @@ import (
 const (
 	bmhAPIVersion = "metal3.io/v1alpha1"
 	nmstateKey    = "nmstate"
+	// networkDataKey is the key Metal3 reads from the Secret named by
+	// preprovisioningNetworkDataName when it builds the inspection image.
+	// nmstate is kept as well for consumers that use that name.
+	networkDataKey = "networkData"
 
 	labelResourcePool = version.LabelResourcePool
 	labelServerID     = "resourceselector.clcm.openshift.io/server-id"
@@ -280,7 +284,10 @@ func upsertServer(ctx context.Context, c *kube.Clients, s *ServerConfig, pool st
 	if networkData != "" {
 		res, err = upsertSecret(ctx, c, &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "network-data-" + s.Name, Namespace: pool},
-			Data:       map[string][]byte{nmstateKey: []byte(networkData)},
+			Data: map[string][]byte{
+				nmstateKey:     []byte(networkData),
+				networkDataKey: []byte(networkData),
+			},
 		}, dryRun)
 		results = append(results, res)
 		if err != nil {
@@ -379,14 +386,39 @@ func upsertSecret(ctx context.Context, c *kube.Clients, desired *corev1.Secret, 
 // nmstate document is written. Rewriting such a Secret on a provisioned host
 // leaves its PreprovisioningImage out of date, which stalls Metal3 servicing.
 func sameNMState(a, b map[string][]byte) bool {
-	if len(a) != 1 || len(b) != 1 || a[nmstateKey] == nil || b[nmstateKey] == nil {
+	// A Secret written by an older version has only nmstate. Treat that as
+	// different so it gains networkData once, then compare the documents.
+	if len(a) != len(b) || len(a) == 0 || len(a) > 2 {
+		return false
+	}
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			return false
+		}
+	}
+	xDoc, ok := nmstateDoc(a)
+	if !ok {
+		return false
+	}
+	yDoc, ok := nmstateDoc(b)
+	if !ok {
 		return false
 	}
 	var x, y any
-	if sigsyaml.Unmarshal(a[nmstateKey], &x) != nil || sigsyaml.Unmarshal(b[nmstateKey], &y) != nil {
+	if sigsyaml.Unmarshal(xDoc, &x) != nil || sigsyaml.Unmarshal(yDoc, &y) != nil {
 		return false
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+// nmstateDoc returns the nmstate document from a network data Secret,
+// preferring the key Metal3 reads.
+func nmstateDoc(data map[string][]byte) ([]byte, bool) {
+	if doc := data[networkDataKey]; doc != nil {
+		return doc, true
+	}
+	doc := data[nmstateKey]
+	return doc, doc != nil
 }
 
 // upsertBMH creates or updates a BareMetalHost, managing only the fields

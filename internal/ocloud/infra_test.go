@@ -101,8 +101,26 @@ func TestObjects(t *testing.T) {
 	if objs[1].spec["globalLocationName"] != "example-location" {
 		t.Errorf("site spec = %v", objs[1].spec)
 	}
+	if objs[1].spec["description"] != "example-site site" {
+		t.Errorf("site description = %v", objs[1].spec["description"])
+	}
+
+	withSiteDesc := validConfig()
+	withSiteDesc.Site.Description = "Example site"
+	if got := withSiteDesc.objects()[1].spec["description"]; got != "Example site" {
+		t.Errorf("site description = %v, want the configured value", got)
+	}
 	if objs[2].spec["oCloudSiteName"] != "example-site" {
 		t.Errorf("pool spec = %v", objs[2].spec)
+	}
+	if objs[2].spec["description"] != "example-pool servers" {
+		t.Errorf("pool description = %v", objs[2].spec["description"])
+	}
+
+	withPoolDesc := validConfig()
+	withPoolDesc.Pool.Description = "Example pool"
+	if got := withPoolDesc.objects()[2].spec["description"]; got != "Example pool" {
+		t.Errorf("pool description = %v, want the configured value", got)
 	}
 
 	noDesc := validConfig()

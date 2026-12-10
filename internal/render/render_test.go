@@ -135,6 +135,38 @@ func TestRenderExtraIPs(t *testing.T) {
 	}
 }
 
+func TestToYAML(t *testing.T) {
+	out, err := toYAML(map[string]any{"a": "b"})
+	if err != nil || out != "a: b" {
+		t.Errorf("toYAML = %q, %v", out, err)
+	}
+	// A value yaml cannot represent is an error, not a silent empty block.
+	if _, err := toYAML(map[string]any{"f": func() {}}); err == nil {
+		t.Error("expected an error for an unsupported value")
+	}
+}
+
+func TestRenderNodeNetworkConfig(t *testing.T) {
+	config := map[string]any{
+		"interfaces": []any{map[string]any{
+			"name": "ens3f0", "type": "ethernet", "state": "up",
+			"ipv4": map[string]any{"enabled": true, "dhcp": false,
+				"address": []any{map[string]any{"ip": "192.0.2.77", "prefix-length": int64(24)}}},
+		}},
+	}
+	for _, rel := range []string{"4.22", "5.0"} {
+		v := sampleValues(SNO)
+		v.NodeNetworkConfig = config
+		out := marshalAll(t, mustRender(t, v, version.Profiles[rel]))
+		if !strings.Contains(out, "nodeNetwork:") || !strings.Contains(out, "192.0.2.77") {
+			t.Errorf("%s: nodeNetwork config missing:\n%s", rel, out)
+		}
+	}
+	if out := marshalAll(t, mustRender(t, sampleValues(SNO), version.Profiles["4.22"])); strings.Contains(out, "192.0.2.77") {
+		t.Errorf("unexpected nodeNetwork config:\n%s", out)
+	}
+}
+
 func mustRender(t *testing.T, v *Values, p version.Profile) []*unstructured.Unstructured {
 	t.Helper()
 	objs, err := Render(v, p)
