@@ -89,7 +89,10 @@ func TestTemplateShowAndSchema(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &schema); err != nil || schema["type"] != "object" {
 		t.Errorf("schema = %s, %v", out, err)
 	}
-	for _, args := range [][]string{{"show", "no-slash"}, {"schema", "example/absent"}} {
+	if out := mustRun(t, "template", "show", "example.v1"); !strings.Contains(out, "kind: ClusterTemplate") {
+		t.Errorf("show by bare name:\n%s", out)
+	}
+	for _, args := range [][]string{{"show", "absent"}, {"schema", "example/absent"}} {
 		if _, err := run(t, append([]string{"template"}, args...)...); err == nil {
 			t.Errorf("%v: expected an error", args)
 		}

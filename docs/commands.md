@@ -5,6 +5,15 @@ connection flags, version profiles and O2 token setup, see
 [configuration.md](configuration.md); for the order a provisioning run uses
 them in, see [walkthrough-sno.md](walkthrough-sno.md).
 
+## Naming objects
+
+Commands that take one object (`server show`, `template show|schema|validate|bump`,
+`hwprofile show|delete`, `nar show`, `node show`, `server bmc ping|power`, …)
+accept `NAMESPACE/NAME` or a bare `NAME`. A bare name is looked up in every
+namespace; when it exists in more than one, the error lists them so you can
+pass `NAMESPACE/NAME`. `firmware catalog show` also takes either form, but
+looks a bare name up in O-Cloud Manager's namespace (or `--namespace`).
+
 ## Tracing API requests
 
 Add `-v`/`--verbose` to any command to print the requests it makes on stderr,

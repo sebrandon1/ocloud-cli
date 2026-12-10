@@ -88,7 +88,7 @@ func newServerListCommand(opts *options) *cobra.Command {
 func newServerShowCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "show NAME",
+		Use:   "show [NAMESPACE/]NAME",
 		Short: "Show one BareMetalHost",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -120,7 +120,7 @@ func newServerInspectWaitCommand(opts *options) *cobra.Command {
 		timeout   time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "inspect-wait NAME",
+		Use:   "inspect-wait [NAMESPACE/]NAME",
 		Short: "Wait until the BareMetalHost is available and inspected",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

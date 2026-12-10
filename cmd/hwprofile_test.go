@@ -209,6 +209,15 @@ func TestFirmwareCatalogCommands(t *testing.T) {
 	}
 	// The namespace defaults to the one O-Cloud Manager is installed in.
 	mustRun(t, "firmware", "catalog", "show", "dell", "-n", "oran-o2ims")
+	mustRun(t, "firmware", "catalog", "show", "oran-o2ims/dell")
+	mustRun(t, "firmware", "catalog", "show", "oran-o2ims/dell", "-n", "oran-o2ims")
+	if _, err := run(t, "firmware", "catalog", "show", "oran-o2ims/dell", "-n", "other-ns"); err == nil ||
+		!strings.Contains(err.Error(), "but --namespace is other-ns") {
+		t.Errorf("conflicting namespaces: %v", err)
+	}
+	if _, err := run(t, "firmware", "catalog", "show", "a/b/c"); err == nil || !strings.Contains(err.Error(), "expected namespace/name") {
+		t.Errorf("malformed ref: %v", err)
+	}
 	if _, err := run(t, "firmware", "catalog", "show", "dell", "-n", "other-ns"); err == nil ||
 		!strings.Contains(err.Error(), "found in oran-o2ims") {
 		t.Errorf("other namespace: %v", err)

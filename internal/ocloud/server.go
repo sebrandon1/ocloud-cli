@@ -493,7 +493,8 @@ func serverFrom(u *unstructured.Unstructured) Server {
 	return s
 }
 
-// GetServer finds one BareMetalHost. An empty namespace searches all of them.
+// GetServer finds one BareMetalHost. With an empty namespace, name is
+// NAMESPACE/NAME or a NAME searched for in every namespace.
 func GetServer(ctx context.Context, dyn dynamic.Interface, namespace, name string) (*unstructured.Unstructured, Server, error) {
 	resource := dyn.Resource(kube.GVRBareMetalHost)
 	if namespace != "" {
@@ -503,24 +504,11 @@ func GetServer(ctx context.Context, dyn dynamic.Interface, namespace, name strin
 		}
 		return u, serverFrom(u), nil
 	}
-	list, err := resource.List(ctx, metav1.ListOptions{})
+	u, err := FindByRef(ctx, dyn, kube.GVRBareMetalHost, "BareMetalHost", name)
 	if err != nil {
-		return nil, Server{}, fmt.Errorf("listing BareMetalHosts: %w", err)
+		return nil, Server{}, err
 	}
-	var matches []*unstructured.Unstructured
-	for i := range list.Items {
-		if list.Items[i].GetName() == name {
-			matches = append(matches, &list.Items[i])
-		}
-	}
-	switch len(matches) {
-	case 0:
-		return nil, Server{}, fmt.Errorf("BareMetalHost %s not found in any namespace", name)
-	case 1:
-		return matches[0], serverFrom(matches[0]), nil
-	default:
-		return nil, Server{}, fmt.Errorf("BareMetalHost %s exists in several namespaces; pass --namespace", name)
-	}
+	return u, serverFrom(u), nil
 }
 
 // removalBlockedStates are provisioning states where deleting the BMH would disrupt

@@ -59,22 +59,17 @@ func ListNARs(ctx context.Context, dyn dynamic.Interface) ([]NARInfo, error) {
 
 // GetNAR reads one NodeAllocationRequest, in any namespace.
 func GetNAR(ctx context.Context, dyn dynamic.Interface, name string) (*NARInfo, error) {
-	list, err := dyn.Resource(kube.GVRNodeAllocationRequest).List(ctx, metav1.ListOptions{})
+	nar, err := FindByRef(ctx, dyn, kube.GVRNodeAllocationRequest, "NodeAllocationRequest", name)
 	if err != nil {
-		return nil, fmt.Errorf("listing NodeAllocationRequests: %w", err)
+		return nil, err
 	}
 	nodes, err := ListAllocatedNodes(ctx, dyn, "")
 	if err != nil {
 		return nil, err
 	}
-	for i := range list.Items {
-		if list.Items[i].GetName() == name {
-			info := narInfo(&list.Items[i], nodes)
-			info.Conditions = conditionsOf(&list.Items[i])
-			return &info, nil
-		}
-	}
-	return nil, fmt.Errorf("no NodeAllocationRequest %s on the hub", name)
+	info := narInfo(nar, nodes)
+	info.Conditions = conditionsOf(nar)
+	return &info, nil
 }
 
 func narInfo(u *unstructured.Unstructured, nodes []AllocatedNodeInfo) NARInfo {
@@ -152,18 +147,13 @@ func allocatedNodeHosts(pr *unstructured.Unstructured) map[string]string {
 
 // GetAllocatedNode reads one AllocatedNode, with its conditions.
 func GetAllocatedNode(ctx context.Context, dyn dynamic.Interface, name string) (*AllocatedNodeInfo, []Condition, error) {
-	list, err := dyn.Resource(kube.GVRAllocatedNode).List(ctx, metav1.ListOptions{})
+	node, err := FindByRef(ctx, dyn, kube.GVRAllocatedNode, "AllocatedNode", name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("listing AllocatedNodes: %w", err)
+		return nil, nil, err
 	}
-	for i := range list.Items {
-		if list.Items[i].GetName() == name {
-			info := []AllocatedNodeInfo{allocatedNodeInfo(&list.Items[i])}
-			fillHostnames(ctx, dyn, info)
-			return &info[0], conditionsOf(&list.Items[i]), nil
-		}
-	}
-	return nil, nil, fmt.Errorf("no AllocatedNode %s on the hub", name)
+	info := []AllocatedNodeInfo{allocatedNodeInfo(node)}
+	fillHostnames(ctx, dyn, info)
+	return &info[0], conditionsOf(node), nil
 }
 
 func allocatedNodeInfo(u *unstructured.Unstructured) AllocatedNodeInfo {

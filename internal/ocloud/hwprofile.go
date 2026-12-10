@@ -51,16 +51,7 @@ func ListHardwareProfiles(ctx context.Context, dyn dynamic.Interface, namespace 
 
 // GetHardwareProfile reads one HardwareProfile, in any namespace.
 func GetHardwareProfile(ctx context.Context, dyn dynamic.Interface, name string) (*unstructured.Unstructured, error) {
-	list, err := dyn.Resource(kube.GVRHardwareProfile).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("listing HardwareProfiles: %w", err)
-	}
-	for i := range list.Items {
-		if list.Items[i].GetName() == name {
-			return &list.Items[i], nil
-		}
-	}
-	return nil, fmt.Errorf("no HardwareProfile %s on the hub", name)
+	return FindByRef(ctx, dyn, kube.GVRHardwareProfile, hardwareProfileKind, name)
 }
 
 // ReportHardwareProfile is the readable view of a profile.
