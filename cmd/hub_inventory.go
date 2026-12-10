@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -143,16 +144,23 @@ or printed: only the Secret's name is set.`,
 				}
 			}
 			diff, action, err := ocloud.SetInventory(cmd.Context(), clients.Dyn, inventory, changes, dryRun)
-			for _, line := range diff {
-				_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
-			}
 			if err != nil {
+				for _, line := range diff {
+					_, _ = fmt.Fprintln(cmd.ErrOrStderr(), line)
+				}
 				return err
 			}
-			if !dryRun && action == "updated" {
-				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Inventory %s updated\n", inventory.GetName())
+			res := ocloud.Result{Kind: "Inventory", Name: inventory.GetName(), Namespace: inventory.GetNamespace(),
+				Action: action}
+			if outputFormat(cmd) == cliout.FormatTable {
+				// The diff lines above the table say what changed.
+				for _, line := range diff {
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), line)
+				}
+			} else {
+				res.Detail = strings.Join(diff, "; ")
 			}
-			return nil
+			return printInfraResults(cmd, []ocloud.Result{res})
 		},
 	}
 	f := cmd.Flags()

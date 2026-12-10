@@ -180,16 +180,16 @@ func DiffChanges(inventory *unstructured.Unstructured, c InventoryChanges) []str
 
 // SetInventory patches only the given fields. It returns the diff, and
 // "dry run" when nothing was written.
-func SetInventory(ctx context.Context, dyn dynamic.Interface, inventory *unstructured.Unstructured, c InventoryChanges, dryRun bool) ([]string, string, error) {
+func SetInventory(ctx context.Context, dyn dynamic.Interface, inventory *unstructured.Unstructured, c InventoryChanges, dryRun bool) ([]string, Action, error) {
 	if c.IsEmpty() {
 		return nil, "", fmt.Errorf("no changes given; use --smo-url, --oauth-client-secret, --ca-bundle-configmap or --ingress-host")
 	}
 	diff := DiffChanges(inventory, c)
 	if len(diff) == 0 {
-		return nil, "unchanged", nil
+		return nil, ActionUnchanged, nil
 	}
 	if dryRun {
-		return diff, "would update", nil
+		return diff, ActionWouldUpdate, nil
 	}
 	body, err := json.Marshal(c.patch())
 	if err != nil {
@@ -203,7 +203,7 @@ func SetInventory(ctx context.Context, dyn dynamic.Interface, inventory *unstruc
 	if err != nil {
 		return diff, "", fmt.Errorf("patching Inventory %s: %w", inventory.GetName(), err)
 	}
-	return diff, "updated", nil
+	return diff, ActionUpdated, nil
 }
 
 // WaitInventoryReady polls until the Inventory reports ready.

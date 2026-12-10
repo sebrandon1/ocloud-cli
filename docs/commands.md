@@ -134,8 +134,9 @@ ingress host, CA bundle, per-server settings, readiness and the status
 conditions. The spec only ever holds Secret *names*, never content.
 
 `set` patches only the fields given (`--cloud-id`, `--smo-url`, `--oauth-client-secret`,
-`--ca-bundle-configmap`, `--ingress-host`) and prints each change first.
-`--dry-run` writes nothing.
+`--ca-bundle-configmap`, `--ingress-host`) and prints each change, then a
+row with `updated`, `would update` (`--dry-run`, which writes nothing) or
+`unchanged`. With `-o json|yaml` the changes go in the row's `detail`.
 
 `wait-ready` polls until the Inventory reports ready (the `*Available`
 conditions), printing reason changes as they happen.
