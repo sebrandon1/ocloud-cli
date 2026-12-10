@@ -286,7 +286,11 @@ type BumpOptions struct {
 	Release        string
 	ImageSet       string
 	ClusterVersion string
-	DryRun         bool
+	// TargetNamespace receives the copy; the source's namespace when empty.
+	// A copy to another namespace also takes the ConfigMaps the
+	// clusterInstance defaults name in extraManifestsRefs.
+	TargetNamespace string
+	DryRun          bool
 }
 
 // BumpTemplate copies a ClusterTemplate and its defaults ConfigMaps to a new
@@ -311,6 +315,10 @@ func BumpTemplate(ctx context.Context, c *kube.Clients, namespace, name string, 
 		return cm + "-" + opts.Version
 	}
 
+	target := opts.TargetNamespace
+	if target == "" {
+		target = namespace
+	}
 	spec, _, _ := unstructured.NestedMap(ct.Object, "spec")
 	var objs []*unstructured.Unstructured
 	for _, key := range []string{"clusterInstanceDefaults", "policyTemplateDefaults"} {
@@ -328,9 +336,16 @@ func BumpTemplate(ctx context.Context, c *kube.Clients, namespace, name string, 
 				return nil, fmt.Errorf("ConfigMap %s/%s: %w", namespace, old, err)
 			}
 		}
-		u := configMapObject(namespace, rename(old), data)
+		u := configMapObject(target, rename(old), data)
 		objs = append(objs, u)
 		_ = unstructured.SetNestedField(spec, u.GetName(), "templateDefaults", key)
+		if key == "clusterInstanceDefaults" && target != namespace {
+			extra, err := extraManifestConfigMaps(ctx, c, namespace, target, cm.Data)
+			if err != nil {
+				return nil, err
+			}
+			objs = append(objs, extra...)
+		}
 	}
 
 	spec["version"] = opts.Version
@@ -344,13 +359,36 @@ func BumpTemplate(ctx context.Context, c *kube.Clients, namespace, name string, 
 	next := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": ct.GetAPIVersion(),
 		"kind":       ct.GetKind(),
-		"metadata":   map[string]any{"name": templateName + "." + opts.Version, "namespace": namespace},
+		"metadata":   map[string]any{"name": templateName + "." + opts.Version, "namespace": target},
 		"spec":       spec,
 	}}
 	if anns := ct.GetAnnotations(); anns[skipImageSetAnnotation] != "" {
 		next.SetAnnotations(map[string]string{skipImageSetAnnotation: anns[skipImageSetAnnotation]})
 	}
 	return ApplyTemplateObjects(ctx, c, append(objs, next), opts.DryRun)
+}
+
+// extraManifestConfigMaps copies the ConfigMaps that the clusterInstance
+// defaults name in extraManifestsRefs from namespace to target, keeping their
+// names, since the references are by name in the template's namespace.
+func extraManifestConfigMaps(ctx context.Context, c *kube.Clients, namespace, target string, data map[string]string) ([]*unstructured.Unstructured, error) {
+	var defaults struct {
+		ExtraManifestsRefs []struct {
+			Name string `yaml:"name"`
+		} `yaml:"extraManifestsRefs"`
+	}
+	if err := yamlx.Unmarshal([]byte(data[clusterInstanceDefaultsKey]), &defaults); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", clusterInstanceDefaultsKey, err)
+	}
+	var objs []*unstructured.Unstructured
+	for _, ref := range defaults.ExtraManifestsRefs {
+		cm, err := c.Kube.CoreV1().ConfigMaps(namespace).Get(ctx, ref.Name, metav1.GetOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("reading extra manifests ConfigMap %s/%s: %w", namespace, ref.Name, err)
+		}
+		objs = append(objs, configMapObject(target, ref.Name, cm.Data))
+	}
+	return objs, nil
 }
 
 // bumpDefaults returns the ConfigMap data with the image set and

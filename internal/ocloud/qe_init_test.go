@@ -2,6 +2,7 @@ package ocloud
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -156,7 +157,7 @@ func TestQEInitBareHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := actions(res); got != "Inventory:unchanged,ClusterTemplate:unchanged,Deployment:skipped,Inventory:unchanged" {
+	if got := actions(res); got != "Inventory:unchanged,ServiceAccount:unchanged,ClusterRoleBinding:unchanged,ClusterTemplate:unchanged,Deployment:skipped,Inventory:unchanged" {
 		t.Errorf("second run = %s", got)
 	}
 	if str(qeInitInventory(c, t), "spec", "cloudID") != cloudID {
@@ -175,7 +176,7 @@ func TestQEInitLeavesOthersAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := actions(res); got != "Inventory:unchanged,ClusterTemplate:skipped,Deployment:skipped,Inventory:skipped" {
+	if got := actions(res); got != "Inventory:unchanged,ServiceAccount:created,ClusterRoleBinding:created,ClusterTemplate:skipped,Deployment:skipped,Inventory:skipped" {
 		t.Errorf("actions = %s", got)
 	}
 	for _, r := range res {
@@ -239,7 +240,7 @@ func TestQEInitErrors(t *testing.T) {
 	opts = qeInitOpts()
 	opts.SkipSMO = true
 	res, err := QEInit(ctx, c, opts)
-	if err != nil || actions(res) != "Inventory:updated,ClusterTemplate:skipped" {
+	if err != nil || actions(res) != "Inventory:updated,ServiceAccount:created,ClusterRoleBinding:created,ClusterTemplate:skipped" {
 		t.Errorf("no family = %s, %v", actions(res), err)
 	}
 }
@@ -598,5 +599,282 @@ func TestQEWaitDeploymentReady(t *testing.T) {
 	err = qeWaitDeploymentReady(ctx, kubetest.Clients(nil), QEDefaultSMONamespace, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "reading deployment") {
 		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestQEInitTestClient(t *testing.T) {
+	ctx := context.Background()
+	c := qeInitHub(qeInventory("cloud-1", "", ""), nil)
+	opts := qeInitOpts()
+	opts.TestClient = "qe-client"
+	opts.SkipTemplate, opts.SkipSMO = true, true
+
+	dry := opts
+	dry.DryRun = true
+	res, err := QEInit(ctx, c, dry)
+	if err != nil || actions(res) != "Inventory:unchanged,ServiceAccount:would create,ClusterRoleBinding:would create" {
+		t.Fatalf("dry run = %s, %v", actions(res), err)
+	}
+	if _, err := c.Kube.CoreV1().ServiceAccounts(qeNS).Get(ctx, "qe-client", metav1.GetOptions{}); err == nil {
+		t.Fatal("dry run created the service account")
+	}
+
+	if _, err := QEInit(ctx, c, opts); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := c.Kube.CoreV1().ServiceAccounts(qeNS).Get(ctx, "qe-client", metav1.GetOptions{})
+	if err != nil || !qeIsOwned(sa.Labels) {
+		t.Fatalf("service account = %v, %v", sa, err)
+	}
+	b, err := c.Kube.RbacV1().ClusterRoleBindings().Get(ctx, "oran-o2ims-qe-client-binding", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.RoleRef.Name != qeO2AdminRole || len(b.Subjects) != 1 || b.Subjects[0].Name != "qe-client" || b.Subjects[0].Namespace != qeNS {
+		t.Errorf("binding = %+v %+v", b.RoleRef, b.Subjects)
+	}
+
+	// The default test client gets upstream's binding name.
+	if got := qeTestClientBinding(qeNS, QEDefaultTestClient).Name; got != "oran-o2ims-test-client-binding" {
+		t.Errorf("default binding = %s", got)
+	}
+
+	skip := opts
+	skip.SkipTestClient = true
+	if res, err := QEInit(ctx, c, skip); err != nil || actions(res) != "Inventory:unchanged" {
+		t.Errorf("--skip-test-client = %s, %v", actions(res), err)
+	}
+}
+
+func TestQEInitTestClientErrors(t *testing.T) {
+	ctx := context.Background()
+	opts := qeInitOpts()
+	opts.SkipTemplate, opts.SkipSMO = true, true
+	for _, resource := range []string{"serviceaccounts", "clusterrolebindings"} {
+		c := qeInitHub(qeInventory("cloud-1", "", ""), nil)
+		c.Kube.(*kfake.Clientset).PrependReactor("create", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, errors.New("denied")
+		})
+		if _, err := QEInit(ctx, c, opts); err == nil || !strings.Contains(err.Error(), "denied") {
+			t.Errorf("%s create error = %v", resource, err)
+		}
+	}
+}
+
+func TestQETeardownTestClient(t *testing.T) {
+	ctx := context.Background()
+	opts := qeInitOpts()
+	opts.SkipTemplate, opts.SkipSMO = true, true
+
+	// Created by qe init: removed.
+	c := qeInitHub(qeInventory("cloud-1", "", ""), nil)
+	if _, err := QEInit(ctx, c, opts); err != nil {
+		t.Fatal(err)
+	}
+	res, err := QETeardown(ctx, c, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"ServiceAccount", "ClusterRoleBinding"} {
+		if r := qeFindResult(res, kind, ""); r == nil || r.Action != ActionDeleted {
+			t.Errorf("%s = %+v", kind, r)
+		}
+	}
+	if _, err := c.Kube.CoreV1().ServiceAccounts(qeNS).Get(ctx, QEDefaultTestClient, metav1.GetOptions{}); err == nil {
+		t.Error("test client still exists")
+	}
+
+	// Made by hand, as from upstream's manifest: kept, even with --force.
+	handMade := []runtime.Object{
+		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: QEDefaultTestClient, Namespace: qeNS}},
+		qeTestClientBinding(qeNS, QEDefaultTestClient),
+	}
+	c = qeInitHub(qeInventory("cloud-1", "", ""), handMade)
+	force := opts
+	force.Force = true
+	res, err = QETeardown(ctx, c, force)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := qeFindResult(res, "ServiceAccount", QEDefaultTestClient); r == nil || r.Action != ActionSkipped || strings.Contains(r.Detail, "--force") {
+		t.Errorf("hand-made service account = %+v", r)
+	}
+	if _, err := c.Kube.CoreV1().ServiceAccounts(qeNS).Get(ctx, QEDefaultTestClient, metav1.GetOptions{}); err != nil {
+		t.Errorf("--force deleted a hand-made test client: %v", err)
+	}
+}
+
+// qeFindResult is the first result of kind, and name when given.
+func qeFindResult(res []Result, kind, name string) *Result {
+	for i := range res {
+		if res[i].Kind == kind && (name == "" || res[i].Name == name) {
+			return &res[i]
+		}
+	}
+	return nil
+}
+
+const (
+	qeLabTmplNS = "lab-tpl"
+	qeLabSource = "sno.v5-0-3"
+)
+
+// qeLabHub has a validated template outside any family: sno.v5-0-3 in
+// namespace lab-tpl, with defaults and an extra manifests ConfigMap.
+func qeLabHub(defaults string, specName string) *kube.Clients {
+	typed := []runtime.Object{
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "sno-ci-defaults-v5-0-3", Namespace: qeLabTmplNS},
+			Data: map[string]string{clusterInstanceDefaultsKey: defaults}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "sno-pt-defaults-v5-0-3", Namespace: qeLabTmplNS},
+			Data: map[string]string{"policytemplate-defaults": "x: y\n"}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "sno-extra-ips", Namespace: qeLabTmplNS},
+			Data: map[string]string{"ips.yaml": "kind: NodeNetworkConfigurationPolicy\n"}},
+	}
+	source := kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", qeLabTmplNS, qeLabSource, map[string]any{
+		"spec": map[string]any{
+			"name": specName, "version": "v5-0-3", "release": "5.0.4",
+			"templateId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+			"templateDefaults": map[string]any{
+				"clusterInstanceDefaults": "sno-ci-defaults-v5-0-3",
+				"policyTemplateDefaults":  "sno-pt-defaults-v5-0-3",
+			},
+		},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "ClusterTemplateValidated", "status": "True"}}},
+	})
+	return qeInitHub(qeInventory("cloud-1", "", ""), typed, source)
+}
+
+func qeLabOpts() QEInitOptions {
+	opts := qeInitOpts()
+	opts.SkipTestClient, opts.SkipSMO = true, true
+	opts.TemplateName, opts.TemplateAffix, opts.FromTemplate = "sno", "v5-0", qeLabTmplNS+"/"+qeLabSource
+	return opts
+}
+
+func TestQEInitTemplateFromOtherNamespace(t *testing.T) {
+	ctx := context.Background()
+	c := qeLabHub("clusterType: SNO\nextraManifestsRefs:\n  - name: sno-extra-ips\n", "sno")
+	const family = "sno-v5-0"
+	policyNS := p422.PolicyNamespacePrefix + family
+
+	dry := qeLabOpts()
+	dry.DryRun = true
+	res, err := QEInit(ctx, c, dry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actions(res); got != "Inventory:unchanged,Namespace:would create,Namespace:would create,"+
+		"ConfigMap:would create,ConfigMap:would create,ConfigMap:would create,ClusterTemplate:would create" {
+		t.Errorf("dry run = %s", got)
+	}
+	if _, err := c.Kube.CoreV1().Namespaces().Get(ctx, family, metav1.GetOptions{}); err == nil {
+		t.Fatal("dry run created the namespace")
+	}
+
+	if _, err := QEInit(ctx, c, qeLabOpts()); err != nil {
+		t.Fatal(err)
+	}
+	for _, ns := range []string{family, policyNS} {
+		got, err := c.Kube.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
+		if err != nil || !qeIsOwned(got.Labels) {
+			t.Errorf("namespace %s = %v, %v", ns, got, err)
+		}
+	}
+	v1, err := GetTemplate(ctx, c.Dyn, family, "sno.v5-0-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := str(v1, "spec", "templateId"); id != "" {
+		t.Errorf("copied templateId %s", id)
+	}
+	if got := str(v1, "spec", "templateDefaults", "clusterInstanceDefaults"); got != "sno-ci-defaults-v5-0-v1" {
+		t.Errorf("clusterInstanceDefaults = %s", got)
+	}
+	for _, cm := range []string{"sno-ci-defaults-v5-0-v1", "sno-pt-defaults-v5-0-v1", "sno-extra-ips"} {
+		if _, err := c.Kube.CoreV1().ConfigMaps(family).Get(ctx, cm, metav1.GetOptions{}); err != nil {
+			t.Errorf("ConfigMap %s/%s: %v", family, cm, err)
+		}
+	}
+	if _, err := GetTemplate(ctx, c.Dyn, qeLabTmplNS, qeLabSource); err != nil {
+		t.Errorf("source changed: %v", err)
+	}
+
+	// The family now exists, so a second run finds v1 in place.
+	res, err = QEInit(ctx, c, qeLabOpts())
+	if err != nil || actions(res) != "Inventory:unchanged,ClusterTemplate:unchanged" {
+		t.Errorf("second run = %s, %v", actions(res), err)
+	}
+}
+
+func TestQEInitTemplateIntoExistingFamily(t *testing.T) {
+	// The family exists without v1: a namespace/name source elsewhere fills
+	// it in, keeps the family namespace and adds the missing policy namespace.
+	ctx := context.Background()
+	const family = "sno-v5-0"
+	c := qeLabHub("clusterType: SNO\n", "sno")
+	if _, err := c.Kube.CoreV1().Namespaces().Create(ctx,
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: family}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	member := kubetest.Obj("clcm.openshift.io/v1alpha1", "ClusterTemplate", family, "sno.v5-0-v7", map[string]any{
+		"spec": map[string]any{"name": "sno", "version": "v5-0-v7"},
+	})
+	if _, err := c.Dyn.Resource(kube.GVRClusterTemplate).Namespace(family).Create(ctx, member, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := QEInit(ctx, c, qeLabOpts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := actions(res); got != "Inventory:unchanged,Namespace:unchanged,Namespace:created,ConfigMap:created,ConfigMap:created,ClusterTemplate:created" {
+		t.Errorf("actions = %s", got)
+	}
+	if _, err := GetTemplate(ctx, c.Dyn, family, "sno.v5-0-v1"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestQEInitTemplateFromOtherNamespaceSkips(t *testing.T) {
+	ctx := context.Background()
+	defaults := "clusterType: SNO\n"
+
+	// Without --template and --affix there is no family to start.
+	opts := qeLabOpts()
+	opts.TemplateAffix = ""
+	res, err := QEInit(ctx, qeLabHub(defaults, "sno"), opts)
+	if err != nil || actions(res) != "Inventory:unchanged,ClusterTemplate:skipped" {
+		t.Errorf("no affix = %s, %v", actions(res), err)
+	}
+
+	// The copy keeps spec.name, so it must match --template.
+	res, err = QEInit(ctx, qeLabHub(defaults, "other"), qeLabOpts())
+	if r := qeFindResult(res, "ClusterTemplate", ""); err != nil || r == nil || r.Action != ActionSkipped || !strings.Contains(r.Detail, `spec.name "other"`) {
+		t.Errorf("spec.name mismatch = %+v, %v", r, err)
+	}
+}
+
+func TestQEInitTemplateFromOtherNamespaceErrors(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		defaults, from string
+	}{
+		"bad reference":           {"clusterType: SNO\n", qeLabTmplNS + "/"},
+		"missing source":          {"clusterType: SNO\n", qeLabTmplNS + "/absent"},
+		"missing extra manifests": {"extraManifestsRefs:\n  - name: absent\n", qeLabTmplNS + "/" + qeLabSource},
+		"unparseable defaults":    {"extraManifestsRefs: [\n", qeLabTmplNS + "/" + qeLabSource},
+	} {
+		opts := qeLabOpts()
+		opts.FromTemplate = tc.from
+		if _, err := QEInit(ctx, qeLabHub(tc.defaults, "sno"), opts); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+
+	c := qeLabHub("clusterType: SNO\n", "sno")
+	c.Kube.(*kfake.Clientset).PrependReactor("create", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("denied")
+	})
+	if _, err := QEInit(ctx, c, qeLabOpts()); err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Errorf("namespace create error = %v", err)
 	}
 }

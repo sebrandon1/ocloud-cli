@@ -123,9 +123,14 @@ func newQEInitCommand(opts *options) *cobra.Command {
 		Long: `Fix what ` + "`qe precheck`" + ` reports, adding only what is missing:
 
   - Inventory spec.cloudID, a random UUID unless --cloud-id is given
+  - the --test-client service account in the O-Cloud Manager namespace,
+    bound to oran-o2ims-admin-role, that the suite's token mode uses
   - the ClusterTemplate <name>.<affix>-v1, copied from a validated template of
     the family (or --from-template) the way ` + "`template bump`" + ` does, with
-    its own defaults ConfigMaps and a new templateId
+    its own defaults ConfigMaps and a new templateId. A --from-template of
+    namespace/name, with --template and --affix, starts the family from a
+    template in another namespace: it creates <name>-<affix> and its policy
+    namespace, and copies the ConfigMaps named in extraManifestsRefs
   - a mock SMO (oran-smo-server) in --smo-namespace, its RBAC, and a route at
     <--smo-subdomain>.<apps domain>
   - the SMO URL and registration endpoint in the Inventory, with a CA bundle
@@ -175,11 +180,13 @@ waits for the Inventory to report the SMO registered.`,
 	f.StringVar(&iopts.CloudID, "cloud-id", "", "Inventory cloudID to set when it has none (default: a random UUID)")
 	f.StringVar(&iopts.TemplateName, "template", "", "ClusterTemplate name the suite uses (default: inferred)")
 	f.StringVar(&iopts.TemplateAffix, "affix", "", "ClusterTemplate affix (default: inferred)")
-	f.StringVar(&iopts.FromTemplate, "from-template", "", "ClusterTemplate to copy to <name>.<affix>-v1 (default: the family's first validated one)")
+	f.StringVar(&iopts.FromTemplate, "from-template", "", "ClusterTemplate to copy to <name>.<affix>-v1, as name or namespace/name (default: the family's first validated one)")
+	f.StringVar(&iopts.TestClient, "test-client", ocloud.QEDefaultTestClient, "service account in the O-Cloud Manager namespace for the suite's token mode")
 	f.StringVar(&iopts.SMONamespace, "smo-namespace", ocloud.QEDefaultSMONamespace, "namespace for the mock SMO")
 	f.StringVar(&iopts.SMOSubdomain, "smo-subdomain", ocloud.QEDefaultSMOSubdomain, "route host in front of the apps domain")
 	f.StringVar(&iopts.SMOImage, "smo-image", ocloud.QEDefaultSMOImage, "mock SMO image")
 	f.BoolVar(&iopts.SkipCloudID, "skip-cloud-id", false, "leave the Inventory cloudID alone")
+	f.BoolVar(&iopts.SkipTestClient, "skip-test-client", false, "do not create the test client service account")
 	f.BoolVar(&iopts.SkipTemplate, "skip-template", false, "do not add the v1 ClusterTemplate")
 	f.BoolVar(&iopts.SkipSMO, "skip-smo", false, "do not deploy or register the mock SMO")
 	f.BoolVar(&iopts.DryRun, "dry-run", false, "report what would change without changing the hub")
@@ -192,21 +199,24 @@ func newQETeardownCommand(opts *options) *cobra.Command {
 	var topts ocloud.QEInitOptions
 	cmd := &cobra.Command{
 		Use:   "teardown",
-		Short: "Remove the mock SMO that `qe init` deployed",
-		Long: `Undo the mock SMO part of ` + "`qe init`" + `: unregister it from the Inventory,
-delete its CA bundle ConfigMap, its cluster roles and bindings, and its
-namespace.
+		Short: "Remove the test client and mock SMO that `qe init` deployed",
+		Long: `Undo the test client and mock SMO parts of ` + "`qe init`" + `: delete the test
+client service account and its binding, unregister the mock SMO from the
+Inventory, and delete its CA bundle ConfigMap, its cluster roles and
+bindings, and its namespace.
 
 Only what ` + "`qe init`" + ` created is removed. It labels each object
 app.kubernetes.io/managed-by=ocloud-qe and records its registration in the
 Inventory annotation qe.ocloud-cli/registered-smo; anything without those
 marks, such as an SMO from the eco-ci-cd setup, is reported as skipped. Hubs
 set up before ` + "`qe init`" + ` added the marks need --force; check with
---dry-run first, since --force deletes the whole --smo-namespace.
+--dry-run first, since --force deletes the whole --smo-namespace. --force
+never deletes an unmarked test client: ` + "`qe init`" + ` has always marked its own.
 
 The CA bundle ConfigMap is kept while the Inventory still names it. The
-Inventory cloudID and the v1 ClusterTemplate are kept: changing the cloudID
-changes the O-Cloud's global ID, and the template may be in use.`,
+Inventory cloudID and the v1 ClusterTemplate, with any namespace created for
+it, are kept: changing the cloudID changes the O-Cloud's global ID, and the
+template may be in use.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -223,6 +233,7 @@ changes the O-Cloud's global ID, and the template may be in use.`,
 	f := cmd.Flags()
 	f.StringVarP(&topts.OCMNamespace, "namespace", "n", "", "O-Cloud Manager namespace (default: detected)")
 	f.StringVar(&topts.SMONamespace, "smo-namespace", ocloud.QEDefaultSMONamespace, "namespace of the mock SMO")
+	f.StringVar(&topts.TestClient, "test-client", ocloud.QEDefaultTestClient, "test client service account qe init created")
 	f.StringVar(&topts.SMOSubdomain, "smo-subdomain", ocloud.QEDefaultSMOSubdomain, "route host of the mock SMO in front of the apps domain")
 	f.BoolVar(&topts.DryRun, "dry-run", false, "report what would be removed without changing the hub")
 	f.BoolVar(&topts.Force, "force", false, "also remove objects and a registration qe init did not mark as its own")
@@ -285,7 +296,7 @@ command substitution, as the env file from ` + "`qe env`" + ` does:
 
 func newQEEnvCommand(opts *options) *cobra.Command {
 	var (
-		dir, request, spoke, template, affix, smoNamespace, testClient string
+		dir, request, spoke, template, affix, smoNamespace, testClient, spokeKubeconfig string
 	)
 	cmd := &cobra.Command{
 		Use:   "env --dir DIR",
@@ -293,13 +304,18 @@ func newQEEnvCommand(opts *options) *cobra.Command {
 		Long: `Write the suite's inputs into DIR:
 
   <spoke>.kubeconfig        the spoke's admin kubeconfig from the hub (mode 600),
-                            the suite's KUBECONFIG
+                            the suite's KUBECONFIG; not written with
+                            --spoke-kubeconfig, which is used as it is
   provisioningrequest.yaml  the spoke's ProvisioningRequest, reduced to its
                             name and spec: ECO_CNF_RAN_PROVISIONING_REQUEST_PATH
   oran.env                  the exports, to source before make run-tests
 
 The ProvisioningRequest is the only one for the suite's template family, or
---provisioning-request. The spoke is its clusterName, or --spoke. The token
+--provisioning-request. The spoke is its clusterName, or --spoke, exported as
+ECO_CNF_RAN_SPOKE1_NAME so the suite need not parse it from the kubeconfig.
+Pass --spoke-kubeconfig when the hub's copy does not work from here, such as
+a lab whose API DNS is stale and whose own kubeconfig points at the node IP
+with tls-server-name; the file is not copied or changed. The token
 in oran.env is an ` + "`ocloud qe token`" + ` command, so sourcing the file
 mints a fresh token and none is written to disk:
 
@@ -324,9 +340,17 @@ mints a fresh token and none is written to disk:
 			if err != nil {
 				return err
 			}
-			kubeconfig, err := ocloud.SpokeKubeconfig(ctx, clients.Kube, found.Cluster)
-			if err != nil {
-				return err
+			files := map[string][]byte{}
+			spokePath := absPath(spokeKubeconfig)
+			if spokePath == "" {
+				kubeconfig, err := ocloud.SpokeKubeconfig(ctx, clients.Kube, found.Cluster)
+				if err != nil {
+					return err
+				}
+				spokePath = absPath(filepath.Join(dir, found.Cluster+".kubeconfig"))
+				files[spokePath] = kubeconfig
+			} else if _, err := os.Stat(spokePath); err != nil {
+				return fmt.Errorf("--spoke-kubeconfig: %w", err)
 			}
 			requestYAML, err := yamlx.Marshal(found.Request.Object)
 			if err != nil {
@@ -335,15 +359,15 @@ mints a fresh token and none is written to disk:
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return fmt.Errorf("creating %s: %w", dir, err)
 			}
-			spokePath := absPath(filepath.Join(dir, found.Cluster+".kubeconfig"))
 			requestPath := absPath(filepath.Join(dir, "provisioningrequest.yaml"))
 			envPath := filepath.Join(dir, "oran.env")
 			lines := qeEnvLines(qeEnvInputs{
 				hubKubeconfig: hubKubeconfigPath(opts), hubContext: opts.kubeContext,
-				spokeKubeconfig: spokePath, requestPath: requestPath, env: result.Env,
+				spokeKubeconfig: spokePath, spokeName: found.Cluster, requestPath: requestPath, env: result.Env,
 			})
 			envFile := "# Written by ocloud qe env. Source it, then run make run-tests.\n" + strings.Join(lines, "\n") + "\n"
-			for path, data := range map[string][]byte{spokePath: kubeconfig, requestPath: requestYAML, envPath: []byte(envFile)} {
+			files[requestPath], files[envPath] = requestYAML, []byte(envFile)
+			for path, data := range files {
 				if err := fileutil.WritePrivate(path, data); err != nil {
 					return fmt.Errorf("writing %s: %w", path, err)
 				}
@@ -364,6 +388,7 @@ mints a fresh token and none is written to disk:
 	f.StringVar(&affix, "affix", "", "ClusterTemplate affix (default: inferred)")
 	f.StringVar(&smoNamespace, "smo-namespace", ocloud.QEDefaultSMONamespace, "namespace of the mock SMO")
 	f.StringVar(&testClient, "test-client", ocloud.QEDefaultTestClient, "service account token mode uses")
+	f.StringVar(&spokeKubeconfig, "spoke-kubeconfig", "", "spoke kubeconfig to export as KUBECONFIG instead of writing the hub's copy")
 	return cmd
 }
 
@@ -440,8 +465,8 @@ func printQEEnv(cmd *cobra.Command, opts *options, f qePrecheckFlags, env ocloud
 
 // qeEnvInputs are what the suite's environment is built from.
 type qeEnvInputs struct {
-	hubKubeconfig, hubContext, spokeKubeconfig, requestPath string
-	env                                                     ocloud.QEEnv
+	hubKubeconfig, hubContext, spokeKubeconfig, spokeName, requestPath string
+	env                                                                ocloud.QEEnv
 }
 
 // qeEnvLines renders the suite's inputs as shell exports. The token is a
@@ -456,6 +481,7 @@ func qeEnvLines(in qeEnvInputs) []string {
 	}
 	add("ECO_CNF_RAN_KUBECONFIG_HUB", in.hubKubeconfig)
 	add("KUBECONFIG", in.spokeKubeconfig)
+	add("ECO_CNF_RAN_SPOKE1_NAME", in.spokeName)
 	add("ECO_CNF_RAN_HUB_APPS_DOMAIN", in.env.AppsDomain)
 	add("ECO_CNF_RAN_CLUSTER_TEMPLATE_AFFIX", in.env.TemplateAffix)
 	add("ECO_CNF_RAN_MOCK_SMO_NAMESPACE", in.env.SMONamespace)

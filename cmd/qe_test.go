@@ -54,6 +54,9 @@ func TestPrintQEEnv(t *testing.T) {
 	if strings.Contains(got, "eyJ") {
 		t.Error("printed a token value")
 	}
+	if strings.Contains(got, "ECO_CNF_RAN_SPOKE1_NAME") {
+		t.Errorf("precheck --print-env exported a spoke name it does not know:\n%s", got)
+	}
 }
 
 func TestQEEnvLinesOptional(t *testing.T) {
@@ -61,11 +64,12 @@ func TestQEEnvLinesOptional(t *testing.T) {
 	ocloudBinary = func() string { return "/bin/ocloud" }
 	t.Cleanup(func() { ocloudBinary = old })
 	got := strings.Join(qeEnvLines(qeEnvInputs{
-		hubContext: "hub", requestPath: "/d/pr.yaml",
+		hubContext: "hub", requestPath: "/d/pr.yaml", spokeName: "spoke 1",
 		env: ocloud.QEEnv{TestClient: "other"},
 	}), "\n")
 	for _, want := range []string{
 		"export ECO_CNF_RAN_PROVISIONING_REQUEST_PATH=/d/pr.yaml",
+		"export ECO_CNF_RAN_SPOKE1_NAME='spoke 1'",
 		`"$(/bin/ocloud --context hub qe token --test-client other)"`,
 	} {
 		if !strings.Contains(got, want) {
