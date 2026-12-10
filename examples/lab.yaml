@@ -6,8 +6,10 @@ location:
   address: 1 Example Way, Example City
 site:
   name: example-site
+  description: Example lab site
 pool:
   name: example-pool
+  description: Example resource pool
 
 # Servers are onboarded with `ocloud server add -f lab.yaml`.
 # The BMC credentials file is a separate YAML document holding the username

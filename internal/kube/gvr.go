@@ -8,6 +8,7 @@ import (
 var (
 	GVRCSV                   = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "clusterserviceversions"}
 	GVRSubscription          = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1alpha1", Resource: "subscriptions"}
+	GVROperatorGroup         = schema.GroupVersionResource{Group: "operators.coreos.com", Version: "v1", Resource: "operatorgroups"}
 	GVRInventory             = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "inventories"}
 	GVRLocation              = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "locations"}
 	GVROCloudSite            = schema.GroupVersionResource{Group: "ocloud.openshift.io", Version: "v1alpha1", Resource: "ocloudsites"}
@@ -46,6 +47,7 @@ func ListKinds() map[schema.GroupVersionResource]string {
 	return map[schema.GroupVersionResource]string{
 		GVRCSV:                   "ClusterServiceVersionList",
 		GVRSubscription:          "SubscriptionList",
+		GVROperatorGroup:         "OperatorGroupList",
 		GVRInventory:             "InventoryList",
 		GVRLocation:              "LocationList",
 		GVROCloudSite:            "OCloudSiteList",

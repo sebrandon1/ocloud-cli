@@ -11,6 +11,10 @@
           interfaces:
             - name: {{ json .V.BootInterface }}
               label: boot-interface
+{{- if .V.NodeNetworkConfig }}
+          config:
+{{ yaml .V.NodeNetworkConfig | indent 12 }}
+{{- end }}
         templateRefs:
           - name: ai-node-templates-v1
             namespace: open-cluster-management

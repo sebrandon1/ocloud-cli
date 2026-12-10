@@ -493,10 +493,14 @@ interfaces:
 	cases := map[string]struct {
 		stored string
 		same   bool
+		legacy bool
+		other  bool
 	}{
-		"formatting only": {reformatted, true},
-		"other address":   {strings.Replace(reformatted, "ip: 192.0.2.10", "ip: 192.0.2.11", 1), false},
-		"not YAML":        {"interfaces: [", false},
+		"formatting only":    {reformatted, true, false, false},
+		"other address":      {strings.Replace(reformatted, "ip: 192.0.2.10", "ip: 192.0.2.11", 1), false, false, false},
+		"not YAML":           {"interfaces: [", false, false, false},
+		"legacy nmstate key": {reformatted, false, true, false},
+		"no nmstate key":     {reformatted, false, false, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -510,7 +514,16 @@ interfaces:
 			if err != nil {
 				t.Fatal(err)
 			}
-			secret.Data = map[string][]byte{"nmstate": []byte(tc.stored)}
+			secret.Data = map[string][]byte{
+				"nmstate":     []byte(tc.stored),
+				"networkData": []byte(tc.stored),
+			}
+			if tc.legacy {
+				secret.Data = map[string][]byte{"nmstate": []byte(tc.stored)}
+			}
+			if tc.other {
+				secret.Data = map[string][]byte{"unrelated": []byte(tc.stored)}
+			}
 			if _, err := secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
 				t.Fatal(err)
 			}
@@ -536,8 +549,11 @@ interfaces:
 				if err != nil {
 					t.Fatal(err)
 				}
-				if string(got.Data["nmstate"]) != wantData {
+				if !tc.other && string(got.Data["nmstate"]) != wantData {
 					t.Errorf("dryRun=%v: stored nmstate =\n%s", dryRun, got.Data["nmstate"])
+				}
+				if !tc.same && !dryRun && string(got.Data["networkData"]) != wantData {
+					t.Errorf("dryRun=%v: stored networkData =\n%s", dryRun, got.Data["networkData"])
 				}
 			}
 		})

@@ -21,6 +21,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/yaml"
 
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
@@ -167,6 +168,7 @@ func parse(dir string) (*template.Template, error) {
 	tmpl := template.New("").Option("missingkey=error")
 	tmpl.Funcs(template.FuncMap{
 		"json":   toJSON,
+		"yaml":   toYAML,
 		"b64":    func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
 		"indent": indent,
 		"include": func(name string, v any) (string, error) {
@@ -183,6 +185,16 @@ func parse(dir string) (*template.Template, error) {
 func toJSON(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
+}
+
+// toYAML renders a value as a block of YAML without the trailing newline, so
+// it can be indented into a template.
+func toYAML(v any) (string, error) {
+	b, err := yaml.Marshal(v)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(string(b), "\n"), nil
 }
 
 // indent prefixes every non-empty line with n spaces.
