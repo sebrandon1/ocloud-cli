@@ -38,9 +38,11 @@ jobs:
 
       # One run of the suite: make test writes the profile with -race, and
       # check-coverage reads it. Running them separately executes everything
-      # twice for the same answer. GitHub's bash shell sets -o pipefail, so a
-      # failing gate is not masked by tee.
+      # twice for the same answer. An explicit `shell: bash` is what turns on
+      # -o pipefail; the default shell omits it, and tee then hid a failing
+      # gate from #120 until the v0.0.5 release build.
       - name: Test and coverage
+        shell: bash
         run: make check-coverage | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke test
