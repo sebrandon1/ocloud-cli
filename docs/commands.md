@@ -128,6 +128,8 @@ custom serving certificate is used without an insecure-TLS flag.
 `--router` saves the CA that signs the hub's routes instead (ConfigMap
 `openshift-config-managed/default-ingress-cert`), which the O2 IMS endpoint
 needs for `--o2-ca`.
+`--server` (a URL or `host:port`) fetches from another API server than the
+kubeconfig's current context.
 
 ### `ocloud hub inventory`
 
@@ -263,6 +265,8 @@ nmstate) into the target pool. Give exactly one source:
 | `--from-clusterinstance` | the ClusterInstance and BMC Secrets on the hub |
 | `--from-backup` | a [`ztp backup`](#ztp) directory holding one cluster |
 
+`--server-type` sets the server-type label on the imported hosts.
+
 A host cannot be imported while another BareMetalHost uses its BMC. To reuse the
 hosts of a GitOps ZTP spoke, run `ztp backup`, `ztp teardown` and
 `ztp power-off`, then import with `--from-backup`.
@@ -300,7 +304,20 @@ ocloud template init -f values.yaml
 ```
 
 Questions are asked only on a terminal. With `--non-interactive` the file is
-built from flags (`--help` lists one per key) and a missing value is an error.
+built from flags and a missing value is an error:
+
+| Flag | Values-file key |
+|---|---|
+| `--name`, `--namespace`, `--template-version` | the ClusterTemplate name, namespace and version |
+| `--release`, `--image-set`, `--ocm-version` | OpenShift release, ClusterImageSet, O-Cloud Manager release (default 4.22) |
+| `--topology`, `--workers` | `sno`, `compact` or `std`; the worker count (std only) |
+| `--base-domain`, `--machine-network` | cluster base domain; node network CIDR |
+| `--server-type`, `--boot-interface`, `--root-disk` | BareMetalHost server-type label; boot interface name; root disk `/dev` path (optional) |
+| `--pull-secret-file`, `--ssh-public-key-file` | dockerconfigjson file; SSH public key file |
+| `--ntp-sources`, `--extra-ips` | NTP servers; extra addresses the node must answer (both optional) |
+
+`-f`/`--file` is the values file to write, here and in every other command
+that takes `-f`. `--offline` does not read the hub.
 Running it again offers the file's values as defaults. It writes the file and
 stops.
 
@@ -544,6 +561,9 @@ ocloud ztp restore <cluster> --backup ./backup
 O-Cloud Manager provisioned: one whose ClusterInstance is owned by, or
 labeled with, a ProvisioningRequest. Remove such a spoke with
 `ocloud provision delete <uuid> --confirm`.
+
+`backup` and `teardown` look for the Argo CD Applications in
+`--argo-namespace` (default `openshift-gitops`).
 
 | Command | What it does |
 |---|---|
@@ -878,6 +898,9 @@ ocloud o2 subscriptions
 ocloud o2 subscriptions create --callback https://smo.example.com/events --event-types CREATE
 ocloud o2 subscriptions delete <id> --confirm
 ```
+
+`subscriptions create` takes the `--callback` URL, an optional `--consumer-id`
+and an optional `--event-types` filter.
 
 `o2 clusters`, `provisioning`, `alarms` and `subscriptions` read the cluster
 (v1), provisioning (v1) and monitoring APIs. The alarms API version comes

@@ -16,6 +16,9 @@ Every command accepts:
 | `-o, --output` | `yaml` or `json`; without the flag, the human-readable report. Commands that only print plain text or write files (`qe token`, `qe env`, `provision logs`, `hub ca fetch`, `spoke kubeconfig`, `o2 login`, `ztp backup`, `template init`, `completion`) reject it. |
 | `-v, --verbose` | Trace the API requests ocloud makes, on stderr. |
 
+Commands that wait (`hub inventory wait-ready`, `provision status --watch`,
+`provision delete --wait`, `ztp teardown --wait`) poll every `--interval`.
+
 There is no `--insecure` flag: hubs with a custom serving certificate are
 reached with `--ca-file`, which [hub ca fetch](commands.md#ocloud-hub-ca-fetch)
 writes.
