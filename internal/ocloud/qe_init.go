@@ -44,6 +44,8 @@ const (
 	qeCABundleKey             = "ca-bundle.crt"
 	qeArgoTrackingAnnotation  = "argocd.argoproj.io/tracking-id"
 	qeArgoInstanceLabel       = "app.kubernetes.io/instance"
+	// qeO2AdminRole is the O-Cloud Manager ClusterRole with full O2 access.
+	qeO2AdminRole = "oran-o2ims-admin-role"
 
 	// QEManagedByLabel and QEManagedBy mark every object QEInit creates, so
 	// QETeardown deletes only those.
@@ -65,14 +67,18 @@ type QEInitOptions struct {
 	TemplateName  string
 	TemplateAffix string
 	// FromTemplate is the ClusterTemplate copied to <name>.<affix>-v1; the
-	// first validated one of the family when empty.
+	// first validated one of the family when empty. As namespace/name it can
+	// be in another namespace, which starts the family in <name>-<affix>.
 	FromTemplate string
+	// TestClient is the service account in OCMNamespace that the suite's
+	// token mode mints tokens for; QEDefaultTestClient when empty.
+	TestClient string
 	// SMONamespace, SMOImage and SMOSubdomain place the mock SMO.
 	SMONamespace string
 	SMOImage     string
 	SMOSubdomain string
 	// Skip steps.
-	SkipCloudID, SkipTemplate, SkipSMO bool
+	SkipCloudID, SkipTestClient, SkipTemplate, SkipSMO bool
 	// Force makes QETeardown remove the mock SMO's objects and registration
 	// even without the marks QEInit leaves, for hubs set up before them.
 	Force bool
@@ -82,12 +88,13 @@ type QEInitOptions struct {
 }
 
 // QEInit prepares a hub for the eco-gotests O-RAN suite: it sets the
-// Inventory cloudID, adds the <name>.<affix>-v1 ClusterTemplate, deploys a
-// mock SMO and registers it in the Inventory. Each step only adds what is
-// missing and never replaces what someone else configured; those cases are
-// reported as skipped with the reason. The mock SMO accepts unauthenticated
-// calls, so no Keycloak is needed, and its route uses the router's default
-// certificate, so no cluster-wide CA or Proxy change is made.
+// Inventory cloudID, creates the test client service account, adds the
+// <name>.<affix>-v1 ClusterTemplate, deploys a mock SMO and registers it in
+// the Inventory. Each step only adds what is missing and never replaces what
+// someone else configured; those cases are reported as skipped with the
+// reason. The mock SMO accepts unauthenticated calls, so no Keycloak is
+// needed, and its route uses the router's default certificate, so no
+// cluster-wide CA or Proxy change is made.
 func QEInit(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result, error) {
 	opts = opts.withDefaults(ctx, c)
 	inventory, err := FindInventory(ctx, c.Dyn, opts.OCMNamespace, "")
@@ -99,6 +106,13 @@ func QEInit(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result,
 	if !opts.SkipCloudID {
 		res, err := qeInitCloudID(ctx, c, inventory, opts)
 		results = append(results, res)
+		if err != nil {
+			return results, err
+		}
+	}
+	if !opts.SkipTestClient {
+		res, err := qeInitTestClient(ctx, c, opts)
+		results = append(results, res...)
 		if err != nil {
 			return results, err
 		}
@@ -133,6 +147,9 @@ func (o QEInitOptions) withDefaults(ctx context.Context, c *kube.Clients) QEInit
 	}
 	if o.SMOSubdomain == "" {
 		o.SMOSubdomain = QEDefaultSMOSubdomain
+	}
+	if o.TestClient == "" {
+		o.TestClient = QEDefaultTestClient
 	}
 	return o
 }
@@ -185,10 +202,52 @@ func qeInitCloudID(ctx context.Context, c *kube.Clients, inventory *unstructured
 	return res, nil
 }
 
+// qeInitTestClient creates the service account the suite's token mode mints
+// tokens for, bound to the O2 admin role the way upstream's testing manifest
+// does.
+func qeInitTestClient(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result, error) {
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: opts.TestClient, Namespace: opts.OCMNamespace}}
+	res, err := qeEnsureTyped(ctx, c.Kube.CoreV1().ServiceAccounts(opts.OCMNamespace), "ServiceAccount", sa, opts.DryRun)
+	if err != nil {
+		return []Result{res}, err
+	}
+	binding := qeTestClientBinding(opts.OCMNamespace, opts.TestClient)
+	bres, err := qeEnsureTyped(ctx, c.Kube.RbacV1().ClusterRoleBindings(), "ClusterRoleBinding", binding, opts.DryRun)
+	return []Result{res, bres}, err
+}
+
+// qeTestClientBinding binds the test client to the O2 admin role. For the
+// default test client it has upstream's name, oran-o2ims-test-client-binding.
+func qeTestClientBinding(namespace, testClient string) *rbacv1.ClusterRoleBinding {
+	return &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "oran-o2ims-" + testClient + "-binding"},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: qeO2AdminRole},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: testClient, Namespace: namespace}},
+	}
+}
+
 func qeInitTemplate(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result, error) {
+	sourceNS, source := "", opts.FromTemplate
+	if strings.Contains(source, "/") {
+		ns, name, err := ParseRef(source)
+		if err != nil {
+			return []Result{{Kind: "ClusterTemplate", Action: ActionSkipped, Detail: "--from-template: " + err.Error()}}, err
+		}
+		sourceNS, source = ns, name
+	}
 	family, err := qeFindFamily(ctx, c, opts.TemplateName, opts.TemplateAffix)
 	if err != nil {
-		return []Result{{Kind: "ClusterTemplate", Action: ActionSkipped, Detail: err.Error()}}, nil
+		// A source in another namespace can start a family the hub lacks.
+		if sourceNS == "" || opts.TemplateName == "" || opts.TemplateAffix == "" {
+			return []Result{{Kind: "ClusterTemplate", Action: ActionSkipped, Detail: err.Error()}}, nil
+		}
+		family = qeFamily{
+			name: opts.TemplateName, affix: opts.TemplateAffix,
+			namespace: opts.TemplateName + "-" + opts.TemplateAffix, versions: map[string]qeFamilyMember{},
+		}
+	}
+	if sourceNS == "" {
+		sourceNS = family.namespace
 	}
 	target := family.full(qeValidTemplate)
 	res := Result{Kind: "ClusterTemplate", Name: target, Namespace: family.namespace}
@@ -196,14 +255,13 @@ func qeInitTemplate(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([
 		res.Action = ActionUnchanged
 		return []Result{res}, nil
 	}
-	source := opts.FromTemplate
 	if source == "" {
 		if source = family.firstValidated(); source == "" {
 			res.Action, res.Detail = ActionSkipped, "no validated template in "+family.namespace+" to copy; pass --from-template"
 			return []Result{res}, nil
 		}
 	}
-	src, err := GetTemplate(ctx, c.Dyn, family.namespace, source)
+	src, err := GetTemplate(ctx, c.Dyn, sourceNS, source)
 	if err != nil {
 		return []Result{res}, err
 	}
@@ -211,8 +269,28 @@ func qeInitTemplate(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([
 		res.Action, res.Detail = ActionSkipped, source+" is managed by Argo CD, which would prune a copy: add "+target+" to Git"
 		return []Result{res}, nil
 	}
-	return BumpTemplate(ctx, c, family.namespace, source,
-		BumpOptions{Version: family.affix + "-" + qeValidTemplate, DryRun: opts.DryRun}, opts.Profile)
+	// The copy keeps the source's spec.name, which names the template.
+	if name := str(src, "spec", "name"); name != family.name {
+		res.Action, res.Detail = ActionSkipped, fmt.Sprintf("%s/%s has spec.name %q, not %q", sourceNS, source, name, family.name)
+		return []Result{res}, nil
+	}
+	var results []Result
+	if sourceNS != family.namespace {
+		// O-Cloud Manager writes each cluster's policy ConfigMap to the
+		// policy namespace, and validation fails without it.
+		for _, ns := range []string{family.namespace, opts.Profile.PolicyNamespacePrefix + family.namespace} {
+			nsRes, err := qeEnsureTyped(ctx, c.Kube.CoreV1().Namespaces(), "Namespace",
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}, opts.DryRun)
+			results = append(results, nsRes)
+			if err != nil {
+				return results, err
+			}
+		}
+	}
+	bumped, err := BumpTemplate(ctx, c, sourceNS, source, BumpOptions{
+		Version: family.affix + "-" + qeValidTemplate, TargetNamespace: family.namespace, DryRun: opts.DryRun,
+	}, opts.Profile)
+	return append(results, bumped...), err
 }
 
 // errSeveralFamilies means the family cannot be inferred.
@@ -539,7 +617,7 @@ func qeSMOClusterRoleBindings(namespace string) []*rbacv1.ClusterRoleBinding {
 	}
 	return []*rbacv1.ClusterRoleBinding{
 		// The mock SMO calls the O2 APIs after registration.
-		bind("oran-smo-server-rolebinding", "oran-o2ims-admin-role", qeMockSMODeployment),
+		bind("oran-smo-server-rolebinding", qeO2AdminRole, qeMockSMODeployment),
 		bind("oran-smo-token-reviewer-rolebinding", "oran-smo-token-reviewer-role", qeMockSMODeployment),
 		bind("oran-smo-test-client-rolebinding", "oran-smo-ocloud-manager-role", qeSMOTestClient),
 	}
@@ -680,13 +758,14 @@ func qeEnsureRoute(ctx context.Context, c *kube.Clients, namespace, host string,
 	return res, err
 }
 
-// QETeardown removes the mock SMO that QEInit deployed and its
-// registration. It only removes what QEInit marked as its own: objects with
-// the QEManagedByLabel label, and an Inventory registration recorded in the
-// QERegisteredAnnotation annotation. Force also removes unmarked ones, for
-// hubs set up before the marks. The cloudID and the v1 ClusterTemplate are
-// kept: removing a cloudID changes the O-Cloud's global ID, and the template
-// may be in use.
+// QETeardown removes the test client and the mock SMO that QEInit deployed,
+// and the SMO registration. It only removes what QEInit marked as its own:
+// objects with the QEManagedByLabel label, and an Inventory registration
+// recorded in the QERegisteredAnnotation annotation. Force also removes
+// unmarked ones, for hubs set up before the marks, except for the test
+// client, which QEInit has always marked. The cloudID and the v1
+// ClusterTemplate, with any namespaces created for it, are kept: removing a
+// cloudID changes the O-Cloud's global ID, and the template may be in use.
 func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Result, error) {
 	opts = opts.withDefaults(ctx, c)
 	inventory, err := FindInventory(ctx, c.Dyn, opts.OCMNamespace, "")
@@ -705,6 +784,9 @@ func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Res
 		res    Result
 		get    func() (metav1.Object, error)
 		delete func() error
+		// markedOnly ignores Force, for objects QEInit has marked since it
+		// first created them: an unmarked one is someone else's.
+		markedOnly bool
 	}
 	var deletions []deletion
 	// The CA bundle goes only when the Inventory no longer names it.
@@ -714,27 +796,41 @@ func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Res
 			func() (metav1.Object, error) {
 				return kube.CoreV1().ConfigMaps(opts.OCMNamespace).Get(ctx, QESMOCABundle, metav1.GetOptions{})
 			},
-			func() error { return kube.CoreV1().ConfigMaps(opts.OCMNamespace).Delete(ctx, QESMOCABundle, none) }})
+			func() error { return kube.CoreV1().ConfigMaps(opts.OCMNamespace).Delete(ctx, QESMOCABundle, none) }, false})
 	}
+	testClientBinding := qeTestClientBinding(opts.OCMNamespace, opts.TestClient).Name
+	deletions = append(deletions,
+		deletion{Result{Kind: "ClusterRoleBinding", Name: testClientBinding},
+			func() (metav1.Object, error) {
+				return kube.RbacV1().ClusterRoleBindings().Get(ctx, testClientBinding, metav1.GetOptions{})
+			},
+			func() error { return kube.RbacV1().ClusterRoleBindings().Delete(ctx, testClientBinding, none) }, true},
+		deletion{Result{Kind: "ServiceAccount", Name: opts.TestClient, Namespace: opts.OCMNamespace},
+			func() (metav1.Object, error) {
+				return kube.CoreV1().ServiceAccounts(opts.OCMNamespace).Get(ctx, opts.TestClient, metav1.GetOptions{})
+			},
+			func() error {
+				return kube.CoreV1().ServiceAccounts(opts.OCMNamespace).Delete(ctx, opts.TestClient, none)
+			}, true})
 	for _, b := range qeSMOClusterRoleBindings(opts.SMONamespace) {
 		deletions = append(deletions, deletion{Result{Kind: "ClusterRoleBinding", Name: b.Name},
 			func() (metav1.Object, error) {
 				return kube.RbacV1().ClusterRoleBindings().Get(ctx, b.Name, metav1.GetOptions{})
 			},
-			func() error { return kube.RbacV1().ClusterRoleBindings().Delete(ctx, b.Name, none) }})
+			func() error { return kube.RbacV1().ClusterRoleBindings().Delete(ctx, b.Name, none) }, false})
 	}
 	for _, r := range qeSMOClusterRoles() {
 		deletions = append(deletions, deletion{Result{Kind: "ClusterRole", Name: r.Name},
 			func() (metav1.Object, error) {
 				return kube.RbacV1().ClusterRoles().Get(ctx, r.Name, metav1.GetOptions{})
 			},
-			func() error { return kube.RbacV1().ClusterRoles().Delete(ctx, r.Name, none) }})
+			func() error { return kube.RbacV1().ClusterRoles().Delete(ctx, r.Name, none) }, false})
 	}
 	deletions = append(deletions, deletion{Result{Kind: "Namespace", Name: opts.SMONamespace, Namespace: opts.SMONamespace},
 		func() (metav1.Object, error) {
 			return kube.CoreV1().Namespaces().Get(ctx, opts.SMONamespace, metav1.GetOptions{})
 		},
-		func() error { return kube.CoreV1().Namespaces().Delete(ctx, opts.SMONamespace, none) }})
+		func() error { return kube.CoreV1().Namespaces().Delete(ctx, opts.SMONamespace, none) }, false})
 
 	for _, d := range deletions {
 		res := d.res
@@ -744,6 +840,8 @@ func QETeardown(ctx context.Context, c *kube.Clients, opts QEInitOptions) ([]Res
 			res.Action = ActionNotFound
 		case err != nil:
 			return append(results, res), fmt.Errorf("reading %s %s: %w", res.Kind, res.Name, err)
+		case d.markedOnly && !qeIsOwned(obj.GetLabels()):
+			res.Action, res.Detail = ActionSkipped, "not created by qe init (no "+QEManagedByLabel+"="+QEManagedBy+" label)"
 		case !opts.Force && !qeIsOwned(obj.GetLabels()):
 			res.Action, res.Detail = ActionSkipped, "not created by qe init (no "+QEManagedByLabel+"="+QEManagedBy+" label); pass --force to delete it"
 		case opts.DryRun:

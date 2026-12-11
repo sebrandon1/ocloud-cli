@@ -205,6 +205,33 @@ func TestQEEnvCommand(t *testing.T) {
 	if !strings.Contains(stderr, "source ") {
 		t.Errorf("no next steps:\n%s", stderr)
 	}
+	if !strings.Contains(string(env), "export ECO_CNF_RAN_SPOKE1_NAME=spoke-a\n") {
+		t.Errorf("spoke name not exported:\n%s", env)
+	}
+
+	// --spoke-kubeconfig is exported as it is, and no copy is written.
+	own := filepath.Join(t.TempDir(), "my spoke.kubeconfig")
+	if err := os.WriteFile(own, []byte("apiVersion: v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ownDir := filepath.Join(t.TempDir(), "qe")
+	if _, stderr, err := runStreams(t, "qe", "env", "--dir", ownDir, "--spoke-kubeconfig", own); err != nil {
+		t.Fatalf("qe env --spoke-kubeconfig: %v\n%s", err, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(ownDir, "spoke-a.kubeconfig")); !os.IsNotExist(err) {
+		t.Errorf("hub's spoke kubeconfig written anyway: %v", err)
+	}
+	env, _ = os.ReadFile(filepath.Join(ownDir, "oran.env"))
+	if !strings.Contains(string(env), "export KUBECONFIG="+shellQuote(own)+"\n") {
+		t.Errorf("KUBECONFIG is not --spoke-kubeconfig:\n%s", env)
+	}
+	if got, _ := os.ReadFile(own); string(got) != "apiVersion: v1\n" {
+		t.Errorf("--spoke-kubeconfig changed: %q", got)
+	}
+	if _, err := run(t, "qe", "env", "--dir", ownDir, "--spoke-kubeconfig", filepath.Join(t.TempDir(), "absent")); err == nil ||
+		!strings.Contains(err.Error(), "--spoke-kubeconfig") {
+		t.Errorf("missing --spoke-kubeconfig: %v", err)
+	}
 
 	// No ProvisioningRequest for the family, and no spoke kubeconfig.
 	useClients(t, kubetest.Clients(nil))
@@ -224,6 +251,15 @@ func TestQEInitAndTeardownCommands(t *testing.T) {
 		t.Errorf("init --dry-run:\n%s", out)
 	}
 	mustRun(t, "qe", "init", "--skip-smo", "--skip-template", "--wait", "-n", "oran-o2ims")
+	if out := mustRun(t, "qe", "init", "--skip-smo", "--skip-template", "--skip-test-client", "--skip-cloud-id"); strings.Contains(out, "ServiceAccount") {
+		t.Errorf("--skip-test-client still created the test client:\n%s", out)
+	}
+	if out := mustRun(t, "qe", "init", "--dry-run", "--skip-smo", "--skip-template", "--test-client", "other"); !strings.Contains(out, "oran-o2ims-other-binding") {
+		t.Errorf("--test-client not used:\n%s", out)
+	}
+	if out := mustRun(t, "qe", "teardown", "--dry-run", "--test-client", "other"); !strings.Contains(out, "oran-o2ims-other-binding") {
+		t.Errorf("teardown --test-client not used:\n%s", out)
+	}
 	if out := mustRun(t, "qe", "teardown", "--dry-run"); out == "" {
 		t.Error("teardown --dry-run printed nothing")
 	}

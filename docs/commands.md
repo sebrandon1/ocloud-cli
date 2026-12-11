@@ -690,9 +690,22 @@ again changes nothing:
 | Step | What it does | Skipped when | Flag |
 |---|---|---|---|
 | cloudID | Sets the Inventory `spec.cloudID` to a new UUID (or `--cloud-id`) | It is already set | `--skip-cloud-id` |
-| ClusterTemplate | Copies the newest template of the family to `<name>.<affix>-v1`, with its defaults ConfigMaps and without `templateId` | `-v1` exists, or the source is managed by Argo CD (add it to the Git repo instead) | `--skip-template`, `--from-template` |
+| test client | Creates the `--test-client` ServiceAccount in the O-Cloud Manager namespace and binds it to `oran-o2ims-admin-role` (`oran-o2ims-test-client-binding`, as upstream's testing manifest names it) | They already exist | `--skip-test-client`, `--test-client` |
+| ClusterTemplate | Copies the newest template of the family to `<name>.<affix>-v1`, with its defaults ConfigMaps and without `templateId` | `-v1` exists, the source is managed by Argo CD (add it to the Git repo instead), or its `spec.name` is not `--template` | `--skip-template`, `--from-template` |
 | mock SMO | Deploys the oran-mock-smo server, its RBAC, a serving-cert Service and the Route `<--smo-subdomain>.<apps domain>` in `--smo-namespace` | `oran-smo-server` already exists | `--skip-smo`, `--smo-image` |
 | SMO registration | Writes the router CA to ConfigMap `o2ims-smo-ca-bundle` and points the Inventory `spec.smo` at the mock SMO | The Inventory registers another SMO | `--skip-smo` |
+
+A hub whose templates are not laid out as a family, for example
+`<name>.v5-0-1` in a namespace `<name>-tpl`, can start one from any of them:
+
+```sh
+ocloud qe init --template <name> --affix v5-0 --from-template <name>-tpl/<name>.v5-0-1
+```
+
+With `--from-template namespace/name`, `--template` and `--affix`, `qe init`
+creates the namespace `<name>-<affix>` and its policy namespace, copies the
+template there as `<name>.<affix>-v1` with its defaults ConfigMaps, and copies
+the ConfigMaps its clusterInstance defaults name in `extraManifestsRefs`.
 
 The mock SMO runs without OAuth (`USE_KUBERNETES_AUTH=false`). That matches
 an Inventory without `spec.smo.oauth`, which is what token mode needs, so
@@ -751,13 +764,20 @@ manual `oc` steps:
 
 | File | Suite input |
 |---|---|
-| `<spoke>.kubeconfig` | `KUBECONFIG`: the spoke's admin kubeconfig from the hub |
+| `<spoke>.kubeconfig` | `KUBECONFIG`: the spoke's admin kubeconfig from the hub, unless `--spoke-kubeconfig` is given |
 | `provisioningrequest.yaml` | `ECO_CNF_RAN_PROVISIONING_REQUEST_PATH`: the spoke's ProvisioningRequest, reduced to its name and spec |
 | `oran.env` | The exports, with absolute paths so it can be sourced from any directory |
 
 The ProvisioningRequest is the only one for the suite's template family, or
-`--provisioning-request`; the spoke is its `clusterName`, or `--spoke`. The
-directory and files are mode 700/600, since the kubeconfig is cluster-admin.
+`--provisioning-request`; the spoke is its `clusterName`, or `--spoke`.
+`oran.env` exports it as `ECO_CNF_RAN_SPOKE1_NAME`, so the suite does not
+have to parse it from the kubeconfig's server. The directory and files are
+mode 700/600, since the kubeconfig is cluster-admin.
+
+`--spoke-kubeconfig PATH` exports `KUBECONFIG` as that file, used as it is,
+and writes no `<spoke>.kubeconfig`. Use it when the hub's copy does not work
+from where the suite runs, for example a lab whose API DNS is stale and whose
+own kubeconfig points at the node IP with `tls-server-name` set.
 
 ### qe token
 
@@ -768,9 +788,10 @@ so each `source` mints a fresh token and none is stored. `--duration` takes
 
 ### qe teardown
 
-`qe teardown` removes what `qe init` deployed for the mock SMO: the Inventory
-`spec.smo`, the `o2ims-smo-ca-bundle` ConfigMap, the cluster roles and
-bindings, and the namespace. It only removes what `qe init` marked as its
+`qe teardown` removes the test client ServiceAccount and its binding, and what
+`qe init` deployed for the mock SMO: the Inventory `spec.smo`, the
+`o2ims-smo-ca-bundle` ConfigMap, the cluster roles and bindings, and the
+namespace. It only removes what `qe init` marked as its
 own:
 
 - objects labeled `app.kubernetes.io/managed-by=ocloud-qe`, which `qe init`
@@ -781,10 +802,12 @@ own:
 Anything else, such as an SMO from the eco-ci-cd setup, is reported as
 skipped. The CA bundle ConfigMap is kept while the Inventory still names it.
 Hubs set up before `qe init` added these marks need `--force`. Run
-`--dry-run` first: `--force` deletes the whole `--smo-namespace`.
+`--dry-run` first: `--force` deletes the whole `--smo-namespace`. It never
+deletes an unmarked test client, since `qe init` has always marked its own.
 
-The cloudID and the `-v1` ClusterTemplate are kept: changing the cloudID
-changes the O-Cloud's global ID, and the template may be in use.
+The cloudID and the `-v1` ClusterTemplate, with any namespace created for it,
+are kept: changing the cloudID changes the O-Cloud's global ID, and the
+template may be in use.
 
 ## nar
 
