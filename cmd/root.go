@@ -2,6 +2,8 @@
 package cmd
 
 import (
+	"errors"
+	"fmt"
 	"runtime/debug"
 	"strings"
 
@@ -85,7 +87,45 @@ through ProvisioningRequests.`,
 	)
 	explainErrors(root, opts)
 	markTextOnly(root)
+	requireSubcommand(root)
 	return root
+}
+
+// requireSubcommand makes every command that has subcommands and no action of
+// its own reject an unknown subcommand. Without it cobra prints the parent's
+// help and exits 0, so a typo in a script or a CI step looks like success.
+func requireSubcommand(cmd *cobra.Command) {
+	if cmd.HasSubCommands() && !cmd.Runnable() && cmd.Args == nil {
+		cmd.Args = noUnknownSubcommand
+		// cobra only validates args for a runnable command, so the parent
+		// needs an action; with no args it does what it did before and prints
+		// its help.
+		cmd.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+	}
+	for _, sub := range cmd.Commands() {
+		requireSubcommand(sub)
+	}
+}
+
+// noUnknownSubcommand rejects any positional argument on a parent command,
+// naming it and suggesting a close subcommand, as a typo should not exit 0.
+func noUnknownSubcommand(cmd *cobra.Command, args []string) error {
+	if len(args) == 0 {
+		return nil
+	}
+	message := fmt.Sprintf("unknown command %q for %q", args[0], cmd.CommandPath())
+	// SuggestionsFor only compares when the distance is set; cobra's own
+	// findSuggestions defaults it the same way.
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2
+	}
+	if suggestions := cmd.SuggestionsFor(args[0]); len(suggestions) > 0 {
+		message += "\n\nDid you mean this?\n"
+		for _, suggestion := range suggestions {
+			message += fmt.Sprintf("\t%v\n", suggestion)
+		}
+	}
+	return errors.New(message)
 }
 
 // Execute runs the CLI with signal-aware cancellation.
