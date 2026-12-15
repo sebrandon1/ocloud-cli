@@ -66,3 +66,47 @@ func TestSmokeVersion(t *testing.T) {
 		t.Errorf("version = %q, %v", out, err)
 	}
 }
+
+// TestUnknownSubcommandFails checks that a typo in a parent command is an
+// error rather than the parent's help and a successful exit.
+func TestUnknownSubcommandFails(t *testing.T) {
+	root := NewRootCommand("v-test")
+
+	var failures []string
+	var walk func(c *cobra.Command, path []string)
+	walk = func(c *cobra.Command, path []string) {
+		if c.HasSubCommands() && !c.Runnable() {
+			args := append(append([]string{}, path...), "nosuch")
+			if _, err := run(t, args...); err == nil {
+				failures = append(failures, strings.Join(args, " "))
+			}
+		}
+		for _, sub := range c.Commands() {
+			walk(sub, append(append([]string{}, path...), sub.Name()))
+		}
+	}
+	walk(root, nil)
+	if len(failures) > 0 {
+		t.Errorf("unknown subcommands exited 0 for: %s", strings.Join(failures, ", "))
+	}
+}
+
+func TestUnknownSubcommandMessages(t *testing.T) {
+	// A typo names the command and suggests the close one.
+	if _, err := run(t, "hub", "infoo"); err == nil {
+		t.Fatal("expected an error")
+	} else if !strings.Contains(err.Error(), `unknown command "infoo" for "ocloud hub"`) ||
+		!strings.Contains(err.Error(), "Did you mean this?") || !strings.Contains(err.Error(), "info") {
+		t.Errorf("error = %v", err)
+	}
+	// A subcommand of a deeper command is named too.
+	if _, err := run(t, "o2", "types"); err == nil ||
+		!strings.Contains(err.Error(), `unknown command "types" for "ocloud o2"`) {
+		t.Errorf("o2 types = %v", err)
+	}
+	// A parent with no argument still prints its help and succeeds.
+	out, err := run(t, "o2")
+	if err != nil || !strings.Contains(out, "Usage:") {
+		t.Errorf("bare o2 = %v\n%s", err, out)
+	}
+}

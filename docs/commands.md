@@ -5,6 +5,11 @@ connection flags, version profiles and O2 token setup, see
 [configuration.md](configuration.md); for the order a provisioning run uses
 them in, see [walkthrough-sno.md](walkthrough-sno.md).
 
+A group command given here with no subcommand (such as `ocloud o2`) prints its
+help. Given an unknown subcommand it is an error naming the command and, when
+one is close, suggesting it (`Did you mean this?`), and it exits non-zero — so
+a typo in a script does not pass for success.
+
 ## Naming objects
 
 Commands that take one object (`server show`, `template show|schema|validate|bump`,
