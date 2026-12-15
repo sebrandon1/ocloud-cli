@@ -172,6 +172,34 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body []byt
 	return req, nil
 }
 
+// send performs one call. When the endpoint's certificate is signed by an
+// unknown CA, it asks CAFallback once for the router CA, trusts it for the
+// rest of the client's life and retries; a certificate it still cannot
+// verify ends with the hint on where the CA comes from.
+func (c *Client) send(ctx context.Context, method, path string, encoded []byte, contentType string) (*http.Response, error) {
+	req, err := c.newRequest(ctx, method, path, encoded, contentType)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil && isUnknownAuthority(err) && c.CAFallback != nil && !c.fallbackUsed {
+		c.fallbackUsed = true
+		if ca, caErr := c.CAFallback(ctx); caErr == nil && c.trust(ca) == nil {
+			if req, err = c.newRequest(ctx, method, path, encoded, contentType); err != nil {
+				return nil, err
+			}
+			resp, err = c.HTTP.Do(req)
+		}
+	}
+	if err != nil {
+		if isUnknownAuthority(err) {
+			return nil, fmt.Errorf("requesting %s: %w; %s", path, err, caHint)
+		}
+		return nil, fmt.Errorf("requesting %s: %w", path, err)
+	}
+	return resp, nil
+}
+
 // request performs one call. A nil body means no body; contentType is set
 // for writes (application/json, or a patch media type).
 func (c *Client) request(ctx context.Context, method, path string, body any, contentType string, out any) error {
@@ -182,25 +210,9 @@ func (c *Client) request(ctx context.Context, method, path string, body any, con
 			return err
 		}
 	}
-	req, err := c.newRequest(ctx, method, path, encoded, contentType)
+	resp, err := c.send(ctx, method, path, encoded, contentType)
 	if err != nil {
 		return err
-	}
-	resp, err := c.HTTP.Do(req)
-	if err != nil && isUnknownAuthority(err) && c.CAFallback != nil && !c.fallbackUsed {
-		c.fallbackUsed = true
-		if ca, caErr := c.CAFallback(ctx); caErr == nil && c.trust(ca) == nil {
-			if req, err = c.newRequest(ctx, method, path, encoded, contentType); err != nil {
-				return err
-			}
-			resp, err = c.HTTP.Do(req)
-		}
-	}
-	if err != nil {
-		if isUnknownAuthority(err) {
-			return fmt.Errorf("requesting %s: %w; %s", path, err, caHint)
-		}
-		return fmt.Errorf("requesting %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

@@ -27,13 +27,9 @@ type RawResponse struct {
 
 // GetRaw fetches path and returns its status, headers and body.
 func (c *Client) GetRaw(ctx context.Context, path string) (*RawResponse, error) {
-	req, err := c.newRequest(ctx, http.MethodGet, path, nil, "")
+	resp, err := c.send(ctx, http.MethodGet, path, nil, "")
 	if err != nil {
 		return nil, err
-	}
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("requesting %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
