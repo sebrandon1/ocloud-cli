@@ -101,6 +101,12 @@ which login re-mints it, for example
 `o2 login` records the service account so the hint can name it; a token saved
 with `--token` has no expiry to report, so the hint only names `o2 login`.
 
+When a service has no ready pods, the OpenShift router answers 502/503 with its
+HTML "Application is not available" page. ocloud replaces that page with the
+service and the next step, for example
+`alarms server unavailable (503 from the router: no ready pods behind the route); check: ocloud hub info`.
+A JSON `ProblemDetails` body is still an API answer and is printed as before.
+
 `--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
 system does not know; there is no skip-verify option. Without `--o2-ca`, when
 the endpoint's certificate is not trusted, ocloud reads the router CA from the

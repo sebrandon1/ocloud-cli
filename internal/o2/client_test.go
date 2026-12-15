@@ -360,3 +360,77 @@ func otherCA(t *testing.T) string {
 	defer other.Close()
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Certificate().Raw}))
 }
+
+// A service with no ready pods answers through the router with an HTML page;
+// the error names the service instead of dumping the page.
+func TestRouterUnavailableError(t *testing.T) {
+	page := `<!doctype html><html><head><title>Application is not available</title></head><body>long page</body></html>`
+	mux := http.NewServeMux()
+	mux.HandleFunc(AlarmsPrefix("v1")+"/alarms", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(page))
+	})
+	mux.HandleFunc(InventoryPrefix+"/locations", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"detail":"still an API answer"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = c.Alarms(context.Background(), "v1")
+	if err == nil || !strings.Contains(err.Error(), "alarms server unavailable") ||
+		!strings.Contains(err.Error(), "503 from the router") || !strings.Contains(err.Error(), "ocloud hub info") {
+		t.Errorf("router page = %v", err)
+	}
+	if strings.Contains(err.Error(), "<html") {
+		t.Errorf("the router page was printed: %v", err)
+	}
+
+	// A JSON problem details body is an API answer and is kept.
+	if _, err := c.Locations(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "still an API answer") || strings.Contains(err.Error(), "from the router") {
+		t.Errorf("problem details = %v", err)
+	}
+}
+
+func TestServiceForPath(t *testing.T) {
+	for path, want := range map[string]string{
+		InventoryPrefix + "/locations":                      "resource server",
+		ClusterPrefix + "/nodeClusters":                     "cluster server",
+		ArtifactsPrefix + "/managedInfrastructureTemplates": "artifacts server",
+		ProvisioningPrefix + "/provisioningRequests":        "provisioning server",
+		AlarmsPrefix("v2") + "/alarms":                      "alarms server",
+		"/elsewhere":                                        "the O2 service",
+	} {
+		if got := serviceForPath(path); got != want {
+			t.Errorf("serviceForPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestRouterUnavailable(t *testing.T) {
+	cases := map[string]struct {
+		status      int
+		contentType string
+		body        string
+		want        bool
+	}{
+		"503 html":         {http.StatusServiceUnavailable, "text/html", "<html>", true},
+		"502 html":         {http.StatusBadGateway, "text/html", "<html>", true},
+		"503 without type": {http.StatusServiceUnavailable, "", "  <html>", true},
+		"503 problem json": {http.StatusServiceUnavailable, "application/problem+json", `{"detail":"x"}`, false},
+		"500 html":         {http.StatusInternalServerError, "text/html", "<html>", false},
+		"503 empty":        {http.StatusServiceUnavailable, "", "", false},
+	}
+	for name, tc := range cases {
+		if got := routerUnavailable(tc.status, tc.contentType, []byte(tc.body)); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}

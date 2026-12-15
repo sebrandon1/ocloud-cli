@@ -214,6 +214,9 @@ func (c *Client) request(ctx context.Context, method, path string, body any, con
 		}
 		return fmt.Errorf("%s: %w (%s)", path, ErrUnauthorized, resp.Status)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
+		if message := routerError(path, resp.StatusCode, resp.Header.Get("Content-Type"), responseBody); message != "" {
+			return errors.New(message)
+		}
 		return fmt.Errorf("%s answered %s: %s", path, resp.Status, strings.TrimSpace(string(responseBody)))
 	}
 	if out == nil || len(responseBody) == 0 {
@@ -344,4 +347,47 @@ func (c *Client) Locations(ctx context.Context) ([]Location, error) {
 	var out []Location
 	err := c.getList(ctx, InventoryPrefix+"/locations", "globalLocations", &out)
 	return out, err
+}
+
+// routerError is the one-line error for an OpenShift router page, or empty
+// when the answer is not one.
+func routerError(path string, status int, contentType string, body []byte) string {
+	if !routerUnavailable(status, contentType, body) {
+		return ""
+	}
+	return fmt.Sprintf("%s: %s unavailable (%d from the router: no ready pods behind the route); check: ocloud hub info",
+		path, serviceForPath(path), status)
+}
+
+// routerUnavailable reports whether the response is an OpenShift router page
+// for a service with no ready pods, rather than an API answer.
+func routerUnavailable(status int, contentType string, body []byte) bool {
+	if status != http.StatusBadGateway && status != http.StatusServiceUnavailable {
+		return false
+	}
+	return strings.Contains(contentType, "text/html") ||
+		strings.HasPrefix(strings.TrimSpace(string(body)), "<")
+}
+
+// serviceForPath names the O2 server an API path belongs to, for an error that
+// says which one is down.
+func serviceForPath(path string) string {
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	for _, service := range []struct {
+		root string
+		name string
+	}{
+		{InventoryRoot, "resource server"},
+		{ClusterRoot, "cluster server"},
+		{ArtifactsRoot, "artifacts server"},
+		{ProvisioningRoot, "provisioning server"},
+		{MonitoringRoot, "alarms server"},
+	} {
+		if strings.HasPrefix(path, service.root+"/") || path == service.root {
+			return service.name
+		}
+	}
+	return "the O2 service"
 }
