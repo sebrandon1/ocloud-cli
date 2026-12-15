@@ -46,6 +46,17 @@ var (
 func ListKinds() map[schema.GroupVersionResource]string {
 	return map[schema.GroupVersionResource]string{
 		GVRCSV:                   "ClusterServiceVersionList",
+		GVRCRD:                   "CustomResourceDefinitionList",
+		GVRClusterRole:           "ClusterRoleList",
+		GVRClusterRoleBinding:    "ClusterRoleBindingList",
+		GVRRole:                  "RoleList",
+		GVRRoleBinding:           "RoleBindingList",
+		GVRServiceAccount:        "ServiceAccountList",
+		GVRService:               "ServiceList",
+		GVRConfigMap:             "ConfigMapList",
+		GVRDeployment:            "DeploymentList",
+		GVRServiceMonitor:        "ServiceMonitorList",
+		GVRPrometheusRule:        "PrometheusRuleList",
 		GVRSubscription:          "SubscriptionList",
 		GVROperatorGroup:         "OperatorGroupList",
 		GVRInventory:             "InventoryList",
@@ -80,3 +91,20 @@ func ListKinds() map[schema.GroupVersionResource]string {
 		GVRKeycloakRealmImport:   "KeycloakRealmImportList",
 	}
 }
+
+// GVRCRD is the CustomResourceDefinition resource dev-deploy applies.
+var GVRCRD = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
+
+// Resources dev-deploy applies beside the CSV.
+var (
+	GVRClusterRole        = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"}
+	GVRClusterRoleBinding = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"}
+	GVRRole               = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "roles"}
+	GVRRoleBinding        = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"}
+	GVRServiceAccount     = schema.GroupVersionResource{Version: "v1", Resource: "serviceaccounts"}
+	GVRService            = schema.GroupVersionResource{Version: "v1", Resource: "services"}
+	GVRConfigMap          = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	GVRDeployment         = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	GVRServiceMonitor     = schema.GroupVersionResource{Group: "monitoring.coreos.com", Version: "v1", Resource: "servicemonitors"}
+	GVRPrometheusRule     = schema.GroupVersionResource{Group: "monitoring.coreos.com", Version: "v1", Resource: "prometheusrules"}
+)
