@@ -23,6 +23,10 @@ type TokenCache struct {
 	Endpoint  string    `json:"endpoint" yaml:"endpoint"`
 	Token     string    `json:"token" yaml:"token"`
 	ExpiresAt time.Time `json:"expiresAt,omitempty" yaml:"expiresAt,omitempty"`
+	// ServiceAccount is the namespace/name the token was minted for, so a
+	// rejected token can say which login to re-run. It is empty for a token
+	// saved with --token.
+	ServiceAccount string `json:"serviceAccount,omitempty" yaml:"serviceAccount,omitempty"`
 }
 
 // LoadTokenCache reads a cache file; a missing file is not an error.
@@ -44,6 +48,28 @@ func (c *TokenCache) TokenFor(endpoint string) string {
 		return ""
 	}
 	return c.Token
+}
+
+// UnauthorizedHint says whether the saved token has expired and which login
+// re-mints it, for appending to a rejected-token error. It is empty when the
+// cache holds no token.
+func (c *TokenCache) UnauthorizedHint(now time.Time) string {
+	if c.Token == "" {
+		return ""
+	}
+	renew := "run: ocloud o2 login"
+	if c.ServiceAccount != "" {
+		renew += " --service-account " + c.ServiceAccount
+	}
+	switch {
+	case c.ExpiresAt.IsZero():
+		return renew
+	case now.After(c.ExpiresAt):
+		return fmt.Sprintf("the saved token expired at %s; %s", c.ExpiresAt.UTC().Format(time.RFC3339), renew)
+	default:
+		return fmt.Sprintf("the saved token is valid until %s, so the rejection may be an audience or permission problem; %s",
+			c.ExpiresAt.UTC().Format(time.RFC3339), renew)
+	}
 }
 
 // SaveTokenCache writes the cache at mode 600, in a mode 700 directory.

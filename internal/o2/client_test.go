@@ -91,6 +91,22 @@ func TestInventoryGetters(t *testing.T) {
 	}
 }
 
+func TestClientUnauthorizedHint(t *testing.T) {
+	srv, _ := server(t)
+	c, _ := New(srv.URL, "t")
+	c.TokenHint = "the saved token expired at 2026-12-15T11:00:00Z; run: ocloud o2 login --service-account oran-o2ims/test-client"
+
+	err := c.getList(context.Background(), InventoryPrefix+"/subscriptions", "subscriptions", &[]any{})
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("401 = %v, want ErrUnauthorized", err)
+	}
+	for _, want := range []string{"expired at 2026-12-15T11:00:00Z", "run: ocloud o2 login --service-account oran-o2ims/test-client"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("401 = %v, want %q", err, want)
+		}
+	}
+}
+
 func TestClientErrors(t *testing.T) {
 	ctx := context.Background()
 	srv, _ := server(t)
