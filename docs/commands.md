@@ -66,6 +66,52 @@ The OperatorGroup has an empty spec, which OLM requires for this operator's
 AllNamespaces install mode. An existing OperatorGroup in the namespace that
 targets specific namespaces is refused rather than rewritten.
 
+### `ocloud hub dev-deploy`
+
+Runs a custom operator image on an installed hub without deleting the CRDs, so
+every ProvisioningRequest, template and inventory object survives. It replaces
+the installed ClusterServiceVersion: the installed name and labels are kept,
+the bundle's `spec.install`, `webhookdefinitions` and `relatedImages` are used,
+and the operator container's image and `IMAGE` env point at `--image` while the
+installed `POSTGRES_IMAGE` is kept, so the database pod is not restarted.
+
+```sh
+ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle --dry-run
+ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle
+ocloud hub dev-deploy --rollback --namespace oran-o2ims
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--image` | | operator image to run |
+| `--bundle` | | directory of the branch build's bundle manifests |
+| `--namespace` | detected | namespace of the installed CSV; required by `--rollback` |
+| `--backup-dir` | `~/.config/ocloud/dev-deploy-backup` | where the installed CSV and CRDs are saved |
+| `--dry-run` | `false` | server-side apply with `--dry-run`, writing nothing |
+| `--rollback` | `false` | restore the saved CSV and CRDs and remove the supplemental RBAC |
+| `--force` | `false` | proceed even when a Subscription manages the CSV |
+| `--no-wait` | `false` | do not wait for the CSV and the deployments |
+| `--timeout` | `10m` | how long to wait for the CSV and the deployments |
+| `--interval` | `5s` | how often to poll while waiting |
+
+The CRDs and the CSV are applied server-side, with `--dry-run` first. Applying
+a CRD that would stop serving a version the installed one serves, or move its
+storage version, is refused; so is a deployment whose immutable selector
+changes. The installed CSV and CRDs are saved under `--backup-dir` before
+anything is written.
+
+Replacing the CSV directly skips the InstallPlan, so OLM never creates the
+permission entries the new CSV adds and the CSV stalls in
+`RequirementsNotMet`. dev-deploy therefore grants the entries the installed CSV
+does not already cover with supplemental Roles and bindings labelled
+`ocloud-dev-deploy=<csv>`, waits for the CSV to succeed and the deployments to
+roll, and deletes those labelled objects on `--rollback`.
+
+This is not supported for production. A Subscription that manages the CSV is
+refused unless `--force`, because its next reconcile would revert the edit. An
+existing database also keeps its schema: a branch that edits baseline
+migrations needs a fresh database, which dev-deploy cannot do for you.
+
 ### `ocloud hub info`
 
 Reports the state of the O-Cloud Manager installation on the hub:
