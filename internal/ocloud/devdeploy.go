@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,7 +31,15 @@ import (
 const (
 	DevDeployLabel        = "ocloud-dev-deploy"
 	devDeployFieldManager = "ocloud-dev-deploy"
-	rbacAPIVersion        = "rbac.authorization.k8s.io/v1"
+	// DevDeployImageAnnotation marks a CSV dev-deploy wrote, with the image it
+	// runs, so a second dev-deploy keeps the backup of the release instead of
+	// overwriting it with the dev CSV.
+	DevDeployImageAnnotation = "ocloud-dev-deploy/image"
+	// olmCopiedFromLabel marks the copies OLM makes of a CSV in other namespaces.
+	olmCopiedFromLabel = "olm.copiedFrom"
+	// devBackupCSVFile is the file a backup keeps the installed CSV in.
+	devBackupCSVFile = "csv.json"
+	rbacAPIVersion   = "rbac.authorization.k8s.io/v1"
 )
 
 // DevDeployOptions configures DevDeploy.
@@ -150,11 +159,11 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 	if err != nil {
 		return nil, err
 	}
-	installed, namespace, err := findInstalledCSV(ctx, c, opts.Namespace, bundle.CSV.GetName())
+	installed, namespace, err := findInstalledCSV(ctx, c, opts.Namespace, bundle.CSV)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNoSubscriptionReplaces(ctx, c, namespace, bundle.CSV.GetName(), opts.Force); err != nil {
+	if err := checkNoSubscriptionReplaces(ctx, c, namespace, installed.GetName(), opts.Force); err != nil {
 		return nil, err
 	}
 
@@ -169,8 +178,9 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 		return results, err
 	}
 
+	others := inNamespace(bundle.Others, namespace)
 	if opts.DryRun {
-		for _, manifest := range append(updatedCRDs, patched) {
+		for _, manifest := range slices.Concat(updatedCRDs, []*unstructured.Unstructured{patched}, others) {
 			if err := serverSideApply(ctx, c, manifest, true); err != nil {
 				return results, err
 			}
@@ -180,10 +190,21 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 		return results, nil
 	}
 
-	dir, err := WriteDevBackup(opts.BackupDir, namespace, installed, updatedCRDs)
-	results = append(results, DevDeployResult{Step: "backup", Detail: dir})
-	if err != nil {
-		return results, err
+	if _, redeploy := installed.GetAnnotations()[DevDeployImageAnnotation]; redeploy {
+		// The installed CSV is already a dev deploy: the backup a rollback needs
+		// is the one the first dev-deploy wrote, so keep it.
+		dir := filepath.Join(opts.BackupDir, namespace)
+		if _, err := os.Stat(filepath.Join(dir, devBackupCSVFile)); err != nil {
+			return results, fmt.Errorf("%s is already a dev deploy and %s holds no backup of the release; "+
+				"point --backup-dir at the first dev-deploy's backup", installed.GetName(), dir)
+		}
+		results = append(results, DevDeployResult{Step: "backup", Detail: "kept " + dir})
+	} else {
+		dir, err := WriteDevBackup(opts.BackupDir, namespace, installed, updatedCRDs)
+		results = append(results, DevDeployResult{Step: "backup", Detail: dir})
+		if err != nil {
+			return results, err
+		}
 	}
 
 	// CRDs first: the new controllers need their new fields to exist.
@@ -208,7 +229,7 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 	}
 	results = append(results, DevDeployResult{Step: "csv", Detail: describe(patched)})
 
-	for _, obj := range bundle.Others {
+	for _, obj := range others {
 		if err := serverSideApply(ctx, c, obj, false); err != nil {
 			return results, err
 		}
@@ -264,9 +285,12 @@ func DefaultDevBackupDir() string {
 	return filepath.Join(home, ".config", "ocloud", "dev-deploy-backup")
 }
 
-// findInstalledCSV finds the CSV the bundle replaces, by package name.
-func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace, bundleName string) (*unstructured.Unstructured, string, error) {
-	base := csvBaseName(bundleName)
+// findInstalledCSV finds the CSV the bundle replaces: by package name first,
+// then by owning one of the bundle's CRDs. A product build installs the same
+// operator under another package name (o-cloud-manager.v5.0.0 for an
+// oran-o2ims.v5.1.0 bundle), so the name alone does not find it.
+func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace string, bundle *unstructured.Unstructured) (*unstructured.Unstructured, string, error) {
+	base := csvBaseName(bundle.GetName())
 	client := c.Dyn.Resource(kube.GVRCSV)
 	var list *unstructured.UnstructuredList
 	var err error
@@ -278,12 +302,42 @@ func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace, bundleNam
 	if err != nil {
 		return nil, "", fmt.Errorf("listing ClusterServiceVersions: %w", err)
 	}
+	// OLM copies an all-namespaces operator's CSV into every namespace; only
+	// the original in the operator's namespace is the one to replace.
+	var originals []*unstructured.Unstructured
 	for i := range list.Items {
-		if csvBaseName(list.Items[i].GetName()) == base {
-			return &list.Items[i], list.Items[i].GetNamespace(), nil
+		if _, copied := list.Items[i].GetLabels()[olmCopiedFromLabel]; !copied {
+			originals = append(originals, &list.Items[i])
+		}
+	}
+	for _, csv := range originals {
+		if csvBaseName(csv.GetName()) == base {
+			return csv, csv.GetNamespace(), nil
+		}
+	}
+	bundleCRDs := ownedCRDs(bundle)
+	for _, csv := range originals {
+		for name := range ownedCRDs(csv) {
+			if bundleCRDs[name] {
+				return csv, csv.GetNamespace(), nil
+			}
 		}
 	}
 	return nil, "", fmt.Errorf("no installed ClusterServiceVersion for %s; is O-Cloud Manager installed?", base)
+}
+
+// ownedCRDs is the set of CRD names a CSV declares it owns.
+func ownedCRDs(csv *unstructured.Unstructured) map[string]bool {
+	owned, _, _ := unstructured.NestedSlice(csv.Object, "spec", "customresourcedefinitions", "owned")
+	names := make(map[string]bool, len(owned))
+	for _, item := range owned {
+		if crd, ok := item.(map[string]any); ok {
+			if name, ok := crd["name"].(string); ok && name != "" {
+				names[name] = true
+			}
+		}
+	}
+	return names
 }
 
 // csvBaseName is the package part of a CSV name such as oran-o2ims.v5.0.0.
@@ -294,25 +348,30 @@ func csvBaseName(name string) string {
 	return name
 }
 
-// checkNoSubscriptionReplaces refuses when a Subscription would revert the CSV
-// edit on its next reconcile.
-func checkNoSubscriptionReplaces(ctx context.Context, c *kube.Clients, namespace, bundleName string, force bool) error {
+// checkNoSubscriptionReplaces refuses when a Subscription that manages the
+// installed CSV would revert the edit on its next reconcile. It matches the
+// Subscription by the CSV it installed, or by package name when the status is
+// not filled in yet.
+func checkNoSubscriptionReplaces(ctx context.Context, c *kube.Clients, namespace, installedName string, force bool) error {
 	if force {
 		return nil
 	}
-	base := csvBaseName(bundleName)
+	base := csvBaseName(installedName)
 	list, err := c.Dyn.Resource(kube.GVRSubscription).Namespace(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		// No subscriptions is the common dev case; a broken list is not fatal.
 		return nil
 	}
 	for i := range list.Items {
-		name, _, _ := unstructured.NestedString(list.Items[i].Object, "spec", "name")
-		if name != base {
+		sub := list.Items[i].Object
+		pkg, _, _ := unstructured.NestedString(sub, "spec", "name")
+		installedCSV, _, _ := unstructured.NestedString(sub, "status", "installedCSV")
+		currentCSV, _, _ := unstructured.NestedString(sub, "status", "currentCSV")
+		if pkg != base && installedCSV != installedName && currentCSV != installedName {
 			continue
 		}
 		return fmt.Errorf("subscription %s manages %s and would revert the CSV edit; delete it, or pass --force",
-			list.Items[i].GetName(), base)
+			list.Items[i].GetName(), installedName)
 	}
 	return nil
 }
@@ -385,6 +444,12 @@ func PatchDevCSV(installed, bundle *unstructured.Unstructured, image string) (*u
 	patched := &unstructured.Unstructured{Object: runtime.DeepCopyJSON(installed.Object)}
 	patched.SetName(installed.GetName())
 	patched.SetNamespace(installed.GetNamespace())
+	annotations := patched.GetAnnotations()
+	if annotations == nil {
+		annotations = map[string]string{}
+	}
+	annotations[DevDeployImageAnnotation] = image
+	patched.SetAnnotations(annotations)
 
 	bundleSpec, _, _ := unstructured.NestedMap(bundle.Object, "spec")
 	if bundleSpec == nil {
@@ -630,7 +695,7 @@ func WriteDevBackup(dir, namespace string, csv *unstructured.Unstructured, crds 
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return "", fmt.Errorf("creating %s: %w", target, err)
 	}
-	files := map[string]*unstructured.Unstructured{"csv.json": csv}
+	files := map[string]*unstructured.Unstructured{devBackupCSVFile: csv}
 	for _, crd := range crds {
 		files["crd-"+crd.GetName()+".json"] = crd
 	}
@@ -666,7 +731,7 @@ func ReadDevBackup(dir, namespace string) (*unstructured.Unstructured, []*unstru
 		}
 		obj := &unstructured.Unstructured{Object: raw}
 		switch {
-		case entry.Name() == "csv.json" || obj.GetKind() == "ClusterServiceVersion":
+		case entry.Name() == devBackupCSVFile || obj.GetKind() == "ClusterServiceVersion":
 			csv = obj
 		case obj.GetKind() == "CustomResourceDefinition":
 			crds = append(crds, obj)
@@ -733,17 +798,21 @@ func deleteDevDeployRBAC(ctx context.Context, c *kube.Clients, namespace, csvNam
 	return removed, nil
 }
 
-// serverSideApply applies obj with the dev-deploy field manager.
+// serverSideApply applies obj with the dev-deploy field manager, taking over
+// fields another manager applied (a kubectl apply --server-side of the same
+// CRD, or an earlier rollback): dev-deploy is meant to replace them, and the
+// CRD version check has already refused the unsafe changes.
 func serverSideApply(ctx context.Context, c *kube.Clients, obj *unstructured.Unstructured, dryRun bool) error {
 	gvr, ok := devGVR(obj)
 	if !ok {
 		return fmt.Errorf("no resource known for %s %s; refusing to apply it", obj.GetKind(), obj.GetName())
 	}
-	body, err := json.Marshal(obj.Object)
+	body, err := json.Marshal(applyBody(obj).Object)
 	if err != nil {
 		return err
 	}
-	opts := metav1.PatchOptions{FieldManager: devDeployFieldManager}
+	force := true
+	opts := metav1.PatchOptions{FieldManager: devDeployFieldManager, Force: &force}
 	if dryRun {
 		opts.DryRun = []string{metav1.DryRunAll}
 	}
@@ -751,6 +820,44 @@ func serverSideApply(ctx context.Context, c *kube.Clients, obj *unstructured.Uns
 		return fmt.Errorf("applying %s %s: %w", obj.GetKind(), obj.GetName(), err)
 	}
 	return nil
+}
+
+// applyBody is obj without the fields the server owns, which a server-side
+// apply rejects (managedFields) or must not send (status, resourceVersion).
+// Live objects carry them: the installed CSV dev-deploy patches, and the
+// CSV and CRDs a backup saved for rollback.
+func applyBody(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	body := obj.DeepCopy()
+	body.SetManagedFields(nil)
+	body.SetResourceVersion("")
+	body.SetUID("")
+	body.SetGeneration(0)
+	unstructured.RemoveNestedField(body.Object, "metadata", "creationTimestamp")
+	unstructured.RemoveNestedField(body.Object, "status")
+	return body
+}
+
+// clusterScopedKinds are the bundle kinds that take no namespace.
+var clusterScopedKinds = map[string]bool{
+	"ClusterRole":              true,
+	"ClusterRoleBinding":       true,
+	"Namespace":                true,
+	"CustomResourceDefinition": true,
+}
+
+// inNamespace places the namespaced manifests that name no namespace in the
+// operator's namespace, as OLM does when it installs a bundle. A manifest
+// that names one keeps it.
+func inNamespace(objs []*unstructured.Unstructured, namespace string) []*unstructured.Unstructured {
+	out := make([]*unstructured.Unstructured, 0, len(objs))
+	for _, obj := range objs {
+		if obj.GetNamespace() == "" && !clusterScopedKinds[obj.GetKind()] {
+			obj = obj.DeepCopy()
+			obj.SetNamespace(namespace)
+		}
+		out = append(out, obj)
+	}
+	return out
 }
 
 // devGVR maps the kinds a bundle carries to their resource.

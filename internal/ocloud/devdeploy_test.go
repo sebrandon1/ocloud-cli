@@ -33,6 +33,9 @@ metadata:
     olm.operatorgroup: oran-o2ims
 spec:
   version: 5.0.0
+  customresourcedefinitions:
+    owned:
+    - name: inventories.ocloud.openshift.io
   install:
     spec:
       deployments:
@@ -67,6 +70,9 @@ metadata:
 spec:
   version: 5.1.0
   replaces: oran-o2ims.v5.0.0
+  customresourcedefinitions:
+    owned:
+    - name: inventories.ocloud.openshift.io
   install:
     spec:
       deployments:
@@ -981,6 +987,266 @@ func TestDeleteDevDeployRBACRoleErrors(t *testing.T) {
 		})
 		if _, err := deleteDevDeployRBAC(context.Background(), c, "oran-o2ims", "oran-o2ims.v5.0.0"); err == nil {
 			t.Errorf("%s failure: expected an error", verb)
+		}
+	}
+}
+
+// productCSV is the installed CSV renamed the way a product build names it.
+func productCSV(t *testing.T) *unstructured.Unstructured {
+	t.Helper()
+	return mustParse(t, strings.Replace(installedCSVYAML, "name: oran-o2ims.v5.0.0", "name: o-cloud-manager.v5.0.0", 1))
+}
+
+func TestFindInstalledCSVProductName(t *testing.T) {
+	bundle := mustParse(t, bundleCSVYAML)
+	other := mustParse(t, `apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: openshift-gitops-operator.v1.13.3
+  namespace: oran-o2ims
+spec:
+  customresourcedefinitions:
+    owned:
+    - name: applications.argoproj.io
+`)
+	c := kubetest.Clients(nil, other, productCSV(t))
+	got, ns, err := findInstalledCSV(context.Background(), c, "", bundle)
+	if err != nil {
+		t.Fatalf("findInstalledCSV: %v", err)
+	}
+	if got.GetName() != "o-cloud-manager.v5.0.0" || ns != "oran-o2ims" {
+		t.Errorf("found %s in %s, want o-cloud-manager.v5.0.0 in oran-o2ims", got.GetName(), ns)
+	}
+
+	// The package-name match wins over a CSV that merely shares a CRD.
+	named := mustParse(t, installedCSVYAML)
+	got, _, err = findInstalledCSV(context.Background(), kubetest.Clients(nil, productCSV(t), named), "", bundle)
+	if err != nil || got.GetName() != "oran-o2ims.v5.0.0" {
+		t.Errorf("with both installed, found %v (%v), want oran-o2ims.v5.0.0", got.GetName(), err)
+	}
+
+	// An unrelated operator that shares no CRD is not mistaken for it.
+	if _, _, err := findInstalledCSV(context.Background(), kubetest.Clients(nil, other), "", bundle); err == nil ||
+		!strings.Contains(err.Error(), "no installed ClusterServiceVersion") {
+		t.Errorf("unrelated CSV = %v", err)
+	}
+}
+
+func TestSubscriptionGuardProductName(t *testing.T) {
+	sub := mustParse(t, `apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: o-cloud-manager
+  namespace: oran-o2ims
+spec:
+  name: o-cloud-manager
+status:
+  installedCSV: o-cloud-manager.v5.0.0
+`)
+	c := kubetest.Clients(nil, sub)
+	err := checkNoSubscriptionReplaces(context.Background(), c, "oran-o2ims", "o-cloud-manager.v5.0.0", false)
+	if err == nil || !strings.Contains(err.Error(), "subscription o-cloud-manager manages o-cloud-manager.v5.0.0") {
+		t.Errorf("product subscription guard = %v", err)
+	}
+	if err := checkNoSubscriptionReplaces(context.Background(), c, "oran-o2ims", "o-cloud-manager.v5.0.0", true); err != nil {
+		t.Errorf("--force = %v", err)
+	}
+	if err := checkNoSubscriptionReplaces(context.Background(), c, "oran-o2ims", "other.v1.0.0", false); err != nil {
+		t.Errorf("unrelated subscription = %v", err)
+	}
+
+	// Mid-upgrade, only currentCSV names the CSV, and the package differs.
+	upgrading := mustParse(t, `apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: renamed
+  namespace: oran-o2ims
+spec:
+  name: some-other-package
+status:
+  currentCSV: o-cloud-manager.v5.0.0
+`)
+	err = checkNoSubscriptionReplaces(context.Background(), kubetest.Clients(nil, upgrading), "oran-o2ims", "o-cloud-manager.v5.0.0", false)
+	if err == nil || !strings.Contains(err.Error(), "subscription renamed") {
+		t.Errorf("currentCSV match = %v", err)
+	}
+}
+
+func TestServerSideApplyForcesConflicts(t *testing.T) {
+	c := devCluster(t)
+	if err := serverSideApply(context.Background(), c, mustParse(t, crdYAML), true); err != nil {
+		t.Fatalf("serverSideApply: %v", err)
+	}
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	for _, action := range d.Actions() {
+		patch, ok := action.(k8stesting.PatchActionImpl)
+		if !ok {
+			continue
+		}
+		force := patch.PatchOptions.Force
+		if force == nil || !*force || patch.PatchOptions.FieldManager != devDeployFieldManager {
+			t.Errorf("patch options = %+v, want forced apply as %s", patch.PatchOptions, devDeployFieldManager)
+		}
+		return
+	}
+	t.Fatal("no patch action recorded")
+}
+
+func TestFindInstalledCSVSkipsOLMCopies(t *testing.T) {
+	bundle := mustParse(t, bundleCSVYAML)
+	copied := productCSV(t)
+	copied.SetNamespace("assisted-installer")
+	copied.SetLabels(map[string]string{olmCopiedFromLabel: "oran-o2ims"})
+	c := kubetest.Clients(nil, copied, productCSV(t))
+	got, ns, err := findInstalledCSV(context.Background(), c, "", bundle)
+	if err != nil {
+		t.Fatalf("findInstalledCSV: %v", err)
+	}
+	if ns != "oran-o2ims" {
+		t.Errorf("found %s in %s, want the original in oran-o2ims", got.GetName(), ns)
+	}
+	if _, _, err := findInstalledCSV(context.Background(), kubetest.Clients(nil, copied), "", bundle); err == nil {
+		t.Error("a copy alone was taken for the installed CSV")
+	}
+}
+
+func TestApplyBodyDropsServerFields(t *testing.T) {
+	live := mustParse(t, installedCSVYAML)
+	live.SetManagedFields([]metav1.ManagedFieldsEntry{{Manager: "olm", Operation: metav1.ManagedFieldsOperationUpdate}})
+	live.SetResourceVersion("42")
+	live.SetUID("uid-1")
+	live.SetGeneration(3)
+	live.SetCreationTimestamp(metav1.Now())
+	_ = unstructured.SetNestedField(live.Object, "Succeeded", "status", "phase")
+
+	body := applyBody(live)
+	if body.GetManagedFields() != nil || body.GetResourceVersion() != "" || body.GetUID() != "" ||
+		body.GetGeneration() != 0 {
+		t.Errorf("server metadata kept: %+v", body.Object["metadata"])
+	}
+	if _, found, _ := unstructured.NestedFieldNoCopy(body.Object, "metadata", "creationTimestamp"); found {
+		t.Error("creationTimestamp kept")
+	}
+	if _, found, _ := unstructured.NestedFieldNoCopy(body.Object, "status"); found {
+		t.Error("status kept")
+	}
+	if body.GetLabels()["olm.operatorgroup"] != "oran-o2ims" || body.GetName() != live.GetName() {
+		t.Error("identity or labels lost")
+	}
+	if live.GetResourceVersion() != "42" {
+		t.Error("applyBody changed its input")
+	}
+}
+
+func TestPatchDevCSVMarksTheImage(t *testing.T) {
+	patched, err := PatchDevCSV(mustParse(t, installedCSVYAML), mustParse(t, bundleCSVYAML), "quay.io/me/oran-o2ims:dev")
+	if err != nil {
+		t.Fatalf("PatchDevCSV: %v", err)
+	}
+	if got := patched.GetAnnotations()[DevDeployImageAnnotation]; got != "quay.io/me/oran-o2ims:dev" {
+		t.Errorf("%s = %q", DevDeployImageAnnotation, got)
+	}
+}
+
+func TestDevDeployKeepsReleaseBackup(t *testing.T) {
+	installed := mustParse(t, installedCSVYAML)
+	installed.SetAnnotations(map[string]string{DevDeployImageAnnotation: "quay.io/me/oran-o2ims:old"})
+	c := devCluster(t)
+	if err := c.Dyn.(*dynfake.FakeDynamicClient).Tracker().Update(kube.GVRCSV, installed, "oran-o2ims"); err != nil {
+		t.Fatal(err)
+	}
+	bundleDir := writeBundle(t, bundleCSVYAML)
+	opts := DevDeployOptions{Image: "quay.io/me/oran-o2ims:dev", BundleDir: bundleDir, NoWait: true, Force: true}
+
+	// No backup of the release to keep: refuse rather than save the dev CSV.
+	opts.BackupDir = t.TempDir()
+	if _, err := DevDeploy(context.Background(), c, opts); err == nil || !strings.Contains(err.Error(), "already a dev deploy") {
+		t.Fatalf("redeploy without backup = %v", err)
+	}
+
+	// The first dev-deploy's backup is kept as it is.
+	release := mustParse(t, installedCSVYAML)
+	if _, err := WriteDevBackup(opts.BackupDir, "oran-o2ims", release, nil); err != nil {
+		t.Fatal(err)
+	}
+	results, err := DevDeploy(context.Background(), c, opts)
+	if err != nil {
+		t.Fatalf("redeploy: %v", err)
+	}
+	if results[0].Step != "backup" || !strings.HasPrefix(results[0].Detail, "kept ") {
+		t.Errorf("backup step = %+v", results[0])
+	}
+	saved, _, err := ReadDevBackup(opts.BackupDir, "oran-o2ims")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, marked := saved.GetAnnotations()[DevDeployImageAnnotation]; marked {
+		t.Error("the release backup was overwritten with the dev CSV")
+	}
+}
+
+func TestDevDeployNamespacesBundleManifests(t *testing.T) {
+	monitor := mustParse(t, strings.Replace(serviceMonitorYAML, "  namespace: oran-o2ims\n", "", 1))
+	if monitor.GetNamespace() != "" {
+		t.Fatal("fixture still names a namespace")
+	}
+	out := inNamespace([]*unstructured.Unstructured{monitor, mustParse(t, `apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: oran-o2ims-dev-1
+`)}, "oran-o2ims")
+	if out[0].GetNamespace() != "oran-o2ims" {
+		t.Errorf("ServiceMonitor namespace = %q", out[0].GetNamespace())
+	}
+	if out[1].GetNamespace() != "" {
+		t.Errorf("ClusterRole namespace = %q", out[1].GetNamespace())
+	}
+	if monitor.GetNamespace() != "" {
+		t.Error("inNamespace changed its input")
+	}
+
+	// The dry run applies the bundle's other manifests too.
+	bundleDir := writeBundle(t, bundleCSVYAML, serviceMonitorYAML)
+	results, err := DevDeploy(context.Background(), devCluster(t), DevDeployOptions{
+		Image: "quay.io/me/oran-o2ims:dev", BundleDir: bundleDir, NoWait: true, Force: true, DryRun: true,
+	})
+	if err != nil {
+		t.Fatalf("dry run: %v", err)
+	}
+	found := false
+	for _, r := range results {
+		if strings.Contains(r.Detail, "ServiceMonitor oran-o2ims/o2") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("dry run skipped the bundle's ServiceMonitor: %+v", results)
+	}
+}
+
+// A backup that cannot be written stops dev-deploy before anything is applied.
+func TestDevDeployStopsWhenBackupFails(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := devCluster(t)
+	results, err := DevDeploy(context.Background(), c, DevDeployOptions{
+		Image: "quay.io/me/oran-o2ims:dev", BundleDir: writeBundle(t, bundleCSVYAML, crdYAML),
+		BackupDir: blocker, NoWait: true, Force: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "creating") {
+		t.Fatalf("backup failure = %v", err)
+	}
+	if len(results) != 1 || results[0].Step != "backup" {
+		t.Errorf("results = %+v, want only the failed backup step", results)
+	}
+	for _, action := range c.Dyn.(*dynfake.FakeDynamicClient).Actions() {
+		if action.GetVerb() == "patch" {
+			t.Errorf("applied %s after the backup failed", action.GetResource().Resource)
 		}
 	}
 }
