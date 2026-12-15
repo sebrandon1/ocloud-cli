@@ -105,6 +105,7 @@ var Profiles = map[string]Profile{
 	// what ocloud renders differs from what the hub takes.
 	"5.0": {
 		Release:               "5.0",
+		Verified:              true,
 		ResourcePoolLabel:     LabelResourcePool,
 		BootInterfaceLabel:    LabelBootInterface,
 		InventoryGroup:        inventoryGroup,
