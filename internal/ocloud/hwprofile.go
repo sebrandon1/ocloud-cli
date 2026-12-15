@@ -264,6 +264,9 @@ func DeleteHardwareProfile(ctx context.Context, c *kube.Clients, name string, dr
 	if err != nil {
 		return nil, err
 	}
+	// name may be NAMESPACE/NAME; ClusterTemplates and AllocatedNodes
+	// reference the profile by its bare name.
+	name = profile.GetName()
 	res := Result{Kind: hardwareProfileKind, Name: name, Namespace: profile.GetNamespace()}
 	users, err := HardwareProfileUsage(ctx, c, name)
 	if err != nil {

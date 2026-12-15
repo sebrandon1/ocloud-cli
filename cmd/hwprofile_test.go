@@ -86,6 +86,11 @@ func TestHardwareProfileShow(t *testing.T) {
 	if !strings.Contains(out, "HardwareProfile in-use") || !strings.Contains(out, "AllocatedNode node-a") {
 		t.Errorf("show:\n%s", out)
 	}
+	// NAMESPACE/NAME reports the same users as the bare name.
+	out = mustRun(t, "hwprofile", "show", "oran-o2ims/in-use")
+	if !strings.Contains(out, "AllocatedNode node-a") {
+		t.Errorf("qualified show:\n%s", out)
+	}
 	out = mustRun(t, "hwprofile", "show", "rich")
 	if !strings.Contains(out, "nic firmware:  22.36") || !strings.Contains(out, "firmware images: img-a") ||
 		!strings.Contains(out, "SysProfile = Custom") {
@@ -161,6 +166,10 @@ func TestHardwareProfileDelete(t *testing.T) {
 	}
 	if _, err := run(t, "hwprofile", "delete", "in-use", "--confirm"); err == nil || !strings.Contains(err.Error(), "still used by") {
 		t.Errorf("in use: %v", err)
+	}
+	// The refusal must also fire for a NAMESPACE/NAME reference.
+	if _, err := run(t, "hwprofile", "delete", "oran-o2ims/in-use", "--confirm"); err == nil || !strings.Contains(err.Error(), "still used by") {
+		t.Errorf("in use, qualified: %v", err)
 	}
 	if out := mustRun(t, "hwprofile", "delete", "example-sno", "--confirm"); !strings.Contains(out, "deleted") {
 		t.Errorf("delete:\n%s", out)

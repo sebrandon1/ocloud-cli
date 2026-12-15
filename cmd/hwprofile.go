@@ -91,7 +91,7 @@ unchanged.`,
 				return yamlx.Print(cmd.OutOrStdout(), manifest.Object)
 			}
 			info := ocloud.ReportHardwareProfile(profile)
-			users, err := ocloud.HardwareProfileUsage(ctx, clients, args[0])
+			users, err := ocloud.HardwareProfileUsage(ctx, clients, profile.GetName())
 			if err != nil {
 				return err
 			}

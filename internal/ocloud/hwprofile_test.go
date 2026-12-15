@@ -231,6 +231,10 @@ func TestDeleteHardwareProfile(t *testing.T) {
 	if res, err := DeleteHardwareProfile(ctx, c, "p1", true); err != nil || res[0].Action != "would delete" {
 		t.Errorf("dry run: %+v, %v", res, err)
 	}
+	// A NAMESPACE/NAME reference resolves to the same profile.
+	if res, err := DeleteHardwareProfile(ctx, c, "oran-o2ims/p1", true); err != nil || res[0].Action != "would delete" {
+		t.Errorf("qualified dry run: %+v, %v", res, err)
+	}
 	if _, err := DeleteHardwareProfile(ctx, c, "absent", false); err == nil {
 		t.Error("absent: expected an error")
 	}
@@ -239,6 +243,10 @@ func TestDeleteHardwareProfile(t *testing.T) {
 	}, hwProfileObj("p1"), clusterTemplateForProfiles("ci"))
 	if _, err := DeleteHardwareProfile(ctx, used, "p1", false); err == nil || !strings.Contains(err.Error(), "still used by") {
 		t.Errorf("used: %v", err)
+	}
+	// The in-use check must also fire for a NAMESPACE/NAME reference.
+	if _, err := DeleteHardwareProfile(ctx, used, "oran-o2ims/p1", false); err == nil || !strings.Contains(err.Error(), "still used by") {
+		t.Errorf("used, qualified: %v", err)
 	}
 	broken := kubetest.Clients(nil, hwProfileObj("p4"))
 	breakList(t, broken, "clustertemplates")
