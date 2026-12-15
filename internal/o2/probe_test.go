@@ -1,0 +1,44 @@
+package o2
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestProbeAPIVersions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == InventoryRoot+"/api_versions" {
+			w.Header().Set("Version", "v2")
+			_, _ = w.Write([]byte(`{"uriPrefix":"/O2ims_infrastructureInventory/v2","apiVersions":["v2"]}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"detail":"nope"}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := c.ProbeAPIVersions(context.Background(), InventoryRoot)
+	if !got.OK() || got.Status != http.StatusOK || got.VersionHeader != "v2" ||
+		got.URIPrefix != "/O2ims_infrastructureInventory/v2" || len(got.Versions) != 1 || got.Versions[0] != "v2" {
+		t.Errorf("probe = %+v", got)
+	}
+
+	unauthorized := c.ProbeAPIVersions(context.Background(), ClusterRoot)
+	if unauthorized.OK() || unauthorized.Status != http.StatusUnauthorized ||
+		!strings.Contains(unauthorized.Error, "HTTP 401") {
+		t.Errorf("unauthorized probe = %+v", unauthorized)
+	}
+
+	// A connection failure is part of the report, not an error to check.
+	srv.Close()
+	if probe := c.ProbeAPIVersions(context.Background(), InventoryRoot); probe.OK() || probe.Error == "" {
+		t.Errorf("closed server = %+v", probe)
+	}
+}
