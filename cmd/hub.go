@@ -20,7 +20,7 @@ func newHubCommand(opts *options) *cobra.Command {
 	}
 	cmd.AddCommand(newHubInfoCommand(opts), newHubDoctorCommand(opts), newHubCACommand(opts),
 		newHubInventoryCommand(opts), newHubImagesCommand(opts), newHubInstallCommand(opts),
-		newHubDevDeployCommand(opts))
+		newHubDevDeployCommand(opts), newHubLogsCommand(opts))
 	return cmd
 }
 

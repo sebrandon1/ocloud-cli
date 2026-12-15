@@ -81,7 +81,8 @@ and the operator container's image and `IMAGE` env point at `--image` while the
 installed `POSTGRES_IMAGE` is kept, so the database pod is not restarted.
 
 ```sh
-ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle --dry-run
+ocloud hub dev-deploy --status
+ocloud hub dev-deploy --repo ~/src/oran-o2ims --image quay.io/me/oran-o2ims:dev --build --smoke --rollback-on-fail
 ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle
 ocloud hub dev-deploy --rollback --namespace oran-o2ims
 ```
@@ -90,6 +91,13 @@ ocloud hub dev-deploy --rollback --namespace oran-o2ims
 |------|---------|-------------|
 | `--image` | | operator image to run |
 | `--bundle` | | directory of the branch build's bundle manifests |
+| `--repo` | | an oran-o2ims checkout to build the bundle from with `make bundle`; not with `--bundle` |
+| `--build` | `false` | with `--repo`, also run `docker-build` and `docker-push` for `--image` |
+| `--commit` | | commit recorded on the CSV as the build's identity (default: from `--repo`) |
+| `--branch` | | branch recorded on the CSV as the build's identity (default: from `--repo`) |
+| `--status` | `false` | report what the hub runs and exit, changing nothing |
+| `--smoke` | `false` | run the `ocloud o2 smoke` checks after the rollout |
+| `--rollback-on-fail` | `false` | restore the release when the rollout or `--smoke` fails |
 | `--namespace` | detected | namespace of the installed CSV; required by `--rollback` |
 | `--backup-dir` | `~/.config/ocloud/dev-deploy-backup` | where the installed CSV and CRDs are saved |
 | `--dry-run` | `false` | server-side apply with `--dry-run`, writing nothing |
@@ -98,6 +106,33 @@ ocloud hub dev-deploy --rollback --namespace oran-o2ims
 | `--no-wait` | `false` | do not wait for the CSV and the deployments |
 | `--timeout` | `10m` | how long to wait for the CSV and the deployments |
 | `--interval` | `5s` | how often to poll while waiting |
+
+`--repo` turns a branch checkout into a running build in one command: it runs
+`make bundle`, deploys `<repo>/bundle`, and records the checkout's commit and
+branch on the CSV. `--build` also runs `make IMAGE_TAG_BASE=<repo of --image>
+VERSION=<tag> docker-build docker-push` first. The recorded identity, plus the
+digest the pods resolved the tag to after rollout, is what `--status` prints:
+
+```text
+FIELD          VALUE
+csv            oran-o2ims.v5.1.0
+namespace      oran-o2ims
+build          dev build
+image          quay.io/me/oran-o2ims:dev
+digest         sha256:9f2c…
+running digest sha256:9f2c…
+branch         CNF-30141-performance-catalog-scope-thanos
+commit         a1b2c3d4
+deployed       2026-12-15T18:20:31Z
+pods           7/7 ready
+backup         ~/.config/ocloud/dev-deploy-backup/oran-o2ims (release backup saved)
+```
+
+`--status` warns when a dev build records no commit or digest, and when the
+running pods' digest differs from the recorded one — a moved tag or an
+incomplete rollout. `--smoke` needs a token from `ocloud o2 login`, since it
+probes the O2 endpoints; with `--rollback-on-fail` a failed rollout or smoke
+check restores the release and removes the supplemental RBAC.
 
 The installed CSV is found by the bundle's package name or, for a product
 build installed under another name (`o-cloud-manager.v5.0.0` for an
@@ -128,6 +163,34 @@ This is not supported for production. A Subscription that manages the CSV is
 refused unless `--force`, because its next reconcile would revert the edit. An
 existing database also keeps its schema: a branch that edits baseline
 migrations needs a fresh database, which dev-deploy cannot do for you.
+
+### `ocloud hub logs`
+
+Reads the O-Cloud Manager pods' logs in one place, without finding the right
+pod and container with `oc` first. Each line is prefixed `pod/container`.
+`COMPONENT` is a short name — `controller`, `hardware`, `alarms`, `artifacts`,
+`cluster`, `provisioning`, `resource` — or any part of a pod name or its `app`
+label; without one, every pod in the namespace is read. `--list` shows what
+the hub runs.
+
+```sh
+ocloud hub logs --list
+ocloud hub logs controller --since 15m
+ocloud hub logs controller --follow --grep error
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--namespace` | context's | namespace of the O-Cloud Manager pods |
+| `--since` | `15m` | how far back to read |
+| `--tail` | `200` | lines to keep from the end of each container's log |
+| `--grep` | | keep only lines that contain this text |
+| `--list` | `false` | list the components this hub runs and exit |
+| `--previous` | `false` | read the previous container instance, after a restart |
+| `--follow` | `false` | stream new lines until Ctrl-C |
+
+`-o json|yaml` prints the records instead of prefixed lines; `--follow` with
+`-o` is refused, since a stream is plain lines.
 
 ### `ocloud hub info`
 

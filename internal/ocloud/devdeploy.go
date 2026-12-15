@@ -35,12 +35,29 @@ const (
 	// runs, so a second dev-deploy keeps the backup of the release instead of
 	// overwriting it with the dev CSV.
 	DevDeployImageAnnotation = "ocloud-dev-deploy/image"
+	// DevDeployCommitAnnotation, DevDeployBranchAnnotation and
+	// DevDeployDeployedAnnotation record which build is running, so a later
+	// --status can say more than "some dev image".
+	DevDeployCommitAnnotation   = "ocloud-dev-deploy/commit"
+	DevDeployBranchAnnotation   = "ocloud-dev-deploy/branch"
+	DevDeployDeployedAnnotation = "ocloud-dev-deploy/deployed-at"
+	// DevDeployDigestAnnotation is the digest the running pods resolved the
+	// image tag to, recorded after a successful rollout.
+	DevDeployDigestAnnotation = "ocloud-dev-deploy/image-digest"
 	// olmCopiedFromLabel marks the copies OLM makes of a CSV in other namespaces.
 	olmCopiedFromLabel = "olm.copiedFrom"
 	// devBackupCSVFile is the file a backup keeps the installed CSV in.
 	devBackupCSVFile = "csv.json"
 	rbacAPIVersion   = "rbac.authorization.k8s.io/v1"
 )
+
+// DevBuildInfo is the branch build a dev deploy runs: the image and, when
+// known, the commit and branch it was built from.
+type DevBuildInfo struct {
+	Image  string
+	Commit string
+	Branch string
+}
 
 // DevDeployOptions configures DevDeploy.
 type DevDeployOptions struct {
@@ -52,15 +69,24 @@ type DevDeployOptions struct {
 	BundleDir string
 	// BackupDir is where the installed CSV and CRDs are saved for rollback.
 	BackupDir string
+	// Commit and Branch identify the build, recorded on the CSV.
+	Commit string
+	Branch string
 	// DryRun applies everything server-side with --dry-run and writes nothing.
 	DryRun bool
 	// Force allows the CSV swap while a Subscription manages it.
 	Force bool
 	// NoWait skips waiting for the CSV and the deployments.
-	NoWait   bool
-	Timeout  time.Duration
-	Interval time.Duration
-	Log      func(line string)
+	NoWait bool
+	// Verify, when set, runs after a successful rollout. A failure is treated
+	// as a deploy failure, so --rollback-on-fail restores the release.
+	Verify func(ctx context.Context) error
+	// RollbackOnFail restores the release when a failure happens after the
+	// release backup was written.
+	RollbackOnFail bool
+	Timeout        time.Duration
+	Interval       time.Duration
+	Log            func(line string)
 }
 
 // DevDeployResult is one step of a dev deployment.
@@ -173,7 +199,9 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 	if err != nil {
 		return results, err
 	}
-	patched, err := PatchDevCSV(installed, bundle.CSV, opts.Image)
+	patched, err := PatchDevCSV(installed, bundle.CSV, DevBuildInfo{
+		Image: opts.Image, Commit: opts.Commit, Branch: opts.Branch,
+	})
 	if err != nil {
 		return results, err
 	}
@@ -207,50 +235,151 @@ func DevDeploy(ctx context.Context, c *kube.Clients, opts DevDeployOptions) ([]D
 		}
 	}
 
-	// CRDs first: the new controllers need their new fields to exist.
-	for _, manifest := range updatedCRDs {
-		if err := serverSideApply(ctx, c, manifest, false); err != nil {
-			return results, err
+	// Everything from here writes to the hub. A failure after the release
+	// backup exists can be undone with --rollback-on-fail.
+	applyErr := func() error {
+		// CRDs first: the new controllers need their new fields to exist.
+		for _, manifest := range updatedCRDs {
+			if err := serverSideApply(ctx, c, manifest, false); err != nil {
+				return err
+			}
+			results = append(results, DevDeployResult{Step: "crd", Detail: describe(manifest)})
 		}
-		results = append(results, DevDeployResult{Step: "crd", Detail: describe(manifest)})
-	}
 
-	// The permissions the new CSV adds, so OLM's requirement check passes
-	// without an InstallPlan.
-	for _, obj := range SupplementalRBAC(patched, installed, namespace) {
-		if err := serverSideApply(ctx, c, obj, false); err != nil {
-			return results, err
+		// The permissions the new CSV adds, so OLM's requirement check passes
+		// without an InstallPlan.
+		for _, obj := range SupplementalRBAC(patched, installed, namespace) {
+			if err := serverSideApply(ctx, c, obj, false); err != nil {
+				return err
+			}
+			results = append(results, DevDeployResult{Step: "rbac", Detail: describe(obj)})
 		}
-		results = append(results, DevDeployResult{Step: "rbac", Detail: describe(obj)})
-	}
 
-	if err := serverSideApply(ctx, c, patched, false); err != nil {
-		return results, err
-	}
-	results = append(results, DevDeployResult{Step: "csv", Detail: describe(patched)})
-
-	for _, obj := range others {
-		if err := serverSideApply(ctx, c, obj, false); err != nil {
-			return results, err
+		if err := serverSideApply(ctx, c, patched, false); err != nil {
+			return err
 		}
-		results = append(results, DevDeployResult{Step: "manifest", Detail: describe(obj)})
-	}
+		results = append(results, DevDeployResult{Step: "csv", Detail: describe(patched)})
 
-	// A pre-GA branch that edits its baseline migrations keeps the existing
-	// database schema; say so rather than let it be a mystery.
-	results = append(results, DevDeployResult{Step: "database",
-		Detail: "an existing database keeps its schema; a branch that edits baseline migrations needs a fresh one"})
+		for _, obj := range others {
+			if err := serverSideApply(ctx, c, obj, false); err != nil {
+				return err
+			}
+			results = append(results, DevDeployResult{Step: "manifest", Detail: describe(obj)})
+		}
 
-	if opts.NoWait {
+		// A pre-GA branch that edits its baseline migrations keeps the existing
+		// database schema; say so rather than let it be a mystery.
+		results = append(results, DevDeployResult{Step: "database",
+			Detail: "an existing database keeps its schema; a branch that edits baseline migrations needs a fresh one"})
+
+		if opts.NoWait {
+			return nil
+		}
+		if err := waitForCSV(ctx, c, namespace, patched.GetName(), opts); err != nil {
+			return err
+		}
+		results = append(results, DevDeployResult{Step: "csv", Detail: patched.GetName() + " Succeeded"})
+		rolled, err := waitForDevDeployments(ctx, c, namespace, patched, opts)
+		results = append(results, rolled...)
+		if err != nil {
+			return err
+		}
+		recordDevImageDigest(ctx, c, namespace, patched, opts)
+		if opts.Verify == nil {
+			return nil
+		}
+		if err := opts.Verify(ctx); err != nil {
+			return fmt.Errorf("verification failed: %w", err)
+		}
+		results = append(results, DevDeployResult{Step: "verify", Detail: "passed"})
+		return nil
+	}()
+	if applyErr == nil {
 		return results, nil
 	}
-	if err := waitForCSV(ctx, c, namespace, patched.GetName(), opts); err != nil {
-		return results, err
+
+	if !opts.RollbackOnFail {
+		return results, applyErr
 	}
-	results = append(results, DevDeployResult{Step: "csv", Detail: patched.GetName() + " Succeeded"})
-	rolled, err := waitForDevDeployments(ctx, c, namespace, patched, opts)
-	results = append(results, rolled...)
-	return results, err
+	restored, rollbackErr := DevRollback(ctx, c, opts.BackupDir, namespace, false)
+	results = append(results, restored...)
+	if rollbackErr != nil {
+		return results, fmt.Errorf("%w; rollback also failed: %w", applyErr, rollbackErr)
+	}
+	results = append(results, DevDeployResult{Step: "rollback", Detail: "restored the release"})
+	return results, applyErr
+}
+
+// recordDevImageDigest writes the digest the running pods resolved the image
+// tag to, so --status can tell a stale tag from a fresh rollout. It is best
+// effort: a failure is logged, not returned.
+func recordDevImageDigest(ctx context.Context, c *kube.Clients, namespace string, csv *unstructured.Unstructured, opts DevDeployOptions) {
+	digest := runningImageDigest(ctx, c, namespace, csv)
+	if digest == "" {
+		opts.logf("could not read the running image digest; --status will show no digest")
+		return
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{
+		DevDeployDigestAnnotation:   digest,
+		DevDeployDeployedAnnotation: time.Now().UTC().Format(time.RFC3339),
+	}}})
+	if err != nil {
+		opts.logf("encoding the digest annotation: %v", err)
+		return
+	}
+	if _, err := c.Dyn.Resource(kube.GVRCSV).Namespace(namespace).Patch(ctx, csv.GetName(),
+		types.MergePatchType, patch, metav1.PatchOptions{FieldManager: devDeployFieldManager}); err != nil {
+		opts.logf("recording the image digest: %v", err)
+	}
+}
+
+// runningImageDigest reads imageID from a pod that runs one of the CSV's
+// deployments, and keeps the sha256: part.
+func runningImageDigest(ctx context.Context, c *kube.Clients, namespace string, csv *unstructured.Unstructured) string {
+	names := map[string]bool{}
+	deployments, _, _ := unstructured.NestedSlice(csv.Object, "spec", "install", "spec", "deployments")
+	for _, entry := range deployments {
+		if deployment, ok := entry.(map[string]any); ok {
+			if name, _ := deployment["name"].(string); name != "" {
+				names[name] = true
+			}
+		}
+	}
+	pods, err := c.Kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return ""
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if !names[pod.Labels["app"]] && !hasNamePrefix(pod.GetName(), names) {
+			continue
+		}
+		for _, status := range pod.Status.ContainerStatuses {
+			if digest := imageDigest(status.ImageID); digest != "" {
+				return digest
+			}
+		}
+	}
+	return ""
+}
+
+// hasNamePrefix reports whether name starts with any of the given prefixes.
+func hasNamePrefix(name string, prefixes map[string]bool) bool {
+	for prefix := range prefixes {
+		if strings.HasPrefix(name, prefix+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+// imageDigest keeps the sha256: part of an imageID such as
+// docker-pullable://quay.io/me/oran-o2ims@sha256:abc.
+func imageDigest(imageID string) string {
+	if _, after, ok := strings.Cut(imageID, "sha256:"); ok && after != "" {
+		return "sha256:" + after
+	}
+	return ""
 }
 
 // applyDefaults fills the wait and backup settings.
@@ -285,12 +414,9 @@ func DefaultDevBackupDir() string {
 	return filepath.Join(home, ".config", "ocloud", "dev-deploy-backup")
 }
 
-// findInstalledCSV finds the CSV the bundle replaces: by package name first,
-// then by owning one of the bundle's CRDs. A product build installs the same
-// operator under another package name (o-cloud-manager.v5.0.0 for an
-// oran-o2ims.v5.1.0 bundle), so the name alone does not find it.
-func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace string, bundle *unstructured.Unstructured) (*unstructured.Unstructured, string, error) {
-	base := csvBaseName(bundle.GetName())
+// originalCSVs lists the CSVs in namespace, or in every namespace when it is
+// empty, skipping the copies OLM makes of an all-namespaces operator's CSV.
+func originalCSVs(ctx context.Context, c *kube.Clients, namespace string) ([]*unstructured.Unstructured, error) {
 	client := c.Dyn.Resource(kube.GVRCSV)
 	var list *unstructured.UnstructuredList
 	var err error
@@ -300,15 +426,26 @@ func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace string, bu
 		list, err = client.List(ctx, metav1.ListOptions{})
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("listing ClusterServiceVersions: %w", err)
+		return nil, fmt.Errorf("listing ClusterServiceVersions: %w", err)
 	}
-	// OLM copies an all-namespaces operator's CSV into every namespace; only
-	// the original in the operator's namespace is the one to replace.
 	var originals []*unstructured.Unstructured
 	for i := range list.Items {
 		if _, copied := list.Items[i].GetLabels()[olmCopiedFromLabel]; !copied {
 			originals = append(originals, &list.Items[i])
 		}
+	}
+	return originals, nil
+}
+
+// findInstalledCSV finds the CSV the bundle replaces: by package name first,
+// then by owning one of the bundle's CRDs. A product build installs the same
+// operator under another package name (o-cloud-manager.v5.0.0 for an
+// oran-o2ims.v5.1.0 bundle), so the name alone does not find it.
+func findInstalledCSV(ctx context.Context, c *kube.Clients, namespace string, bundle *unstructured.Unstructured) (*unstructured.Unstructured, string, error) {
+	base := csvBaseName(bundle.GetName())
+	originals, err := originalCSVs(ctx, c, namespace)
+	if err != nil {
+		return nil, "", err
 	}
 	for _, csv := range originals {
 		if csvBaseName(csv.GetName()) == base {
@@ -439,8 +576,9 @@ func crdVersions(crd *unstructured.Unstructured) map[string]crdVersion {
 
 // PatchDevCSV builds the CSV to install: the installed CSV's identity and
 // labels with the branch build's install, webhooks and related images, and
-// the operator pointed at image.
-func PatchDevCSV(installed, bundle *unstructured.Unstructured, image string) (*unstructured.Unstructured, error) {
+// the operator pointed at build.Image.
+func PatchDevCSV(installed, bundle *unstructured.Unstructured, build DevBuildInfo) (*unstructured.Unstructured, error) {
+	image := build.Image
 	patched := &unstructured.Unstructured{Object: runtime.DeepCopyJSON(installed.Object)}
 	patched.SetName(installed.GetName())
 	patched.SetNamespace(installed.GetNamespace())
@@ -449,6 +587,12 @@ func PatchDevCSV(installed, bundle *unstructured.Unstructured, image string) (*u
 		annotations = map[string]string{}
 	}
 	annotations[DevDeployImageAnnotation] = image
+	if build.Commit != "" {
+		annotations[DevDeployCommitAnnotation] = build.Commit
+	}
+	if build.Branch != "" {
+		annotations[DevDeployBranchAnnotation] = build.Branch
+	}
 	patched.SetAnnotations(annotations)
 
 	bundleSpec, _, _ := unstructured.NestedMap(bundle.Object, "spec")

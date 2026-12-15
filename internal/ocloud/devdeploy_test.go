@@ -196,7 +196,7 @@ spec:
 func TestPatchDevCSV(t *testing.T) {
 	installed := mustParse(t, installedCSVYAML)
 	bundle := mustParse(t, bundleCSVYAML)
-	patched, err := PatchDevCSV(installed, bundle, "quay.io/me/oran-o2ims:dev")
+	patched, err := PatchDevCSV(installed, bundle, DevBuildInfo{Image: "quay.io/me/oran-o2ims:dev"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestPatchDevCSV(t *testing.T) {
 
 	// An immutable selector change is refused.
 	changed := mustParse(t, strings.Replace(bundleCSVYAML, "control-plane: controller-manager", "app: other", 1))
-	if _, err := PatchDevCSV(installed, changed, "quay.io/me/oran-o2ims:dev"); err == nil ||
+	if _, err := PatchDevCSV(installed, changed, DevBuildInfo{Image: "quay.io/me/oran-o2ims:dev"}); err == nil ||
 		!strings.Contains(err.Error(), "selector") {
 		t.Errorf("selector change = %v", err)
 	}
@@ -894,13 +894,13 @@ kind: ClusterServiceVersion
 metadata:
   name: oran-o2ims.v5.1.0
 `)
-	if _, err := PatchDevCSV(installed, noSpec, "image"); err == nil || !strings.Contains(err.Error(), "no spec") {
+	if _, err := PatchDevCSV(installed, noSpec, DevBuildInfo{Image: "image"}); err == nil || !strings.Contains(err.Error(), "no spec") {
 		t.Errorf("no spec = %v", err)
 	}
 
 	noDeployments := mustParse(t, strings.Replace(bundleCSVYAML,
 		"      deployments:\n", "      deployments: []\n      ignored:\n", 1))
-	if _, err := PatchDevCSV(installed, noDeployments, "image"); err == nil {
+	if _, err := PatchDevCSV(installed, noDeployments, DevBuildInfo{Image: "image"}); err == nil {
 		t.Error("no deployments: expected an error")
 	}
 
@@ -916,7 +916,7 @@ spec:
       deployments:
       - not-a-deployment
 `)
-	if _, err := PatchDevCSV(installed, odd, "image"); err == nil {
+	if _, err := PatchDevCSV(installed, odd, DevBuildInfo{Image: "image"}); err == nil {
 		t.Error("a deployment list without a deployment: expected an error")
 	}
 
@@ -941,7 +941,7 @@ spec:
               - name: kube-rbac-proxy
                 image: proxy
 `)
-	if _, err := PatchDevCSV(installed, sidecarOnly, "image"); err == nil ||
+	if _, err := PatchDevCSV(installed, sidecarOnly, DevBuildInfo{Image: "image"}); err == nil ||
 		!strings.Contains(err.Error(), "no controller-manager container") {
 		t.Errorf("sidecar only = %v", err)
 	}
@@ -1142,7 +1142,7 @@ func TestApplyBodyDropsServerFields(t *testing.T) {
 }
 
 func TestPatchDevCSVMarksTheImage(t *testing.T) {
-	patched, err := PatchDevCSV(mustParse(t, installedCSVYAML), mustParse(t, bundleCSVYAML), "quay.io/me/oran-o2ims:dev")
+	patched, err := PatchDevCSV(mustParse(t, installedCSVYAML), mustParse(t, bundleCSVYAML), DevBuildInfo{Image: "quay.io/me/oran-o2ims:dev"})
 	if err != nil {
 		t.Fatalf("PatchDevCSV: %v", err)
 	}
@@ -1248,5 +1248,233 @@ func TestDevDeployStopsWhenBackupFails(t *testing.T) {
 		if action.GetVerb() == "patch" {
 			t.Errorf("applied %s after the backup failed", action.GetResource().Resource)
 		}
+	}
+}
+
+func TestPatchDevCSVRecordsIdentity(t *testing.T) {
+	patched, err := PatchDevCSV(mustParse(t, installedCSVYAML), mustParse(t, bundleCSVYAML),
+		DevBuildInfo{Image: "quay.io/me/oran-o2ims:dev", Commit: "a1b2c3d4", Branch: "my-branch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotations := patched.GetAnnotations()
+	if annotations[DevDeployCommitAnnotation] != "a1b2c3d4" || annotations[DevDeployBranchAnnotation] != "my-branch" {
+		t.Errorf("annotations = %v", annotations)
+	}
+
+	// Without a commit or branch, the annotations are absent rather than empty.
+	bare, err := PatchDevCSV(mustParse(t, installedCSVYAML), mustParse(t, bundleCSVYAML), DevBuildInfo{Image: "img"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := bare.GetAnnotations()[DevDeployCommitAnnotation]; found {
+		t.Error("an empty commit was recorded")
+	}
+	if _, found := bare.GetAnnotations()[DevDeployBranchAnnotation]; found {
+		t.Error("an empty branch was recorded")
+	}
+}
+
+func TestImageDigest(t *testing.T) {
+	cases := map[string]string{
+		"docker-pullable://quay.io/me/oran-o2ims@sha256:abc123": "sha256:abc123",
+		"quay.io/me/oran-o2ims@sha256:def":                      "sha256:def",
+		"quay.io/me/oran-o2ims:dev":                             "",
+		"":                                                      "",
+	}
+	for in, want := range cases {
+		if got := imageDigest(in); got != want {
+			t.Errorf("imageDigest(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRunningImageDigest(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "oran-o2ims-controller-manager-1",
+			Labels: map[string]string{"app": "oran-o2ims-controller-manager"}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+			{Name: "manager", ImageID: "docker-pullable://quay.io/me/oran-o2ims@sha256:deadbeef"},
+		}},
+	}
+	c := kubetest.Clients([]runtime.Object{pod})
+	digest := runningImageDigest(context.Background(), c, "oran-o2ims", mustParse(t, bundleCSVYAML))
+	if digest != "sha256:deadbeef" {
+		t.Errorf("digest = %q", digest)
+	}
+
+	// A pod that runs nothing from the CSV is ignored.
+	other := kubetest.Clients([]runtime.Object{
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "unrelated-1"},
+			Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{ImageID: "x@sha256:no"}}}},
+	})
+	if got := runningImageDigest(context.Background(), other, "oran-o2ims", mustParse(t, bundleCSVYAML)); got != "" {
+		t.Errorf("unrelated pod digest = %q", got)
+	}
+}
+
+func TestDevDeployRecordsTheDigest(t *testing.T) {
+	const image = "quay.io/me/oran-o2ims:dev"
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "oran-o2ims-controller-manager-1",
+			Labels: map[string]string{"app": "oran-o2ims-controller-manager"}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+			{Name: "manager", ImageID: "docker-pullable://quay.io/me/oran-o2ims@sha256:cafe"},
+		}},
+	}
+	c := devClients(t, []runtime.Object{devDeployment(image, 1), pod})
+	d := c.Dyn.(*dynfake.FakeDynamicClient)
+	if err := d.Tracker().Update(kube.GVRCSV,
+		mustParse(t, installedCSVYAML+"status:\n  phase: Succeeded\n"), "oran-o2ims"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DevDeploy(context.Background(), c, DevDeployOptions{
+		Image: image, BundleDir: writeBundle(t, bundleCSVYAML), BackupDir: t.TempDir(),
+		Commit: "a1b2c3d4", Branch: "b", Timeout: time.Second, Interval: 5 * time.Millisecond,
+	}); err != nil {
+		t.Fatalf("DevDeploy: %v", err)
+	}
+	csv, err := c.Dyn.Resource(kube.GVRCSV).Namespace("oran-o2ims").Get(context.Background(), "oran-o2ims.v5.0.0", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	annotations := csv.GetAnnotations()
+	if annotations[DevDeployDigestAnnotation] != "sha256:cafe" ||
+		annotations[DevDeployCommitAnnotation] != "a1b2c3d4" ||
+		annotations[DevDeployDeployedAnnotation] == "" {
+		t.Errorf("annotations = %v", annotations)
+	}
+}
+
+func TestDevDeployRollbackOnFail(t *testing.T) {
+	c := devCluster(t)
+	results, err := DevDeploy(context.Background(), c, DevDeployOptions{
+		Image: "quay.io/me/oran-o2ims:dev", BundleDir: writeBundle(t, bundleCSVYAML),
+		BackupDir: t.TempDir(), Force: true, RollbackOnFail: true,
+		Timeout: 20 * time.Millisecond, Interval: 5 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "did not succeed") {
+		t.Fatalf("error = %v", err)
+	}
+	last := results[len(results)-1]
+	if last.Step != "rollback" {
+		t.Errorf("last step = %+v", last)
+	}
+	csv, getErr := c.Dyn.Resource(kube.GVRCSV).Namespace("oran-o2ims").Get(context.Background(), "oran-o2ims.v5.0.0", metav1.GetOptions{})
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if version, _, _ := unstructured.NestedString(csv.Object, "spec", "version"); version != "5.0.0" {
+		t.Errorf("the release was not restored; version = %s", version)
+	}
+	if _, marked := csv.GetAnnotations()[DevDeployImageAnnotation]; marked {
+		t.Error("the restored release CSV is still annotated as a dev build")
+	}
+}
+
+// succeedInstalledCSV marks the installed CSV Succeeded so a wait returns.
+func succeedInstalledCSV(t *testing.T, c *kube.Clients) {
+	t.Helper()
+	d, ok := c.Dyn.(*dynfake.FakeDynamicClient)
+	if !ok {
+		t.Fatal("unexpected dynamic client")
+	}
+	if err := d.Tracker().Update(kube.GVRCSV,
+		mustParse(t, installedCSVYAML+"status:\n  phase: Succeeded\n"), "oran-o2ims"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDevDeployVerify(t *testing.T) {
+	const image = "quay.io/me/oran-o2ims:dev"
+	opts := func(verify func(context.Context) error) DevDeployOptions {
+		return DevDeployOptions{
+			Image: image, BundleDir: writeBundle(t, bundleCSVYAML), BackupDir: t.TempDir(),
+			Force: true, Timeout: time.Second, Interval: 5 * time.Millisecond,
+			Verify: verify, RollbackOnFail: true,
+		}
+	}
+
+	// A passing check is a step, not a rollback.
+	c := devClients(t, []runtime.Object{devDeployment(image, 1)})
+	succeedInstalledCSV(t, c)
+	results, err := DevDeploy(context.Background(), c, opts(func(context.Context) error { return nil }))
+	if err != nil {
+		t.Fatalf("DevDeploy: %v", err)
+	}
+	if last := results[len(results)-1]; last.Step != "verify" || !strings.Contains(last.Detail, "passed") {
+		t.Errorf("last result = %+v", last)
+	}
+
+	// A failing check fails the deploy and restores the release.
+	failing := devClients(t, []runtime.Object{devDeployment(image, 1)})
+	succeedInstalledCSV(t, failing)
+	results, err = DevDeploy(context.Background(), failing,
+		opts(func(context.Context) error { return errors.New("boom") }))
+	if err == nil || !strings.Contains(err.Error(), "verification failed: boom") {
+		t.Fatalf("error = %v", err)
+	}
+	if last := results[len(results)-1]; last.Step != "rollback" {
+		t.Errorf("last result = %+v", last)
+	}
+}
+
+func TestDevDeployRollbackFailureIsReported(t *testing.T) {
+	c := devCluster(t)
+	// The release backup read succeeds, but restoring it fails.
+	d := c.Dyn.(*dynfake.FakeDynamicClient)
+	d.PrependReactor("patch", "clusterserviceversions", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		patched, ok := action.(k8stesting.PatchActionImpl)
+		if ok && patched.PatchType == types.ApplyPatchType && strings.Contains(string(patched.Patch), "5.1.0") {
+			return false, nil, nil
+		}
+		return true, nil, errors.New("restore denied")
+	})
+	_, err := DevDeploy(context.Background(), c, DevDeployOptions{
+		Image: "quay.io/me/oran-o2ims:dev", BundleDir: writeBundle(t, bundleCSVYAML),
+		BackupDir: t.TempDir(), Force: true, RollbackOnFail: true,
+		Timeout: 20 * time.Millisecond, Interval: 5 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "rollback also failed") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestHasNamePrefix(t *testing.T) {
+	if !hasNamePrefix("oran-o2ims-controller-manager-1", map[string]bool{"oran-o2ims-controller-manager": true}) {
+		t.Error("a prefixed pod name was not recognised")
+	}
+	if hasNamePrefix("other-1", map[string]bool{"oran-o2ims-controller-manager": true}) {
+		t.Error("an unrelated pod name was recognised")
+	}
+}
+
+func TestRecordDevImageDigestFailuresAreLogged(t *testing.T) {
+	csv := mustParse(t, bundleCSVYAML)
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "oran-o2ims-controller-manager-1",
+			Labels: map[string]string{"app": "oran-o2ims-controller-manager"}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{
+			{ImageID: "docker-pullable://quay.io/me/oran-o2ims@sha256:cafe"},
+		}},
+	}
+	c := kubetest.Clients([]runtime.Object{pod}, mustParse(t, installedCSVYAML))
+	d := c.Dyn.(*dynfake.FakeDynamicClient)
+	d.PrependReactor("patch", "clusterserviceversions", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("denied")
+	})
+	var logged []string
+	recordDevImageDigest(context.Background(), c, "oran-o2ims", csv,
+		DevDeployOptions{Log: func(line string) { logged = append(logged, line) }})
+	if len(logged) == 0 || !strings.Contains(logged[0], "recording the image digest") {
+		t.Errorf("logged = %v", logged)
+	}
+
+	// No digest to record is logged and writes nothing.
+	logged = nil
+	recordDevImageDigest(context.Background(), kubetest.Clients(nil), "oran-o2ims", csv,
+		DevDeployOptions{Log: func(line string) { logged = append(logged, line) }})
+	if len(logged) == 0 || !strings.Contains(logged[0], "could not read the running image digest") {
+		t.Errorf("logged = %v", logged)
 	}
 }
