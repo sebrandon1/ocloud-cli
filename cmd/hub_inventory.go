@@ -16,8 +16,9 @@ import (
 
 func newHubInventoryCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "inventory",
-		Short: "Inspect and configure the O-Cloud Inventory CR",
+		Use:     "inventory",
+		Short:   "Inspect and configure the O-Cloud Inventory CR",
+		Example: `  ocloud hub inventory show`,
 	}
 	cmd.AddCommand(newHubInventoryShowCommand(opts), newHubInventorySetCommand(opts), newHubInventoryWaitCommand(opts))
 	return cmd
@@ -46,6 +47,8 @@ func newHubInventoryShowCommand(opts *options) *cobra.Command {
 		Long: `Print the SMO registration (URL, OAuth client), ingress host, CA bundle,
 per-server settings, and the status conditions. Secret content is never part
 of the spec: only the names of Secrets are shown.`,
+		Example: `  ocloud hub inventory show
+  ocloud hub inventory show -o yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ns, err := inventoryNamespace(cmd.Context(), opts, namespace)
@@ -110,6 +113,8 @@ func newHubInventorySetCommand(opts *options) *cobra.Command {
 
 --dry-run prints the diff and writes nothing. Secret content is never read
 or printed: only the Secret's name is set.`,
+		Example: `  ocloud hub inventory set --dry-run --smo-url https://smo.example.com
+  ocloud hub inventory set --smo-url https://smo.example.com`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ns, err := inventoryNamespace(cmd.Context(), opts, namespace)
@@ -183,9 +188,10 @@ func newHubInventoryWaitCommand(opts *options) *cobra.Command {
 		interval  time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "wait-ready",
-		Short: "Wait until the Inventory reports ready",
-		Args:  cobra.NoArgs,
+		Use:     "wait-ready",
+		Short:   "Wait until the Inventory reports ready",
+		Example: `  ocloud hub inventory wait-ready`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ns, err := inventoryNamespace(cmd.Context(), opts, namespace)
 			if err != nil {

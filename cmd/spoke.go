@@ -16,8 +16,9 @@ import (
 
 func newSpokeCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "spoke",
-		Short: "Work with a provisioned spoke cluster",
+		Use:     "spoke",
+		Short:   "Work with a provisioned spoke cluster",
+		Example: `  ocloud spoke list`,
 	}
 	cmd.AddCommand(newSpokeListCommand(opts), newSpokeKubeconfigCommand(opts))
 	return cmd
@@ -30,7 +31,8 @@ func newSpokeListCommand(opts *options) *cobra.Command {
 		Long: `List the hub's ManagedClusters. TEMPLATE is set when O-Cloud Manager
 provisioned the cluster through a ClusterTemplate and is "-" for a cluster that
 was only imported, such as a plain ZTP spoke.`,
-		Args: cobra.NoArgs,
+		Example: `  ocloud spoke list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -98,7 +100,8 @@ With --server-ip, the server is rewritten to https://<ip>:6443 and
 tls-server-name is set to the API DNS name. The certificate is still checked
 against that name, so this keeps working when DNS or the VIPs are wrong,
 without weakening TLS.`,
-		Args: cobra.ExactArgs(1),
+		Example: `  ocloud spoke kubeconfig example-sno --out ./example-sno.kubeconfig`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if out == "" {
 				return fmt.Errorf("--out is required: the kubeconfig is a credential and is never printed")

@@ -19,8 +19,9 @@ import (
 
 func newProvisionCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "provision",
-		Short: "Create and follow ProvisioningRequests",
+		Use:     "provision",
+		Short:   "Create and follow ProvisioningRequests",
+		Example: `  ocloud provision create -f examples/provision-values.yaml`,
 	}
 	cmd.AddCommand(
 		newProvisionCreateCommand(opts),
@@ -84,6 +85,8 @@ new one is generated and saved.
 
 The ClusterTemplate must be validated, and templateParameters are checked
 against its templateParameterSchema before anything is created.`,
+		Example: `  ocloud provision create -f examples/provision-values.yaml --dry-run
+  ocloud provision create -f examples/provision-values.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			values, err := ocloud.LoadProvisionValues(file)
@@ -140,9 +143,10 @@ against its templateParameterSchema before anything is created.`,
 
 func newProvisionListCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List ProvisioningRequests",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List ProvisioningRequests",
+		Example: `  ocloud provision list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -187,6 +191,8 @@ ManagedCluster. Without a UUID the only request on the hub is shown.
 is fulfilled. O-Cloud Manager retries a failed request by itself once the
 cause is fixed, so --watch only gives up (exit 1) after the request has been
 failed for --grace.`,
+		Example: `  ocloud provision status
+  ocloud provision status <uuid> --watch`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

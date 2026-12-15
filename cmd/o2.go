@@ -33,6 +33,8 @@ func newO2Command(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "o2",
 		Short: "Talk to the O2 IMS REST APIs",
+		Example: `  ocloud o2 login --service-account oran-o2ims/test-client
+  ocloud o2 clusters`,
 	}
 	cmd.PersistentFlags().StringVar(&o2Endpoint, "endpoint", "", "O2 IMS endpoint, such as https://o2ims.apps.example.com")
 	cmd.PersistentFlags().StringVar(&o2Token, "token", "", "bearer token (default: the one saved by o2 login)")
@@ -197,7 +199,8 @@ With --token, that token is saved instead, such as from an OAuth flow.
 
 --endpoint defaults to the O2 IMS endpoint the hub's Inventory reports, as
 shown in ` + "`hub info`" + `, such as https://o2ims.apps.<domain>.`,
-		Args: cobra.NoArgs,
+		Example: `  ocloud o2 login --service-account oran-o2ims/test-client`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if o2Endpoint == "" {
 				found, err := discoverO2Endpoint(cmd.Context(), opts)
@@ -270,9 +273,10 @@ func printO2[T any](cmd *cobra.Command, header []string, items []T, row func(T) 
 
 func newO2LocationsCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "locations",
-		Short: "List global locations",
-		Args:  cobra.NoArgs,
+		Use:     "locations",
+		Short:   "List global locations",
+		Example: `  ocloud o2 locations`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -291,9 +295,10 @@ func newO2LocationsCommand() *cobra.Command {
 
 func newO2SitesCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "sites",
-		Short: "List O-Cloud sites",
-		Args:  cobra.NoArgs,
+		Use:     "sites",
+		Short:   "List O-Cloud sites",
+		Example: `  ocloud o2 sites`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -312,9 +317,10 @@ func newO2SitesCommand() *cobra.Command {
 
 func newO2PoolsCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "pools",
-		Short: "List resource pools",
-		Args:  cobra.NoArgs,
+		Use:     "pools",
+		Short:   "List resource pools",
+		Example: `  ocloud o2 pools`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -334,9 +340,10 @@ func newO2PoolsCommand() *cobra.Command {
 func newO2ResourcesCommand() *cobra.Command {
 	var pool string
 	cmd := &cobra.Command{
-		Use:   "resources",
-		Short: "List a pool's resources (or every pool's)",
-		Args:  cobra.NoArgs,
+		Use:     "resources",
+		Short:   "List a pool's resources (or every pool's)",
+		Example: `  ocloud o2 resources`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -373,9 +380,10 @@ func newO2ResourcesCommand() *cobra.Command {
 
 func newO2ResourceTypesCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "resource-types",
-		Short: "List resource types",
-		Args:  cobra.NoArgs,
+		Use:     "resource-types",
+		Short:   "List resource types",
+		Example: `  ocloud o2 resource-types`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {

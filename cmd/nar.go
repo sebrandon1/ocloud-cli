@@ -12,8 +12,9 @@ import (
 
 func newNARCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "nar",
-		Short: "Inspect NodeAllocationRequests",
+		Use:     "nar",
+		Short:   "Inspect NodeAllocationRequests",
+		Example: `  ocloud nar list`,
 	}
 	cmd.AddCommand(newNARListCommand(opts), newNARShowCommand(opts))
 	return cmd
@@ -22,9 +23,10 @@ func newNARCommand(opts *options) *cobra.Command {
 func newNARListCommand(opts *options) *cobra.Command {
 	var cluster string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List NodeAllocationRequests and their nodes",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List NodeAllocationRequests and their nodes",
+		Example: `  ocloud nar list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -71,9 +73,10 @@ func printNARs(cmd *cobra.Command, nars []ocloud.NARInfo) error {
 
 func newNARShowCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "show [NAMESPACE/]NAME",
-		Short: "Show one NodeAllocationRequest",
-		Args:  cobra.ExactArgs(1),
+		Use:     "show [NAMESPACE/]NAME",
+		Short:   "Show one NodeAllocationRequest",
+		Example: `  ocloud nar show <request>`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

@@ -14,8 +14,9 @@ var newClients = kube.New
 
 func newHubCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "hub",
-		Short: "Inspect the O-Cloud Manager hub",
+		Use:     "hub",
+		Short:   "Inspect the O-Cloud Manager hub",
+		Example: `  ocloud hub info`,
 	}
 	cmd.AddCommand(newHubInfoCommand(opts), newHubDoctorCommand(opts), newHubCACommand(opts),
 		newHubInventoryCommand(opts), newHubImagesCommand(opts), newHubInstallCommand(opts),
@@ -31,7 +32,9 @@ func newHubInfoCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "info",
 		Short: "Report the O-Cloud Manager CSV, ACM/MCE, pods and the Inventory CR",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud hub info
+  ocloud hub info -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

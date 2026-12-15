@@ -26,6 +26,8 @@ With --check, ask the registry whether each release image still exists,
 using the hub's own pull secret. CI nightly tags are pruned on a rolling
 basis, so a template naming one fails at install time; this catches that
 first. Combine it with --version to check only the sets you might use.`,
+		Example: `  ocloud hub images
+  ocloud hub images --version 4.22 --check`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

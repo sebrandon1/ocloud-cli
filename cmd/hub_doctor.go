@@ -39,6 +39,8 @@ hint for each failure:
   - ACM Observability and the metric allowlist
 
 The command exits non-zero on any FAIL.`,
+		Example: `  ocloud hub doctor
+  ocloud hub doctor --skip-image-check`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -78,8 +80,9 @@ func hubPullSecret(ctx context.Context, clients *kube.Clients) ([]byte, error) {
 
 func newHubCACommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ca",
-		Short: "Inspect the hub's serving certificate",
+		Use:     "ca",
+		Short:   "Inspect the hub's serving certificate",
+		Example: `  ocloud hub ca fetch --out ./hub-ca.pem`,
 	}
 	cmd.AddCommand(newHubCAFetchCommand(opts))
 	return cmd
@@ -106,6 +109,8 @@ with --ca-file. There is no insecure-TLS flag.
 --router saves the CA that signs the hub's routes instead, read from
 openshift-config-managed/default-ingress-cert: the CA the O2 IMS endpoint
 needs, for --o2-ca.`,
+		Example: `  ocloud hub ca fetch --out ./hub-ca.pem
+  ocloud hub ca fetch --router --out ./router-ca.pem`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if out == "" {

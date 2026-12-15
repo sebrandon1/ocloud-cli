@@ -142,6 +142,8 @@ Reports the state of the O-Cloud Manager installation on the hub:
 - the O-Cloud Manager operand pods in `oran-o2ims`
 
 ```sh
+ocloud hub info
+ocloud hub info -o json
 ocloud hub info --kubeconfig ~/.kube/config
 ocloud hub info --ca-file /path/to/hub-ca.pem -o json
 ```
@@ -233,7 +235,9 @@ kubeconfig's current context.
 
 ```sh
 ocloud hub inventory show
+ocloud hub inventory show -o yaml
 ocloud hub inventory set --dry-run --smo-url https://smo.example.com
+ocloud hub inventory set --smo-url https://smo.example.com
 ocloud hub inventory set --oauth-client-secret smo-client --ca-bundle-configmap o2ims-custom-ca-certs
 ocloud hub inventory wait-ready
 ```
@@ -273,7 +277,9 @@ ocloud infra apply -f lab.yaml --dry-run
 ocloud infra apply -f lab.yaml
 ocloud infra list
 ocloud infra export [--pool example-pool] > lab.yaml
+ocloud infra delete -f lab.yaml --dry-run
 ocloud infra delete -f lab.yaml --confirm
+ocloud infra export --pool example-pool
 ```
 
 `infra export` prints one Location, OCloudSite and ResourcePool chain and the
@@ -319,6 +325,7 @@ ocloud server add -f lab.yaml --dry-run
 ocloud server add -f lab.yaml
 ocloud server list --pool example-pool
 ocloud server show example-server-1
+ocloud server remove -f lab.yaml --dry-run
 ocloud server remove -f lab.yaml --confirm
 ```
 
@@ -376,6 +383,8 @@ on its BareMetalHost:
 
 ```sh
 ocloud server bmc ping example-server-1
+ocloud server bmc ping example-server-1 --bmc-insecure-tls
+ocloud server bmc power example-server-1 --state off --dry-run
 ocloud server bmc power example-server-1 --state on
 ocloud server bmc power example-server-1 --state off --confirm
 ocloud server bmc power example-server-1 --state reset --force --confirm
@@ -524,6 +533,7 @@ ocloud template list
 ocloud template show example-sno-v4-22/example-sno.v4-22-1
 ocloud template schema example-sno-v4-22/example-sno.v4-22-1
 ocloud template validate example-sno-v4-22/example-sno.v4-22-1 --wait
+ocloud template bump example-sno-v4-22/example-sno.v4-22-1 --to-version v4-22-2 --dry-run
 ocloud template bump example-sno-v4-22/example-sno.v4-22-1 --to-version v4-22-2 \
   --release 4.22.2 --image-set img4.22.2-x86-64-appsub --cluster-version v4-22-2
 ```
@@ -557,6 +567,7 @@ ocloud provision list
 ocloud provision status                 # the only request on the hub
 ocloud provision status <uuid> --watch  # until fulfilled
 ocloud provision logs [uuid] [--since 24h]
+ocloud provision logs <uuid> --since 24h
 ```
 
 `create` requires the ClusterTemplate to be validated and checks
@@ -620,6 +631,7 @@ Nothing is forced; O-Cloud Manager's finalizer does the cleanup.
 ocloud provision update <uuid> -f params.yaml --dry-run
 ocloud provision update <uuid> -f params.yaml
 ocloud provision upgrade <uuid> --template-version v4-22-2
+ocloud provision upgrade <uuid> --template-version v4-22-2 --dry-run
 ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --dry-run
 ```
 
@@ -656,8 +668,10 @@ them, and be able to undo it:
 ocloud ztp backup <cluster> --out ./backup
 ocloud ztp teardown <cluster> --dry-run
 ocloud ztp teardown <cluster> --confirm --wait
+ocloud ztp power-off <cluster> --backup ./backup --dry-run
 ocloud ztp power-off <cluster> --backup ./backup --confirm
 ocloud ztp restore <cluster> --backup ./backup
+ocloud ztp restore <cluster> --backup ./backup --dry-run
 ```
 
 `ztp backup`, `ztp teardown` and `ztp power-off` refuse a spoke that
@@ -740,10 +754,13 @@ detached).
 
 ```sh
 ocloud qe init --wait                      # set the hub up for the suite
+ocloud qe init --dry-run                   # the plan, changing nothing
 ocloud qe precheck                         # check it
+ocloud qe precheck --print-env             # the suite's exports
 ocloud qe env --dir ~/.config/ocloud/qe    # write the suite's inputs
 source ~/.config/ocloud/qe/oran.env
 make run-tests                             # in eco-gotests
+ocloud qe teardown --dry-run               # what it would remove
 ocloud qe teardown                         # remove the mock SMO again
 ```
 
@@ -910,6 +927,7 @@ ocloud hwprofile list
 ocloud hwprofile show example-sno
 ocloud hwprofile show example-sno --export > profile.yaml   # a manifest for apply -f
 ocloud hwprofile apply -f examples/hardwareprofile-4.22.yaml --dry-run
+ocloud hwprofile delete example-sno --dry-run
 ocloud hwprofile delete example-sno --confirm
 ```
 

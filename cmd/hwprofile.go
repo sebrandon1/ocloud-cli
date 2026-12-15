@@ -17,6 +17,7 @@ func newHardwareProfileCommand(opts *options) *cobra.Command {
 		Use:     "hwprofile",
 		Aliases: []string{"hardwareprofile"},
 		Short:   "Manage HardwareProfiles (BIOS settings and firmware)",
+		Example: `  ocloud hwprofile list`,
 	}
 	cmd.AddCommand(newHardwareProfileListCommand(opts), newHardwareProfileShowCommand(opts),
 		newHardwareProfileApplyCommand(opts), newHardwareProfileDeleteCommand(opts))
@@ -26,9 +27,10 @@ func newHardwareProfileCommand(opts *options) *cobra.Command {
 func newHardwareProfileListCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List HardwareProfiles",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List HardwareProfiles",
+		Example: `  ocloud hwprofile list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -65,6 +67,8 @@ func newHardwareProfileShowCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show [NAMESPACE/]NAME [--export]",
 		Short: "Show a HardwareProfile and what uses it",
+		Example: `  ocloud hwprofile show example-sno
+  ocloud hwprofile show example-sno --export`,
 		Long: `Show a HardwareProfile and what uses it. --export prints the profile as a
 manifest ` + "`hwprofile apply -f`" + ` reads instead; applying it unchanged reports
 unchanged.`,
@@ -141,6 +145,8 @@ duplicate firmware components), then create or update it.
 Changing the profile of a running cluster is a day-2 operation: apply only
 changes the CR; the ProvisioningRequest's hardware profile change is a
 separate command.`,
+		Example: `  ocloud hwprofile apply -f examples/hardwareprofile-4.22.yaml --dry-run
+  ocloud hwprofile apply -f examples/hardwareprofile-4.22.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			profile, err := ocloud.LoadHardwareProfile(file)
@@ -177,6 +183,8 @@ func newHardwareProfileDeleteCommand(opts *options) *cobra.Command {
 		Short: "Delete a HardwareProfile that nothing uses",
 		Long: `Delete a HardwareProfile. It refuses while any ClusterTemplate's cluster
 instance defaults or any AllocatedNode still references it.`,
+		Example: `  ocloud hwprofile delete example-sno --dry-run
+  ocloud hwprofile delete example-sno --confirm`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dryRun && !confirm {
@@ -200,12 +208,14 @@ instance defaults or any AllocatedNode still references it.`,
 
 func newFirmwareCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "firmware",
-		Short: "Inspect FirmwareCatalogs (O-Cloud Manager 5.x only)",
+		Use:     "firmware",
+		Short:   "Inspect FirmwareCatalogs (O-Cloud Manager 5.x only)",
+		Example: `  ocloud firmware catalog list`,
 	}
 	catalog := &cobra.Command{
-		Use:   "catalog",
-		Short: "Inspect FirmwareCatalogs",
+		Use:     "catalog",
+		Short:   "Inspect FirmwareCatalogs",
+		Example: `  ocloud firmware catalog list`,
 	}
 	catalog.AddCommand(newFirmwareCatalogListCommand(opts), newFirmwareCatalogShowCommand(opts))
 	cmd.AddCommand(catalog)
@@ -222,9 +232,10 @@ func requireFirmwareCatalog(profileRelease string, has bool) error {
 
 func newFirmwareCatalogListCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List FirmwareCatalogs in every namespace",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List FirmwareCatalogs in every namespace",
+		Example: `  ocloud firmware catalog list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -261,9 +272,10 @@ func newFirmwareCatalogListCommand(opts *options) *cobra.Command {
 func newFirmwareCatalogShowCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "show [NAMESPACE/]NAME",
-		Short: "Show a FirmwareCatalog and its image validation",
-		Args:  cobra.ExactArgs(1),
+		Use:     "show [NAMESPACE/]NAME",
+		Short:   "Show a FirmwareCatalog and its image validation",
+		Example: `  ocloud firmware catalog show dell-xr8620t`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

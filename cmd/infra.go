@@ -13,8 +13,9 @@ import (
 func newInfraCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "infra",
-		Short: "Manage the O-Cloud hierarchy: Location, OCloudSite, ResourcePool",
+		Use:     "infra",
+		Short:   "Manage the O-Cloud hierarchy: Location, OCloudSite, ResourcePool",
+		Example: `  ocloud infra apply -f lab.yaml --dry-run`,
 	}
 	cmd.PersistentFlags().StringVar(&namespace, "namespace", ocloud.DefaultOCMNamespace, "namespace of the hierarchy custom resources")
 	cmd.AddCommand(
@@ -34,7 +35,9 @@ func newInfraApplyCommand(opts *options, namespace *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply",
 		Short: "Create or update the hierarchy from a lab.yaml",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud infra apply -f lab.yaml --dry-run
+  ocloud infra apply -f lab.yaml`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := ocloud.LoadLab(file)
 			if err != nil {
@@ -59,9 +62,10 @@ func newInfraApplyCommand(opts *options, namespace *string) *cobra.Command {
 
 func newInfraListCommand(opts *options, namespace *string) *cobra.Command {
 	return &cobra.Command{
-		Use:   "list",
-		Short: "List the hierarchy objects on the hub",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List the hierarchy objects on the hub",
+		Example: `  ocloud infra list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -96,7 +100,9 @@ func newInfraDeleteCommand(opts *options, namespace *string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: "Delete the hierarchy from a lab.yaml, in reverse order",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud infra delete -f lab.yaml --dry-run
+  ocloud infra delete -f lab.yaml --confirm`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := ocloud.LoadLab(file)
 			if err != nil {
@@ -154,6 +160,8 @@ output to the same hub reports unchanged.
 BMC passwords are never exported: each server's bmc.credentialsFile is a
 placeholder to point at a username/password file. Static network data is
 not exported either; notes on stderr say what to fill in.`,
+		Example: `  ocloud infra export
+  ocloud infra export --pool example-pool`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

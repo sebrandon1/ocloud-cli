@@ -10,8 +10,9 @@ import (
 
 func newNodeCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "node",
-		Short: "Inspect AllocatedNodes",
+		Use:     "node",
+		Short:   "Inspect AllocatedNodes",
+		Example: `  ocloud node list`,
 	}
 	cmd.AddCommand(newNodeListCommand(opts), newNodeShowCommand(opts))
 	return cmd
@@ -20,9 +21,10 @@ func newNodeCommand(opts *options) *cobra.Command {
 func newNodeListCommand(opts *options) *cobra.Command {
 	var nar string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List AllocatedNodes and the BareMetalHosts behind them",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List AllocatedNodes and the BareMetalHosts behind them",
+		Example: `  ocloud node list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -56,9 +58,10 @@ func newNodeListCommand(opts *options) *cobra.Command {
 
 func newNodeShowCommand(opts *options) *cobra.Command {
 	return &cobra.Command{
-		Use:   "show [NAMESPACE/]NAME",
-		Short: "Show one AllocatedNode",
-		Args:  cobra.ExactArgs(1),
+		Use:     "show [NAMESPACE/]NAME",
+		Short:   "Show one AllocatedNode",
+		Example: `  ocloud node show <allocated-node>`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

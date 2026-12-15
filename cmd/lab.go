@@ -25,6 +25,7 @@ func newLabCommand(opts *options) *cobra.Command {
 		Short: "Helpers for lab clusters that reuse multi-node DNS records (lab-only)",
 		Long: `These commands work around lab DNS that was written for a multi-node install.
 The clean fix is proper DNS records for the SNO; these are lab-only helpers.`,
+		Example: `  ocloud lab dns-check --cluster example-sno --domain example.com`,
 	}
 	cmd.AddCommand(newLabDNSCheckCommand(opts), newLabExtraIPsCommand(opts))
 	return cmd
@@ -48,6 +49,8 @@ cluster. The certificate served on the name is also compared with the node's,
 which catches an old load balancer still holding the VIP.
 
 Without --node-ip (multi-node), VIPs are expected and any answer is accepted.`,
+		Example: `  ocloud lab dns-check --cluster example-sno --domain example.com
+  ocloud lab dns-check --cluster example-sno --domain example.com --node-ip 192.0.2.10`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cluster == "" || domain == "" {
@@ -93,6 +96,8 @@ tls-server-name keeps the certificate checked against the DNS name, the same
 rewrite as "ocloud spoke kubeconfig --server-ip" does.
 
 This is a lab workaround; the clean fix is proper DNS records.`,
+		Example: `  ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10,192.0.2.11
+  ocloud lab extra-ips --cluster example-sno --ips 192.0.2.10 --day0`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if cluster == "" || ips == "" {

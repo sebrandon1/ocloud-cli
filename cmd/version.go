@@ -18,7 +18,9 @@ func newVersionCommand(version string) *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
 		Short: "Print the ocloud build version",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud version
+  ocloud version -o json`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			result := versionResult{Version: version}
 			if done, err := printStructured(cmd, result); done {
