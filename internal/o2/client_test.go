@@ -353,6 +353,38 @@ func TestCAFallback(t *testing.T) {
 	}
 }
 
+// An api_versions probe that is the client's first request, as in o2 smoke,
+// loads the router CA like any other call (#170).
+func TestCAFallbackForAPIVersionsProbe(t *testing.T) {
+	ctx := context.Background()
+	srv, ca := tlsLocations(t)
+
+	client, err := New(srv.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	client.CAFallback = func(context.Context) ([]byte, error) {
+		calls++
+		return ca, nil
+	}
+	if report := client.ProbeAPIVersions(ctx, "/O2ims_infrastructureInventory"); !report.OK() {
+		t.Fatalf("first probe = %+v", report)
+	}
+	if _, err := client.Locations(ctx); err != nil {
+		t.Fatalf("call after the probe: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("fallback called %d times", calls)
+	}
+
+	// Without a fallback, the probe gives the same hint as other calls.
+	plain, _ := New(srv.URL, "t")
+	if report := plain.ProbeAPIVersions(ctx, "/O2ims_infrastructureInventory"); !strings.Contains(report.Error, "default-ingress-cert") {
+		t.Errorf("no fallback: %+v", report)
+	}
+}
+
 // otherCA is a PEM certificate that did not sign the test server.
 func otherCA(t *testing.T) string {
 	t.Helper()
