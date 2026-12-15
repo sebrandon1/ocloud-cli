@@ -57,6 +57,31 @@ func TestTokenCache(t *testing.T) {
 	}
 }
 
+func TestUnauthorizedHint(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		cache TokenCache
+		want  []string
+		not   string
+	}{
+		"no token":        {cache: TokenCache{}, not: "run:"},
+		"expired":         {cache: TokenCache{Token: "t", ExpiresAt: now.Add(-time.Hour)}, want: []string{"expired at 2026-12-15T11:00:00Z", "run: ocloud o2 login"}, not: "valid until"},
+		"still valid":     {cache: TokenCache{Token: "t", ExpiresAt: now.Add(time.Hour)}, want: []string{"valid until 2026-12-15T13:00:00Z", "audience or permission"}, not: "expired"},
+		"no expiry":       {cache: TokenCache{Token: "t"}, want: []string{"run: ocloud o2 login"}, not: "expired"},
+		"service account": {cache: TokenCache{Token: "t", ServiceAccount: "oran-o2ims/test-client"}, want: []string{"run: ocloud o2 login --service-account oran-o2ims/test-client"}},
+	} {
+		got := tc.cache.UnauthorizedHint(now)
+		if tc.not != "" && strings.Contains(got, tc.not) {
+			t.Errorf("%s: %q should not contain %q", name, got, tc.not)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: %q should contain %q", name, got, want)
+			}
+		}
+	}
+}
+
 func TestServiceAccountToken(t *testing.T) {
 	ctx := context.Background()
 	k := fake.NewClientset()

@@ -44,6 +44,9 @@ type Client struct {
 	// read from the hub. The request is then retried trusting it.
 	CAFallback   func(ctx context.Context) ([]byte, error)
 	fallbackUsed bool
+	// TokenHint, when set, says where the token came from and how to replace
+	// it; it is appended to a rejected-token error.
+	TokenHint string
 }
 
 // caHint ends an unknown-authority error with where the CA comes from.
@@ -206,6 +209,9 @@ func (c *Client) request(ctx context.Context, method, path string, body any, con
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		if c.TokenHint != "" {
+			return fmt.Errorf("%s: %w (%s); %s", path, ErrUnauthorized, resp.Status, c.TokenHint)
+		}
 		return fmt.Errorf("%s: %w (%s)", path, ErrUnauthorized, resp.Status)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return fmt.Errorf("%s answered %s: %s", path, resp.Status, strings.TrimSpace(string(responseBody)))

@@ -122,11 +122,37 @@ func TestO2LoginFlags(t *testing.T) {
 	mustRun(t, "o2", "login", "--endpoint", "https://o2.example.com", "--service-account", "oran-o2ims/o2-client",
 		"--audience", "resource-server", "--token-cache", cache)
 	saved, err := o2.LoadTokenCache(cache)
-	if err != nil || saved.Token != "minted-token" || saved.Endpoint != "https://o2.example.com" {
+	if err != nil || saved.Token != "minted-token" || saved.Endpoint != "https://o2.example.com" ||
+		saved.ServiceAccount != "oran-o2ims/o2-client" {
 		t.Errorf("saved = %+v, %v", saved, err)
 	}
 	if _, err := run(t, "o2", "login", "--endpoint", "https://o2.example.com", "--service-account", "bad", "--token-cache", cache); err == nil {
 		t.Error("bad service account ref: expected an error")
+	}
+}
+
+func TestO2ExpiredTokenHint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	if err := o2.SaveTokenCache(cache, &o2.TokenCache{Endpoint: srv.URL, Token: "stale",
+		ExpiresAt: time.Now().Add(-time.Minute).Truncate(time.Second), ServiceAccount: "oran-o2ims/test-client"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A rejected saved token says it expired and which login to re-run.
+	_, err := run(t, "o2", "pools", "--token-cache", cache)
+	for _, want := range []string{"rejected the token", "expired at", "run: ocloud o2 login --service-account oran-o2ims/test-client"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %v, want %q", err, want)
+		}
+	}
+	// A token from --token is the caller's, so no cached-token hint.
+	if _, err := run(t, "o2", "pools", "--token-cache", cache, "--token", "other"); err == nil ||
+		strings.Contains(err.Error(), "run: ocloud o2 login") {
+		t.Errorf("explicit token error = %v", err)
 	}
 }
 

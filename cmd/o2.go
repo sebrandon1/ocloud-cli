@@ -165,6 +165,11 @@ func newO2Client(ctx context.Context, opts o2Options) (*o2.Client, error) {
 	if opts.serverName != "" {
 		client = client.WithServerName(opts.serverName)
 	}
+	// Only a token from the cache can be described by the cache; one from
+	// --token is the caller's to replace.
+	if token != "" && token == cache.TokenFor(endpoint) {
+		client.TokenHint = cache.UnauthorizedHint(time.Now())
+	}
 	if opts.caFile == "" && opts.hub != nil {
 		client.CAFallback = routerCAFrom(opts.hub)
 	}
@@ -224,7 +229,8 @@ shown in ` + "`hub info`" + `, such as https://o2ims.apps.<domain>.`,
 			if token == "" {
 				return fmt.Errorf("give --token, or --service-account namespace/name to mint one")
 			}
-			if err := o2.SaveTokenCache(o2CachePath, &o2.TokenCache{Endpoint: o2Endpoint, Token: token, ExpiresAt: expiry}); err != nil {
+			if err := o2.SaveTokenCache(o2CachePath, &o2.TokenCache{Endpoint: o2Endpoint, Token: token,
+				ExpiresAt: expiry, ServiceAccount: serviceAccount}); err != nil {
 				return err
 			}
 			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "saved a token for %s in %s (mode 600)\n", o2Endpoint, o2CachePath)

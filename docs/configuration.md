@@ -95,6 +95,12 @@ other `o2` command uses unless `--token` or `--token-cache` says otherwise.
 settings are `--o2-token` and `--o2-token-cache`. A saved token is only sent
 to the endpoint it was saved for.
 
+When the endpoint rejects a saved token, the error says whether it expired and
+which login re-mints it, for example
+`the O2 endpoint rejected the token (401 Unauthorized); the saved token expired at 2026-12-15T11:00:00Z; run: ocloud o2 login --service-account oran-o2ims/test-client`.
+`o2 login` records the service account so the hint can name it; a token saved
+with `--token` has no expiry to report, so the hint only names `o2 login`.
+
 `--o2-ca` trusts a PEM CA bundle for a lab router whose certificate the
 system does not know; there is no skip-verify option. Without `--o2-ca`, when
 the endpoint's certificate is not trusted, ocloud reads the router CA from the
