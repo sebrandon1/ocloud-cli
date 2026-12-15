@@ -119,20 +119,26 @@ func matchLog(ctx context.Context, k kubernetes.Interface, pod *corev1.Pod, cont
 // With no terms every line is copied. A line too long to scan ends the copy
 // with a comment line, not an error.
 func filterLines(r io.Reader, prefix string, terms []string, w io.Writer) error {
+	var writeErr error
 	err := scanLines(r, func(line string) error {
-		for _, t := range terms {
-			if !strings.Contains(line, t) {
-				continue
+		if len(terms) > 0 {
+			matched := false
+			for _, t := range terms {
+				if strings.Contains(line, t) {
+					matched = true
+					break
+				}
 			}
-			_, err := fmt.Fprintf(w, "%s: %s\n", prefix, line)
-			return err
+			if !matched {
+				return nil
+			}
 		}
-		if len(terms) == 0 {
-			_, err := fmt.Fprintf(w, "%s: %s\n", prefix, line)
-			return err
-		}
-		return nil
+		_, writeErr = fmt.Fprintf(w, "%s: %s\n", prefix, line)
+		return writeErr
 	})
+	if writeErr != nil {
+		return writeErr
+	}
 	if err != nil {
 		_, werr := fmt.Fprintf(w, "# %s: %v\n", prefix, err)
 		return werr

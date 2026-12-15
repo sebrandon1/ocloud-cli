@@ -243,3 +243,20 @@ func TestFollowLogsStopsOnCancel(t *testing.T) {
 		t.Errorf("FollowLogs on a cancelled context = %v", err)
 	}
 }
+
+// onceWriter fails its first write and then succeeds.
+type onceWriter struct{ failed bool }
+
+func (w *onceWriter) Write(p []byte) (int, error) {
+	if !w.failed {
+		w.failed = true
+		return 0, errors.New("boom")
+	}
+	return len(p), nil
+}
+
+func TestFilterLinesReturnsAWriteError(t *testing.T) {
+	if err := filterLines(strings.NewReader("one\n"), "p/c", nil, &onceWriter{}); err == nil {
+		t.Error("a write failure was swallowed")
+	}
+}

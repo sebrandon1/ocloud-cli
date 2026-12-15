@@ -135,6 +135,9 @@ needs a fresh one.`,
 					return errors.New("--build needs --repo")
 				}
 				if smoke {
+					if noWait {
+						return errors.New("--smoke needs a wait; drop --no-wait")
+					}
 					deployOpts.Verify = func(context.Context) error { return runDevDeploySmoke(cmd, opts) }
 				}
 				results, err = ocloud.DevDeploy(cmd.Context(), clients, deployOpts)

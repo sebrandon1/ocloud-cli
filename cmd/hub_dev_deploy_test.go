@@ -169,3 +169,12 @@ func TestRunDevDeploySmokeFails(t *testing.T) {
 		t.Errorf("error = %v", err)
 	}
 }
+
+func TestHubDevDeploySmokeNeedsAWait(t *testing.T) {
+	useClients(t, kubetest.Clients(nil, devCSV(t)))
+	if _, err := run(t, "hub", "dev-deploy", "--smoke", "--no-wait",
+		"--image", "quay.io/me/oran-o2ims:dev", "--bundle", t.TempDir()); err == nil ||
+		!strings.Contains(err.Error(), "--smoke needs a wait") {
+		t.Errorf("--smoke with --no-wait = %v", err)
+	}
+}
