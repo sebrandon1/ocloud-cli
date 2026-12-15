@@ -305,6 +305,39 @@ func TestHubInfoPartiallyReady(t *testing.T) {
 	}
 }
 
+// A pod that is not ready says why it is not.
+func TestHubInfoPodWhyColumn(t *testing.T) {
+	crashing := hubPod("alarms-server-1", "node-a", corev1.PodRunning, false)
+	crashing.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		Name:         "alarms-server",
+		RestartCount: 4,
+		State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+	}}
+	useHubPods(t, crashing)
+	out := mustRun(t, "hub", "info")
+	if !strings.Contains(out, "WHY") || !strings.Contains(out, "CrashLoopBackOff") {
+		t.Errorf("a down pod does not say why:\n%s", out)
+	}
+
+	// A healthy hub keeps the narrow table.
+	useHubPods(t, hubPod("ready", "node-a", corev1.PodRunning, true))
+	if out := mustRun(t, "hub", "info"); strings.Contains(out, "WHY") {
+		t.Errorf("a healthy hub grows a WHY column:\n%s", out)
+	}
+
+	// A reason and a log line share the cell.
+	var buf bytes.Buffer
+	wcmd := &cobra.Command{}
+	wcmd.SetOut(&buf)
+	info := &ocloud.HubInfo{Pods: []ocloud.PodInfo{{Name: "a", Phase: "Running", Reason: "Error", Message: "boom"}}}
+	if err := printHubInfo(wcmd, info, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "Error: boom") {
+		t.Errorf("reason and message are not on one line:\n%s", buf.String())
+	}
+}
+
 // A pod with no node assigned must not add a host name to the summary.
 func TestHubInfoPodWithoutNode(t *testing.T) {
 	useHubPods(t, hubPod("pending", "", corev1.PodPending, false))

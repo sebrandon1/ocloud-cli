@@ -78,6 +78,14 @@ func printHubInfo(cmd *cobra.Command, info *ocloud.HubInfo, showCompleted bool) 
 		})
 	}
 	header := []string{"POD", "COMPONENT", "READY", "STATUS", "RESTARTS"}
+	// The reason a pod is down earns a column only when some pod has one, so
+	// a healthy hub's table stays narrow.
+	if podWhyColumn(visible) {
+		header = append(header, "WHY")
+		for i := range podRows {
+			podRows[i] = append(podRows[i], dash(podWhy(visible[i])))
+		}
+	}
 	// The node is the same on every row of a single-node hub, so it only
 	// earns a column when it distinguishes the rows.
 	if len(nodes) > 1 {
@@ -87,11 +95,36 @@ func printHubInfo(cmd *cobra.Command, info *ocloud.HubInfo, showCompleted bool) 
 		}
 	}
 	if len(podRows) == 0 {
-		// No listed pod means no node was seen either, so this row always
-		// matches the five-column header.
-		podRows = append(podRows, []string{"(none)", "-", "-", "-", "-"})
+		empty := make([]string, len(header))
+		for i := range empty {
+			empty[i] = "-"
+		}
+		empty[0] = "(none)"
+		podRows = append(podRows, empty)
 	}
 	return cliout.PrintTable(out, header, podRows)
+}
+
+// podWhyColumn reports whether any pod has a reason or log line to show.
+func podWhyColumn(pods []ocloud.PodInfo) bool {
+	for _, p := range pods {
+		if podWhy(p) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// podWhy is a pod's reason and last error log line on one line.
+func podWhy(p ocloud.PodInfo) string {
+	switch {
+	case p.Reason != "" && p.Message != "":
+		return p.Reason + ": " + p.Message
+	case p.Reason != "":
+		return p.Reason
+	default:
+		return p.Message
+	}
 }
 
 // writeLine writes one line of the report and propagates a write error.

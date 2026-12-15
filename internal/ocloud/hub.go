@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -96,17 +97,92 @@ func gatherPods(ctx context.Context, c *kube.Clients, namespace string) ([]PodIn
 	pods := make([]PodInfo, 0, len(list.Items))
 	for i := range list.Items {
 		pod := &list.Items[i]
-		pods = append(pods, PodInfo{
+		info := PodInfo{
 			Name:      pod.Name,
 			Component: pod.Labels["app"],
 			Phase:     string(pod.Status.Phase),
 			Ready:     podReady(pod),
 			Restarts:  podRestarts(pod),
 			Node:      pod.Spec.NodeName,
-		})
+		}
+		// A pod that is not ready is the one worth explaining; completed
+		// Job pods are left alone.
+		if !info.Ready && pod.Status.Phase != corev1.PodSucceeded {
+			info.Reason = podNotReadyReason(pod)
+			info.Message = podLogErrorLine(ctx, c, pod)
+		}
+		pods = append(pods, info)
 	}
 	sort.Slice(pods, func(i, j int) bool { return pods[i].Name < pods[j].Name })
 	return pods, warnings
+}
+
+// Log reading is best effort: a bounded tail of the last attempt, and a
+// timeout so an unavailable log endpoint cannot stall the report.
+const (
+	podLogTailLines = int64(50)
+	podLogTimeout   = 3 * time.Second
+	podLogLineMax   = 200
+)
+
+// podNotReadyReason is the container state that explains a pod that is not
+// ready: a waiting reason such as CrashLoopBackOff first, since it names the
+// current state, then the last termination reason.
+func podNotReadyReason(pod *corev1.Pod) string {
+	var waiting, terminated string
+	for _, cs := range pod.Status.ContainerStatuses {
+		if w := cs.State.Waiting; w != nil && w.Reason != "" && waiting == "" {
+			waiting = w.Reason
+		}
+		if t := cs.LastTerminationState.Terminated; t != nil && t.Reason != "" {
+			terminated = t.Reason
+		}
+	}
+	if waiting != "" {
+		return waiting
+	}
+	return terminated
+}
+
+// podLogErrorLine is the last error-looking line of the pod's container log,
+// read from the previous attempt after a restart. It is empty when no log is
+// readable or no line looks like an error.
+func podLogErrorLine(ctx context.Context, c *kube.Clients, pod *corev1.Pod) string {
+	for _, cs := range pod.Status.ContainerStatuses {
+		tail := podLogTailLines
+		opts := &corev1.PodLogOptions{Container: cs.Name, TailLines: &tail, Previous: cs.RestartCount > 0}
+		readCtx, cancel := context.WithTimeout(ctx, podLogTimeout)
+		raw, err := c.Kube.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, opts).DoRaw(readCtx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		if line := lastErrorLine(string(raw)); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// lastErrorLine is the last non-empty log line that mentions an error or a
+// failure, truncated to fit a table cell.
+func lastErrorLine(logs string) string {
+	lines := strings.Split(logs, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		low := strings.ToLower(line)
+		if !strings.Contains(low, "error") && !strings.Contains(low, "failed") {
+			continue
+		}
+		if r := []rune(line); len(r) > podLogLineMax {
+			return string(r[:podLogLineMax]) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 func podReady(pod *corev1.Pod) bool {

@@ -49,6 +49,7 @@ func Doctor(ctx context.Context, c *kube.Clients, opts DoctorOptions) []Check {
 	var checks []Check
 	checks = append(checks, checkProfile(comp))
 	checks = append(checks, checkOperands(c, opts.OCMNamespace))
+	checks = append(checks, checkAlarmsObservability(ctx, c, opts.OCMNamespace))
 	checks = append(checks, checkCRDs(c, RequiredCRDs)...)
 	profile, found := version.ProfileFor(comp.Version)
 	if !found {
@@ -98,6 +99,42 @@ func checkOperands(c *kube.Clients, namespace string) Check {
 		return fail(what, "not ready: "+strings.Join(unhealthy, ", "))
 	}
 	return ok(what, fmt.Sprintf("%d pods ready in %s, including the hardware manager", len(pods), namespace))
+}
+
+// checkAlarmsObservability warns that the O2 alarms server needs ACM
+// Observability: without its Alertmanager, the server's initial alert sync
+// fails and the pod crash-loops.
+func checkAlarmsObservability(ctx context.Context, c *kube.Clients, namespace string) Check {
+	const what = "alarms server"
+	list, err := c.Kube.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return warn(what, "listing pods in "+namespace+": "+err.Error())
+	}
+	deployed := false
+	for i := range list.Items {
+		if isAlarmsServer(&list.Items[i]) {
+			deployed = true
+			break
+		}
+	}
+	if !deployed {
+		return ok(what, "alarms-server is not deployed")
+	}
+	if _, err := c.Kube.CoreV1().Namespaces().Get(ctx, observabilityNamespace, metav1.GetOptions{}); err != nil {
+		return fail(what, "will crash-loop: ACM Observability (MultiClusterObservability) is not enabled, "+
+			"so the initial Alertmanager sync fails; enable ACM Observability")
+	}
+	if _, err := c.Kube.CoreV1().Services(observabilityNamespace).Get(ctx, "alertmanager", metav1.GetOptions{}); err != nil {
+		return fail(what, "will crash-loop: no alertmanager service in "+observabilityNamespace+
+			"; ACM Observability (MultiClusterObservability) is not enabled")
+	}
+	return ok(what, "ACM Observability provides the Alertmanager the alarms server syncs from")
+}
+
+// isAlarmsServer reports whether the pod runs the O2 alarms server, matched by
+// the app label or the deployment-derived name.
+func isAlarmsServer(pod *corev1.Pod) bool {
+	return strings.Contains(pod.Labels["app"], "alarms-server") || strings.Contains(pod.Name, "alarms-server")
 }
 
 func checkCRDs(c *kube.Clients, gvs []schema.GroupVersion) []Check {

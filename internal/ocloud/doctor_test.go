@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,6 +72,37 @@ func TestCheckOperands(t *testing.T) {
 		Status: corev1.PodStatus{Phase: corev1.PodPending}})
 	if got := checkOperands(kubetest.Clients(broken), "oran-o2ims"); got.Status != CheckFail || !strings.Contains(got.Detail, "crashing") {
 		t.Errorf("crashing: %+v", got)
+	}
+}
+
+func TestCheckAlarmsObservability(t *testing.T) {
+	ctx := context.Background()
+	alarms := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims",
+		Name: "alarms-server-5d9f-abcde", Labels: map[string]string{"app": "alarms-server"}}}
+	withAlarms := []runtime.Object{&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims",
+		Name: "hardwaremanager-server-1", Labels: map[string]string{"app": "hardwaremanager-server"}}}, alarms}
+
+	// No alarms server, such as on 4.22: nothing to warn about.
+	if got := checkAlarmsObservability(ctx, kubetest.Clients(pods()), "oran-o2ims"); got.Status != CheckOK ||
+		!strings.Contains(got.Detail, "not deployed") {
+		t.Errorf("no alarms server: %+v", got)
+	}
+	// Deployed without ACM Observability: it crash-loops.
+	if got := checkAlarmsObservability(ctx, kubetest.Clients(withAlarms), "oran-o2ims"); got.Status != CheckFail ||
+		!strings.Contains(got.Detail, "ACM Observability") {
+		t.Errorf("no observability: %+v", got)
+	}
+	// The namespace without the Alertmanager service is still incomplete.
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: observabilityNamespace}}
+	withNS := append(slices.Clone(withAlarms), ns)
+	if got := checkAlarmsObservability(ctx, kubetest.Clients(withNS), "oran-o2ims"); got.Status != CheckFail ||
+		!strings.Contains(got.Detail, "alertmanager") {
+		t.Errorf("no alertmanager: %+v", got)
+	}
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: observabilityNamespace, Name: "alertmanager"}}
+	full := append(slices.Clone(withNS), svc)
+	if got := checkAlarmsObservability(ctx, kubetest.Clients(full), "oran-o2ims"); got.Status != CheckOK {
+		t.Errorf("with observability: %+v", got)
 	}
 }
 
@@ -274,7 +306,7 @@ func TestDoctor(t *testing.T) {
 	for _, ch := range checks {
 		names = append(names, string(ch.Status)+" "+ch.Name)
 	}
-	want := "OK version profile,OK operand pods,OK required CRDs,OK acm version,OK openshift gitops," +
+	want := "OK version profile,OK operand pods,OK alarms server,OK required CRDs,OK acm version,OK openshift gitops," +
 		"OK topology aware lifecycle manager,OK siteconfig,OK default storage class,OK ironic exporter,OK provisioning network," +
 		"OK cluster image sets,OK argo applications,OK bmc conflicts,WARN observability"
 	if got := strings.Join(names, ","); got != want {
