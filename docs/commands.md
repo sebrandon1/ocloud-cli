@@ -936,6 +936,29 @@ With `--service-account`, the token lasts `--duration` (1 hour by default,
 10m to 24h; a longer one needs `--allow-long-token`). `--audience`,
 repeatable, overrides the audiences the hub's release expects.
 
+### Smoke
+
+```sh
+ocloud o2 smoke
+ocloud o2 smoke --metrics
+ocloud o2 smoke --save before.yaml
+ocloud o2 smoke --compare before.yaml
+```
+
+Checks that every O2 service answers after a deploy. For each service
+(inventory, cluster, artifacts, provisioning and monitoring) it GETs
+`/<api>/api_versions` and reports the HTTP status, the `Version` response
+header, and the `uriPrefix` and versions in the body; then it runs the
+service's list calls — locations, sites, pools, resources, resource types,
+subscriptions, clusters, cluster types, templates, provisioning requests and
+alarms — and reports the count or the error. The result is a PASS/FAIL table,
+and any failure exits non-zero. `--metrics` also GETs `/metrics`, which needs a
+token with the Prometheus role.
+
+`--save FILE` writes the report, and `--compare FILE` prints what changed
+against an earlier one (`changed`, `added` or `removed` per check), so a deploy
+can be checked before and after.
+
 ### Inventory
 
 ```sh
