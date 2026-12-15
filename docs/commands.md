@@ -99,11 +99,23 @@ ocloud hub dev-deploy --rollback --namespace oran-o2ims
 | `--timeout` | `10m` | how long to wait for the CSV and the deployments |
 | `--interval` | `5s` | how often to poll while waiting |
 
-The CRDs and the CSV are applied server-side, with `--dry-run` first. Applying
-a CRD that would stop serving a version the installed one serves, or move its
-storage version, is refused; so is a deployment whose immutable selector
-changes. The installed CSV and CRDs are saved under `--backup-dir` before
-anything is written.
+The installed CSV is found by the bundle's package name or, for a product
+build installed under another name (`o-cloud-manager.v5.0.0` for an
+`oran-o2ims.v5.1.0` bundle), by owning one of the bundle's CRDs. The copies OLM
+makes of the CSV in other namespaces are skipped.
+
+The CRDs, the CSV and the bundle's other manifests are applied server-side,
+with `--dry-run` first. dev-deploy takes over fields another manager applied,
+such as an earlier `kubectl apply --server-side` of a CRD. Applying a CRD that
+would stop serving a version the installed one serves, or move its storage
+version, is refused; so is a deployment whose immutable selector changes.
+Bundle manifests that name no namespace go in the CSV's namespace, as OLM
+would place them.
+
+The installed CSV and CRDs are saved under `--backup-dir` before anything is
+written. The CSV dev-deploy writes is annotated `ocloud-dev-deploy/image`; a
+second dev-deploy keeps the first one's backup of the release instead of
+overwriting it, and refuses when that backup is missing.
 
 Replacing the CSV directly skips the InstallPlan, so OLM never creates the
 permission entries the new CSV adds and the CSV stalls in

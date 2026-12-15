@@ -43,8 +43,11 @@ The permission entries the new CSV adds are granted with supplemental Roles
 and bindings labelled ` + "`ocloud-dev-deploy=<csv>`" + `, because replacing the CSV
 directly skips the InstallPlan that OLM would use to create them.
 
-The installed CSV and CRDs are saved under --backup-dir, and --rollback
-restores them and removes the supplemental RBAC.
+The installed CSV is found by package name, or by owning one of the bundle's
+CRDs when a product build installed it under another name. The installed CSV
+and CRDs are saved under --backup-dir, and --rollback restores them and
+removes the supplemental RBAC. A second dev-deploy keeps the first one's
+backup of the release.
 
 This is not supported for production. A Subscription that manages the CSV
 would revert the edit, so dev-deploy refuses unless --force. An existing
