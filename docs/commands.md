@@ -91,7 +91,10 @@ Pods that have already completed, such as the cleanup jobs the operator
 schedules, are counted in the `Pods` line and left out of the table; add
 `--completed` to list them. The `NODE` column appears only when the pods run
 on more than one node, so a single-node hub does not repeat the same host
-name on every row.
+name on every row. When a pod is not ready, a `WHY` column appears with the
+container's last waiting or termination reason and the last error-level log
+line, truncated — such as `CrashLoopBackOff: failed to get alerts: ...` —
+so the log does not have to be read separately.
 
 A partially installed hub still produces a report: a missing component is
 shown as not found and a warning is written to stderr. The command exits
@@ -109,6 +112,10 @@ checks:
 
 - the O-Cloud Manager version has a profile
 - its operand pods are ready (finished cleanup Jobs are ignored)
+- the alarms server has ACM Observability: on 5.x it syncs its initial alerts
+  from the `alertmanager` service in `open-cluster-management-observability`
+  and crash-loops without it, so a hub with no MultiClusterObservability or no
+  such service is reported as a FAIL
 - the required CRDs are served
 - the upstream hub prerequisites: ACM 2.15 or newer, OpenShift GitOps,
   Topology Aware Lifecycle Manager, the SiteConfig component, the

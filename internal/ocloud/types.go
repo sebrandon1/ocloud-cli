@@ -34,6 +34,11 @@ type PodInfo struct {
 	Ready     bool   `json:"ready" yaml:"ready"`
 	Restarts  int32  `json:"restarts" yaml:"restarts"`
 	Node      string `json:"node,omitempty" yaml:"node,omitempty"`
+	// Reason is why a pod that is not ready is not: a waiting reason such as
+	// CrashLoopBackOff, else the container's last termination reason.
+	Reason string `json:"reason,omitempty" yaml:"reason,omitempty"`
+	// Message is the pod's last error-level log line, truncated.
+	Message string `json:"message,omitempty" yaml:"message,omitempty"`
 }
 
 // HubInfo is the hub info report.

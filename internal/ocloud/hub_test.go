@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynfake "k8s.io/client-go/dynamic/fake"
+	kfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
@@ -237,5 +238,101 @@ func TestGatherHubSpokesErrorIsWarning(t *testing.T) {
 	joined := strings.Join(info.Warnings, "; ")
 	if !strings.Contains(joined, "spokes") || !strings.Contains(joined, "boom") {
 		t.Errorf("warnings = %v", info.Warnings)
+	}
+}
+
+func crashingPod(name string, statuses ...corev1.ContainerStatus) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: name, Labels: map[string]string{"app": "alarms-server"}},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: statuses},
+	}
+}
+
+func TestPodNotReadyReason(t *testing.T) {
+	waiting := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}
+	terminated := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled"}}
+	cs := func(state, last corev1.ContainerState) corev1.ContainerStatus {
+		return corev1.ContainerStatus{Name: "c", State: state, LastTerminationState: last}
+	}
+	for name, tc := range map[string]struct {
+		pod  *corev1.Pod
+		want string
+	}{
+		"terminated state is not last": {pod: crashingPod("p", cs(terminated, corev1.ContainerState{})), want: ""},
+		"last termination": {pod: crashingPod("p",
+			cs(corev1.ContainerState{}, terminated)), want: "OOMKilled"},
+		"waiting over last": {pod: crashingPod("p", cs(waiting, terminated)), want: "CrashLoopBackOff"},
+		"waiting anywhere": {pod: crashingPod("p",
+			cs(corev1.ContainerState{}, terminated), cs(waiting, corev1.ContainerState{})), want: "CrashLoopBackOff"},
+		"no statuses": {pod: crashingPod("p"), want: ""},
+	} {
+		if got := podNotReadyReason(tc.pod); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestLastErrorLine(t *testing.T) {
+	cases := map[string]struct {
+		logs string
+		want string
+	}{
+		"last error wins":   {logs: "error: first\nok\nfailed: last\n", want: "failed: last"},
+		"nothing to report": {logs: "starting\nready\n", want: ""},
+		"empty":             {logs: "", want: ""},
+		"truncated":         {logs: "error " + strings.Repeat("x", podLogLineMax), want: "error " + strings.Repeat("x", podLogLineMax-len("error ")) + "…"},
+	}
+	for name, tc := range cases {
+		if got := lastErrorLine(tc.logs); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestGatherPodsExplainsNotReady(t *testing.T) {
+	c := kubetest.Clients([]runtime.Object{crashingPod("alarms-server-1", corev1.ContainerStatus{
+		Name:         "alarms-server",
+		RestartCount: 3,
+		State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+	})})
+	k, ok := c.Kube.(*kfake.Clientset)
+	if !ok {
+		t.Fatal("unexpected typed client")
+	}
+	k.PrependReactor("get", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "log" {
+			return false, nil, nil
+		}
+		return true, &runtime.Unknown{Raw: []byte("starting\nfailed to get alerts: connection refused\n")}, nil
+	})
+
+	pods, warnings := gatherPods(context.Background(), c, "oran-o2ims")
+	if len(warnings) != 0 || len(pods) != 1 {
+		t.Fatalf("pods = %+v, warnings = %v", pods, warnings)
+	}
+	if pods[0].Reason != "CrashLoopBackOff" || pods[0].Message != "failed to get alerts: connection refused" {
+		t.Errorf("pod = %+v", pods[0])
+	}
+}
+
+func TestGatherPodsToleratesLogFailure(t *testing.T) {
+	c := kubetest.Clients([]runtime.Object{crashingPod("alarms-server-1", corev1.ContainerStatus{
+		Name:  "alarms-server",
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+	})})
+	k, ok := c.Kube.(*kfake.Clientset)
+	if !ok {
+		t.Fatal("unexpected typed client")
+	}
+	k.PrependReactor("get", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "log" {
+			return false, nil, nil
+		}
+		return true, nil, errors.New("logs unavailable")
+	})
+
+	pods, _ := gatherPods(context.Background(), c, "oran-o2ims")
+	if len(pods) != 1 || pods[0].Reason != "ImagePullBackOff" || pods[0].Message != "" {
+		t.Errorf("pod = %+v", pods)
 	}
 }
