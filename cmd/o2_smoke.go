@@ -313,6 +313,9 @@ when any check fails.
 
 --save FILE writes the report, and --compare FILE diffs against an earlier one,
 so a deploy can be checked before and after.`,
+		Example: `  ocloud o2 smoke
+  ocloud o2 smoke --save before.yaml
+  ocloud o2 smoke --compare before.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()

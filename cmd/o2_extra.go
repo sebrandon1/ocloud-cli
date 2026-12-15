@@ -15,9 +15,10 @@ import (
 
 func newO2ClustersCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "clusters",
-		Short: "List O2 clusters and their resources",
-		Args:  cobra.NoArgs,
+		Use:     "clusters",
+		Short:   "List O2 clusters and their resources",
+		Example: `  ocloud o2 clusters`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -33,9 +34,10 @@ func newO2ClustersCommand() *cobra.Command {
 		},
 	}
 	types := &cobra.Command{
-		Use:   "types",
-		Short: "List node cluster types",
-		Args:  cobra.NoArgs,
+		Use:     "types",
+		Short:   "List node cluster types",
+		Example: `  ocloud o2 clusters types`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -56,14 +58,16 @@ func newO2ClustersCommand() *cobra.Command {
 
 func newO2ProvisioningCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "provisioning",
-		Short: "List O2 provisioning requests",
+		Use:     "provisioning",
+		Short:   "List O2 provisioning requests",
+		Example: `  ocloud o2 provisioning list`,
 	}
 	cmd.AddCommand(
 		&cobra.Command{
-			Use:   "list",
-			Short: "List provisioning requests",
-			Args:  cobra.NoArgs,
+			Use:     "list",
+			Short:   "List provisioning requests",
+			Example: `  ocloud o2 provisioning list`,
+			Args:    cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, _ []string) error {
 				client, err := o2Client(cmd.Context(), o2CachePath)
 				if err != nil {
@@ -79,9 +83,10 @@ func newO2ProvisioningCommand() *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "get ID",
-			Short: "Show one provisioning request",
-			Args:  cobra.ExactArgs(1),
+			Use:     "get ID",
+			Short:   "Show one provisioning request",
+			Example: `  ocloud o2 provisioning get <id>`,
+			Args:    cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				client, err := o2Client(cmd.Context(), o2CachePath)
 				if err != nil {
@@ -111,9 +116,10 @@ func newO2ProvisioningCommand() *cobra.Command {
 
 func newO2AlarmsCommand(opts *options) *cobra.Command {
 	list := &cobra.Command{
-		Use:   "alarms",
-		Short: "List active alarms (monitoring v1 on 4.22, v2 on 5.x)",
-		Args:  cobra.NoArgs,
+		Use:     "alarms",
+		Short:   "List active alarms (monitoring v1 on 4.22, v2 on 5.x)",
+		Example: `  ocloud o2 alarms`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, version, err := o2AlarmsClient(cmd, opts)
 			if err != nil {
@@ -129,9 +135,10 @@ func newO2AlarmsCommand(opts *options) *cobra.Command {
 		},
 	}
 	ack := &cobra.Command{
-		Use:   "ack ID",
-		Short: "Acknowledge one alarm",
-		Args:  cobra.ExactArgs(1),
+		Use:     "ack ID",
+		Short:   "Acknowledge one alarm",
+		Example: `  ocloud o2 alarms ack <alarm-id>`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, version, err := o2AlarmsClient(cmd, opts)
 			if err != nil {
@@ -168,13 +175,15 @@ func o2AlarmsClient(cmd *cobra.Command, opts *options) (*o2.Client, string, erro
 
 func newO2AlarmConfigCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "alarm-config",
-		Short: "Show or change the alarm service configuration",
+		Use:     "alarm-config",
+		Short:   "Show or change the alarm service configuration",
+		Example: `  ocloud o2 alarm-config show`,
 	}
 	show := &cobra.Command{
-		Use:   "show",
-		Short: "Print the alarm service configuration",
-		Args:  cobra.NoArgs,
+		Use:     "show",
+		Short:   "Print the alarm service configuration",
+		Example: `  ocloud o2 alarm-config show`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, version, err := o2AlarmsClient(cmd, opts)
 			if err != nil {
@@ -200,6 +209,8 @@ func newO2AlarmConfigCommand(opts *options) *cobra.Command {
 		Short: "Merge-patch the alarm service configuration",
 		Long: `Merge-patch the alarm service configuration with the fields in FILE. A
 dry run prints what would change and writes nothing.`,
+		Example: `  ocloud o2 alarm-config set -f patch.yaml --dry-run
+  ocloud o2 alarm-config set -f patch.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			patch, err := loadYAMLMap(file)
@@ -276,9 +287,10 @@ func diffMaps(prefix string, current, patch map[string]any) []string {
 
 func newO2SubscriptionsCommand() *cobra.Command {
 	list := &cobra.Command{
-		Use:   "subscriptions",
-		Short: "List inventory subscriptions",
-		Args:  cobra.NoArgs,
+		Use:     "subscriptions",
+		Short:   "List inventory subscriptions",
+		Example: `  ocloud o2 subscriptions`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -299,9 +311,10 @@ func newO2SubscriptionsCommand() *cobra.Command {
 		eventTypes string
 	)
 	create := &cobra.Command{
-		Use:   "create --callback URL",
-		Short: "Create an inventory subscription",
-		Args:  cobra.NoArgs,
+		Use:     "create --callback URL",
+		Short:   "Create an inventory subscription",
+		Example: `  ocloud o2 subscriptions create --callback https://smo.example.com/events --event-types CREATE`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if callback == "" {
 				return fmt.Errorf("--callback is required")
@@ -330,9 +343,10 @@ func newO2SubscriptionsCommand() *cobra.Command {
 	create.Flags().StringVar(&eventTypes, "event-types", "", "comma-separated event types")
 	var confirm bool
 	remove := &cobra.Command{
-		Use:   "delete ID",
-		Short: "Delete an inventory subscription",
-		Args:  cobra.ExactArgs(1),
+		Use:     "delete ID",
+		Short:   "Delete an inventory subscription",
+		Example: `  ocloud o2 subscriptions delete <id> --confirm`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !confirm {
 				return fmt.Errorf("refusing to delete subscription %s without --confirm", args[0])
@@ -355,9 +369,10 @@ func newO2SubscriptionsCommand() *cobra.Command {
 
 func newO2ArtifactsCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "artifacts",
-		Short: "List managed infrastructure templates",
-		Args:  cobra.NoArgs,
+		Use:     "artifacts",
+		Short:   "List managed infrastructure templates",
+		Example: `  ocloud o2 artifacts`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {
@@ -373,9 +388,10 @@ func newO2ArtifactsCommand() *cobra.Command {
 		},
 	}
 	defaults := &cobra.Command{
-		Use:   "defaults ID",
-		Short: "Print a template's defaults document",
-		Args:  cobra.ExactArgs(1),
+		Use:     "defaults ID",
+		Short:   "Print a template's defaults document",
+		Example: `  ocloud o2 artifacts defaults <template-id>`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := o2Client(cmd.Context(), o2CachePath)
 			if err != nil {

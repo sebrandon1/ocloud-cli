@@ -53,6 +53,9 @@ This is not supported for production. A Subscription that manages the CSV
 would revert the edit, so dev-deploy refuses unless --force. An existing
 database also keeps its schema, so a branch that edits baseline migrations
 needs a fresh one.`,
+		Example: `  ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle --dry-run
+  ocloud hub dev-deploy --image quay.io/me/oran-o2ims:dev --bundle ./bundle
+  ocloud hub dev-deploy --rollback --namespace oran-o2ims`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

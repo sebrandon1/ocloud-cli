@@ -20,8 +20,9 @@ import (
 
 func newQECommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "qe",
-		Short: "Prepare a hub for the eco-gotests O-RAN suite",
+		Use:     "qe",
+		Short:   "Prepare a hub for the eco-gotests O-RAN suite",
+		Example: `  ocloud qe precheck`,
 	}
 	cmd.AddCommand(newQEPrecheckCommand(opts), newQEInitCommand(opts), newQEEnvCommand(opts), newQETokenCommand(opts), newQETeardownCommand(opts))
 	return cmd
@@ -57,6 +58,8 @@ It only reads; the O2 check mints a short-lived token for the test client.
 The O2 endpoint's certificate is verified against --o2-ca, or else the hub's
 default router CA. --print-env prints the suite's environment variables
 instead of the report. The command exits non-zero on any FAIL.`,
+		Example: `  ocloud qe precheck
+  ocloud qe precheck --print-env`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -147,6 +150,8 @@ Nothing that exists is changed: an Inventory that already names an SMO, an
 existing mock SMO, or a template Argo CD manages is reported as skipped with
 the reason. --dry-run reports the actions without changing the hub. --wait
 waits for the Inventory to report the SMO registered.`,
+		Example: `  ocloud qe init --wait
+  ocloud qe init --dry-run`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -217,6 +222,8 @@ The CA bundle ConfigMap is kept while the Inventory still names it. The
 Inventory cloudID and the v1 ClusterTemplate, with any namespace created for
 it, are kept: changing the cloudID changes the O-Cloud's global ID, and the
 template may be in use.`,
+		Example: `  ocloud qe teardown
+  ocloud qe teardown --dry-run`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -268,7 +275,8 @@ audiences the hub's release expects, and print it. It is meant for
 command substitution, as the env file from ` + "`qe env`" + ` does:
 
   export ECO_CNF_RAN_O2IMS_TOKEN="$(ocloud qe token)"`,
-		Args: cobra.NoArgs,
+		Example: `  ocloud qe token`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := o2.CheckTokenDuration(duration, allowLong); err != nil {
 				return err
@@ -317,12 +325,9 @@ Pass --spoke-kubeconfig when the hub's copy does not work from here, such as
 a lab whose API DNS is stale and whose own kubeconfig points at the node IP
 with tls-server-name; the file is not copied or changed. The token
 in oran.env is an ` + "`ocloud qe token`" + ` command, so sourcing the file
-mints a fresh token and none is written to disk:
-
-  ocloud qe env --dir ~/.config/ocloud/qe
-  source ~/.config/ocloud/qe/oran.env
-  ECO_TEST_LABELS='oran && (inventory || cluster-api)' make run-tests`,
-		Args: cobra.NoArgs,
+mints a fresh token and none is written to disk.`,
+		Example: `  ocloud qe env --dir ~/.config/ocloud/qe`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if dir == "" {
 				return fmt.Errorf("--dir is required")

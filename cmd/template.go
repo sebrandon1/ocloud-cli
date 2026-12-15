@@ -23,16 +23,19 @@ import (
 
 func newTemplateCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "template",
-		Short: "Scaffold and manage ClusterTemplates",
+		Use:     "template",
+		Short:   "Scaffold and manage ClusterTemplates",
+		Example: `  ocloud template init -f values.yaml`,
 	}
 	cmd.AddCommand(
 		newTemplateScaffoldCommand(opts),
 		newTemplateCheckCommand(opts),
 		newTemplateInitCommand(opts),
 		newTemplateListCommand(opts),
-		newTemplateGetCommand(opts, "show", "Print a ClusterTemplate"),
+		newTemplateGetCommand(opts, "show", "Print a ClusterTemplate",
+			"  ocloud template show example-sno-v4-22/example-sno.v4-22-1"),
 		newTemplateGetCommand(opts, "schema", "Print the templateParameterSchema a ProvisioningRequest must satisfy",
+			"  ocloud template schema example-sno-v4-22/example-sno.v4-22-1",
 			"spec", "templateParameterSchema"),
 		newTemplateValidateCommand(opts),
 		newTemplateBumpCommand(opts),
@@ -77,6 +80,8 @@ The values file is the record of the render. Addresses from those flags are
 saved in it as extraIPs, and an O-Cloud Manager layout other than the default
 as ocmVersion, so scaffold can be re-run from the file alone. Flags that
 disagree with the file's extraIPs are an error. --dry-run saves nothing.`,
+		Example: `  ocloud template scaffold -f values.yaml --dry-run
+  ocloud template scaffold -f values.yaml --apply`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			values, err := render.LoadValues(file)

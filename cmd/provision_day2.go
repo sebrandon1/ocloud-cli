@@ -46,6 +46,8 @@ all but the patch.
 
 --watch waits until O-Cloud Manager has seen the change and reports the
 request fulfilled, and fails if it reports it failed.`,
+		Example: `  ocloud provision update <uuid> -f params.yaml --dry-run
+  ocloud provision update <uuid> -f params.yaml`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			params, err := loadTemplateParameters(file)
@@ -94,6 +96,8 @@ warns when one upgrades nothing.
 --watch waits until O-Cloud Manager has seen the change and reports the
 request fulfilled, which for an upgrade is after it completes, and fails if it
 reports it failed, such as on a precondition check.`,
+		Example: `  ocloud provision upgrade <uuid> --template-version v4-22-2
+  ocloud provision upgrade <uuid> --template-version v4-22-2 --dry-run`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -138,7 +142,8 @@ the template's schema. --dry-run prints the diff and writes nothing.
 
 --watch waits until O-Cloud Manager has seen the change, reports the hardware
 configured and the request fulfilled, and fails if it reports it failed.`,
-		Args: cobra.ExactArgs(1),
+		Example: `  ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile example-sno --dry-run`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {

@@ -23,6 +23,8 @@ built and releases its hosts. This destroys the cluster, so it needs --confirm;
 
 --wait waits until the request is gone and every host is available again.
 Nothing is forced: finalizers are left to O-Cloud Manager.`,
+		Example: `  ocloud provision delete <uuid> --dry-run
+  ocloud provision delete <uuid> --confirm --wait`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dopts.DryRun && !confirm {
@@ -60,6 +62,8 @@ func newProvisionLogsCommand(opts *options) *cobra.Command {
 name, BareMetalHosts or hostnames, from the O-Cloud Manager controller, the
 hardware manager, the BareMetalHost operator and Ironic. Each line is prefixed
 with its pod and container.`,
+		Example: `  ocloud provision logs
+  ocloud provision logs <uuid> --since 24h`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

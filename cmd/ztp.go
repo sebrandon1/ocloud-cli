@@ -13,8 +13,9 @@ import (
 
 func newZTPCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ztp",
-		Short: "Free hosts held by a GitOps ZTP spoke, and undo it",
+		Use:     "ztp",
+		Short:   "Free hosts held by a GitOps ZTP spoke, and undo it",
+		Example: `  ocloud ztp backup <cluster> --out ./backup`,
 	}
 	cmd.AddCommand(
 		newZTPBackupCommand(opts),
@@ -50,7 +51,8 @@ The command fails when a node's BMC address or credentials could not be saved,
 because the backup could not power the host off or import it again. The files
 read so far are still written. A missing pull secret, ManagedCluster or
 Application is only a note.`,
-		Args: cobra.ExactArgs(1),
+		Example: `  ocloud ztp backup <cluster> --out ./backup`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if outDir == "" {
 				return fmt.Errorf("--out is required")
@@ -125,6 +127,8 @@ the old hosts off with ` + "`ztp power-off`" + `, or the new cluster's API is
 reached through the old load balancer.
 
 Nothing is forced: the finalizers do the cleanup in their own order.`,
+		Example: `  ocloud ztp teardown <cluster> --dry-run
+  ocloud ztp teardown <cluster> --confirm`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !topts.DryRun && !confirm {
@@ -177,6 +181,8 @@ holding the old API and ingress VIPs. Power them off before reusing their DNS
 names.
 
 This powers machines off, so it needs --confirm. Dry-run with --dry-run.`,
+		Example: `  ocloud ztp power-off <cluster> --backup ./backup --dry-run
+  ocloud ztp power-off <cluster> --backup ./backup --confirm`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !dryRun && !confirm {
@@ -227,6 +233,8 @@ func newZTPRestoreCommand(opts *options) *cobra.Command {
 
 If the backup was taken after sync was already off, the Applications carry no
 policy; --automated restores automated sync with prune and self-heal instead.`,
+		Example: `  ocloud ztp restore <cluster> --backup ./backup
+  ocloud ztp restore <cluster> --backup ./backup --dry-run`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

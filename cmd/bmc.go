@@ -16,8 +16,9 @@ import (
 
 func newServerBMCCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "bmc",
-		Short: "Talk to a server's BMC over Redfish",
+		Use:     "bmc",
+		Short:   "Talk to a server's BMC over Redfish",
+		Example: `  ocloud server bmc ping example-server-1`,
 	}
 	cmd.AddCommand(newBMCPingCommand(opts), newBMCPowerCommand(opts))
 	return cmd
@@ -85,7 +86,9 @@ func newBMCPingCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "ping [NAMESPACE/]NAME",
 		Short: "Check that the BMC answers Redfish",
-		Args:  cobra.ExactArgs(1),
+		Example: `  ocloud server bmc ping example-server-1
+  ocloud server bmc ping example-server-1 --bmc-insecure-tls`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, server, address, err := bmcClient(cmd.Context(), opts, namespace, args[0], insecureTLS)
 			if err != nil {
@@ -130,7 +133,10 @@ func newBMCPowerCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "power [NAMESPACE/]NAME --state on|off|reset",
 		Short: "Power a server on, off or reset it",
-		Args:  cobra.ExactArgs(1),
+		Example: `  ocloud server bmc power example-server-1 --state off --dry-run
+  ocloud server bmc power example-server-1 --state on
+  ocloud server bmc power example-server-1 --state off --confirm`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			state = strings.ToLower(state)
 			action, ok := powerActions[state]

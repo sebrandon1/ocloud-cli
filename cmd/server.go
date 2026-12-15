@@ -15,8 +15,9 @@ import (
 
 func newServerCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "server",
-		Short: "Manage bare-metal servers (BareMetalHosts)",
+		Use:     "server",
+		Short:   "Manage bare-metal servers (BareMetalHosts)",
+		Example: `  ocloud server list --pool example-pool`,
 	}
 	cmd.AddCommand(
 		newServerAddCommand(opts),
@@ -39,7 +40,9 @@ func newServerAddCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add",
 		Short: "Onboard servers from lab.yaml",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud server add -f lab.yaml --dry-run
+  ocloud server add -f lab.yaml`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := ocloud.LoadLab(file)
 			if err != nil {
@@ -68,7 +71,9 @@ func newServerListCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List BareMetalHosts across namespaces",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud server list
+  ocloud server list --pool example-pool`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -88,9 +93,10 @@ func newServerListCommand(opts *options) *cobra.Command {
 func newServerShowCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "show [NAMESPACE/]NAME",
-		Short: "Show one BareMetalHost",
-		Args:  cobra.ExactArgs(1),
+		Use:     "show [NAMESPACE/]NAME",
+		Short:   "Show one BareMetalHost",
+		Example: `  ocloud server show example-server-1`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -120,9 +126,10 @@ func newServerInspectWaitCommand(opts *options) *cobra.Command {
 		timeout   time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "inspect-wait [NAMESPACE/]NAME",
-		Short: "Wait until the BareMetalHost is available and inspected",
-		Args:  cobra.ExactArgs(1),
+		Use:     "inspect-wait [NAMESPACE/]NAME",
+		Short:   "Wait until the BareMetalHost is available and inspected",
+		Example: `  ocloud server inspect-wait example-server-1`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -166,7 +173,9 @@ func newServerRemoveCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove",
 		Short: "Remove servers and their secrets",
-		Args:  cobra.NoArgs,
+		Example: `  ocloud server remove -f lab.yaml --dry-run
+  ocloud server remove -f lab.yaml --confirm`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := ocloud.LoadLab(file)
 			if err != nil {
@@ -213,6 +222,8 @@ of a GitOps ZTP spoke, use --from-backup instead: a server cannot be onboarded
 while the spoke's BareMetalHost still holds its BMC, and ztp teardown deletes
 the ClusterInstance along with it. Run ztp backup, ztp teardown and
 ztp power-off first.`,
+		Example: `  ocloud server import --from-clusterinstance cluster-a/my-cluster --pool example-pool
+  ocloud server import --from-backup ./backup --pool example-pool`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			importOpts := ocloud.ImportOptions{

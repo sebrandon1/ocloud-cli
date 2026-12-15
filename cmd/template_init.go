@@ -80,7 +80,8 @@ is not a terminal, the file is built from the flags, and a missing value is an
 error. Running it again offers the file's values as defaults.
 
 It writes the file and stops: nothing is rendered or applied.`,
-		Args: cobra.NoArgs,
+		Example: `  ocloud template init -f values.yaml`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			current, exists, err := currentValues(file)
 			if err != nil {

@@ -35,6 +35,7 @@ func NewRootCommand(version string) *cobra.Command {
 It inspects the O-Cloud Manager installation on an OpenShift hub and, in later
 releases, onboards servers, validates ClusterTemplates and provisions clusters
 through ProvisioningRequests.`,
+		Example:      `  ocloud hub info`,
 		SilenceUsage: true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			// The human-readable report is the absence of a flag, not a value.

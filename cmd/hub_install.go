@@ -29,6 +29,8 @@ the O-Cloud Manager operator, then optionally wait for it to become ready.
 
 The objects are created only; a rerun reports them unchanged. Use --dry-run to
 see what would change without writing anything.`,
+		Example: `  ocloud hub install --dry-run
+  ocloud hub install --wait`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

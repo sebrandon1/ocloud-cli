@@ -11,8 +11,9 @@ import (
 
 func newVerifyCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "verify",
-		Short: "Prove a spoke is managed the O-Cloud Manager way and is observable",
+		Use:     "verify",
+		Short:   "Prove a spoke is managed the O-Cloud Manager way and is observable",
+		Example: `  ocloud verify cluster example-sno`,
 	}
 	cmd.AddCommand(newVerifyClusterCommand(opts), newVerifyMetricsCommand(opts))
 	return cmd
@@ -37,7 +38,8 @@ func newVerifyClusterCommand(opts *options) *cobra.Command {
 
 Each check prints PASS, WARN or FAIL with its evidence; the command exits
 non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
-		Args: cobra.ExactArgs(1),
+		Example: `  ocloud verify cluster example-sno --node-ip 192.0.2.10`,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -95,6 +97,8 @@ func newVerifyMetricsCommand(opts *options) *cobra.Command {
 
 With --baremetal, also look for baremetal_* hardware sensor series. A cluster
 whose hosts are detached has none, which is a warning.`,
+		Example: `  ocloud verify metrics example-sno --token "$TOKEN"
+  ocloud verify metrics example-sno --token "$TOKEN" --baremetal`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if token == "" {

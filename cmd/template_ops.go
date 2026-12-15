@@ -32,9 +32,10 @@ func hubProfile(ctx context.Context, cmd *cobra.Command, dyn dynamic.Interface) 
 func newTemplateListCommand(opts *options) *cobra.Command {
 	var namespace string
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "List ClusterTemplates and whether they are validated",
-		Args:  cobra.NoArgs,
+		Use:     "list",
+		Short:   "List ClusterTemplates and whether they are validated",
+		Example: `  ocloud template list`,
+		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -67,11 +68,12 @@ func newTemplateListCommand(opts *options) *cobra.Command {
 
 // newTemplateGetCommand builds `show` and `schema`, which differ only in
 // which part of the ClusterTemplate they print.
-func newTemplateGetCommand(opts *options, use, short string, path ...string) *cobra.Command {
+func newTemplateGetCommand(opts *options, use, short, example string, path ...string) *cobra.Command {
 	return &cobra.Command{
-		Use:   use + " [NAMESPACE/]NAME",
-		Short: short,
-		Args:  cobra.ExactArgs(1),
+		Use:     use + " [NAMESPACE/]NAME",
+		Short:   short,
+		Example: example,
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
@@ -114,6 +116,8 @@ be pulled with the template's pull secret, and the ztp-<namespace> policy
 namespace exists.
 
 With --wait it then waits for the ClusterTemplateValidated condition.`,
+		Example: `  ocloud template validate example-sno-v4-22/example-sno.v4-22-1
+  ocloud template validate example-sno-v4-22/example-sno.v4-22-1 --wait`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
@@ -160,6 +164,8 @@ func newTemplateBumpCommand(opts *options) *cobra.Command {
 immutable. To change them, or to move to a new OpenShift release, copy the
 template to a new version. The ConfigMaps are copied under names with the new
 version; --image-set and --cluster-version edit the copied defaults.`,
+		Example: `  ocloud template bump example-sno-v4-22/example-sno.v4-22-1 --to-version v4-22-2
+  ocloud template bump example-sno-v4-22/example-sno.v4-22-1 --to-version v4-22-2 --dry-run`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)

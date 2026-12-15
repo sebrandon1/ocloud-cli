@@ -33,6 +33,8 @@ exist, when a template version is already spent:
 
 The hub is only read. --offline skips it. The command exits non-zero on any
 FAIL.`,
+		Example: `  ocloud template check -f values.yaml --offline
+  ocloud template check -f values.yaml --node-ip <node-ip> --from-dns`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			values, err := render.LoadValues(file)
