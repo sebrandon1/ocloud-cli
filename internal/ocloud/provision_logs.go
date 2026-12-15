@@ -1,7 +1,6 @@
 package ocloud
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -117,22 +116,24 @@ func matchLog(ctx context.Context, k kubernetes.Interface, pod *corev1.Pod, cont
 }
 
 // filterLines copies the lines of r that contain any term to w, prefixed.
-// A line too long to scan ends the copy with a comment line, not an error.
+// With no terms every line is copied. A line too long to scan ends the copy
+// with a comment line, not an error.
 func filterLines(r io.Reader, prefix string, terms []string, w io.Writer) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), maxLogLine)
-	for sc.Scan() {
-		line := sc.Text()
+	err := scanLines(r, func(line string) error {
 		for _, t := range terms {
-			if strings.Contains(line, t) {
-				if _, err := fmt.Fprintf(w, "%s: %s\n", prefix, line); err != nil {
-					return err
-				}
-				break
+			if !strings.Contains(line, t) {
+				continue
 			}
+			_, err := fmt.Fprintf(w, "%s: %s\n", prefix, line)
+			return err
 		}
-	}
-	if err := sc.Err(); err != nil {
+		if len(terms) == 0 {
+			_, err := fmt.Fprintf(w, "%s: %s\n", prefix, line)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		_, werr := fmt.Fprintf(w, "# %s: %v\n", prefix, err)
 		return werr
 	}
