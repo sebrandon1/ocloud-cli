@@ -36,6 +36,23 @@ func TestProbeAPIVersions(t *testing.T) {
 		t.Errorf("unauthorized probe = %+v", unauthorized)
 	}
 
+	// A router page for a down service names it instead of the page.
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte("<html>Application is not available</html>"))
+	}))
+	defer page.Close()
+	cPage, err := New(page.URL, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if probe := cPage.ProbeAPIVersions(context.Background(), InventoryRoot); probe.OK() ||
+		!strings.Contains(probe.Error, "resource server unavailable") ||
+		strings.Contains(probe.Error, "<html>") {
+		t.Errorf("router page probe = %+v", probe)
+	}
+
 	// A connection failure is part of the report, not an error to check.
 	srv.Close()
 	if probe := c.ProbeAPIVersions(context.Background(), InventoryRoot); probe.OK() || probe.Error == "" {

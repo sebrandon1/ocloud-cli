@@ -74,7 +74,10 @@ func (c *Client) ProbeAPIVersions(ctx context.Context, root string) APIVersionsR
 		report.URIPrefix, report.Versions = doc.URIPrefix, doc.APIVersions
 	}
 	if !report.OK() {
-		report.Error = fmt.Sprintf("HTTP %d: %s", resp.Status, strings.TrimSpace(string(resp.Body)))
+		report.Error = routerError(root+"/api_versions", resp.Status, resp.Header.Get("Content-Type"), resp.Body)
+		if report.Error == "" {
+			report.Error = fmt.Sprintf("HTTP %d: %s", resp.Status, strings.TrimSpace(string(resp.Body)))
+		}
 	}
 	return report
 }
