@@ -226,7 +226,8 @@ so the log does not have to be read separately.
 
 A partially installed hub still produces a report: a missing component is
 shown as not found and a warning is written to stderr. The command exits
-non-zero only when the API server cannot be reached.
+non-zero when the API server cannot be reached, or when the cluster does not
+serve `ocloud.openshift.io`; in both cases it has already printed the report.
 
 ### `ocloud hub doctor`
 
@@ -709,8 +710,9 @@ ocloud provision hwprofile-change <uuid> --node-group controller --hwprofile exa
   when that template's `release` is higher than the ManagedCluster's
   `openshiftVersion`, and then needs `upgradeDefaults` on the template or
   `upgradeParameters` on the request. `upgrade`, with `--dry-run` too, refuses
-  such a move without one (or a `clusterVersion` one on 4.22, which does not
-  carry it out), and warns when a move upgrades nothing.
+  such a move without one, refuses a `clusterVersion` upgrade on a release that
+  does not carry it out (4.22, where it names `imageBasedGroupUpgrade`
+  instead), and warns when a move upgrades nothing.
 - **`hwprofile-change`** sets the node group's `hwProfile` in the request's
   `templateParameters.hwMgmtParameters.nodeGroupData`, keeping the other
   entries, and checks the result against the schema. O-Cloud Manager then
@@ -841,7 +843,7 @@ again changes nothing:
 |---|---|---|---|
 | cloudID | Sets the Inventory `spec.cloudID` to a new UUID (or `--cloud-id`) | It is already set | `--skip-cloud-id` |
 | test client | Creates the `--test-client` ServiceAccount in the O-Cloud Manager namespace and binds it to `oran-o2ims-admin-role` (`oran-o2ims-test-client-binding`, as upstream's testing manifest names it) | They already exist | `--skip-test-client`, `--test-client` |
-| ClusterTemplate | Copies the newest template of the family to `<name>.<affix>-v1`, with its defaults ConfigMaps and without `templateId` | `-v1` exists, the source is managed by Argo CD (add it to the Git repo instead), or its `spec.name` is not `--template` | `--skip-template`, `--from-template` |
+| ClusterTemplate | Copies the first validated template of the family (its lowest version name, chosen for stability) to `<name>.<affix>-v1`, with its defaults ConfigMaps and without `templateId` | `-v1` exists, the source is managed by Argo CD (add it to the Git repo instead), or its `spec.name` is not `--template` | `--skip-template`, `--from-template` |
 | mock SMO | Deploys the oran-mock-smo server, its RBAC, a serving-cert Service and the Route `<--smo-subdomain>.<apps domain>` in `--smo-namespace` | `oran-smo-server` already exists | `--skip-smo`, `--smo-image` |
 | SMO registration | Writes the router CA to ConfigMap `o2ims-smo-ca-bundle` and points the Inventory `spec.smo` at the mock SMO | The Inventory registers another SMO | `--skip-smo` |
 
