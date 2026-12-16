@@ -843,7 +843,9 @@ file `provision create -f` reads:
    from `o2 login`, or `--o2-endpoint`, `--o2-token`, `--o2-ca`,
    `--o2-server-name` and `--o2-token-cache`; `--skip-o2` skips the step.
    The run refuses to start when there is no saved token, or when it expires
-   before `--timeout` ends, rather than failing here an hour in
+   before `--timeout` ends, rather than failing here an hour in. `o2 login`
+   mints a 1h token by default, so log in with a `--duration` that covers the
+   run (the error suggests one)
 5. **teardown**: deletes the request and waits until its hosts are
    `available` again (`--delete-interval`, `--delete-timeout`)
 

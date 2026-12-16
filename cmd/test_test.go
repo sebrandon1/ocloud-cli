@@ -177,7 +177,6 @@ func TestScenarioSmoke(t *testing.T) {
 
 func TestCheckScenarioToken(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	deadline := now.Add(3 * time.Hour)
 	dir := t.TempDir()
 	cache := func(name string, c *o2.TokenCache) string {
 		path := filepath.Join(dir, name)
@@ -200,12 +199,12 @@ func TestCheckScenarioToken(t *testing.T) {
 		{"valid through the timeout", o2Options{cachePath: valid}, ""},
 		{"no expiry recorded", o2Options{cachePath: noExpiry}, ""},
 		{"explicit token", o2Options{token: "x", cachePath: missing}, ""},
-		{"expires during the run", o2Options{cachePath: short}, "o2 login --service-account oran-o2ims/test-client"},
-		{"no saved token", o2Options{cachePath: missing}, "no saved O2 token"},
+		{"expires during the run", o2Options{cachePath: short}, "o2 login --service-account oran-o2ims/test-client --duration 4h`"},
+		{"no saved token", o2Options{cachePath: missing}, "no saved O2 token for the smoke checks: run `ocloud o2 login --duration 4h`"},
 		{"saved for another endpoint", o2Options{endpoint: "https://other", cachePath: valid}, "no saved O2 token"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := checkScenarioToken(tc.opts, deadline)
+			err := checkScenarioToken(tc.opts, now, 3*time.Hour)
 			switch {
 			case tc.want == "" && err != nil:
 				t.Errorf("refused: %v", err)
@@ -219,8 +218,20 @@ func TestCheckScenarioToken(t *testing.T) {
 	if err := os.WriteFile(unreadable, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkScenarioToken(o2Options{cachePath: unreadable}, deadline); err == nil {
+	if err := checkScenarioToken(o2Options{cachePath: unreadable}, now, 3*time.Hour); err == nil {
 		t.Error("an unreadable cache was accepted")
+	}
+}
+
+func TestScenarioTokenDuration(t *testing.T) {
+	for timeout, want := range map[time.Duration]time.Duration{
+		3 * time.Hour:    4 * time.Hour,
+		90 * time.Minute: 3 * time.Hour,
+		40 * time.Hour:   24 * time.Hour,
+	} {
+		if got := scenarioTokenDuration(timeout); got != want {
+			t.Errorf("scenarioTokenDuration(%s) = %s, want %s", timeout, got, want)
+		}
 	}
 }
 

@@ -65,7 +65,7 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 				return err
 			}
 			if !skipO2 {
-				if err := checkScenarioToken(o2opts, time.Now().Add(sopts.Watch.Timeout)); err != nil {
+				if err := checkScenarioToken(o2opts, time.Now(), sopts.Watch.Timeout); err != nil {
 					return err
 				}
 			}
@@ -123,8 +123,10 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 
 // checkScenarioToken refuses a run whose O2 smoke step would be rejected.
 // That step comes after install, often an hour or more in, so the saved token
-// must still be valid when --timeout ends. An --o2-token is not checked.
-func checkScenarioToken(o2opts o2Options, deadline time.Time) error {
+// must still be valid when timeout ends. An --o2-token is not checked. The
+// error names a login whose --duration covers the run: o2 login's default
+// lifetime is shorter than test run's default --timeout.
+func checkScenarioToken(o2opts o2Options, now time.Time, timeout time.Duration) error {
 	if o2opts.token != "" {
 		return nil
 	}
@@ -136,14 +138,22 @@ func checkScenarioToken(o2opts o2Options, deadline time.Time) error {
 	if endpoint == "" {
 		endpoint = cache.Endpoint
 	}
+	login := fmt.Sprintf("%s --duration %dh", cache.RenewCommand(), int(scenarioTokenDuration(timeout).Hours()))
 	if cache.TokenFor(endpoint) == "" {
-		return fmt.Errorf("no saved O2 token for the smoke checks: run `ocloud o2 login`, pass --o2-token, or pass --skip-o2")
+		return fmt.Errorf("no saved O2 token for the smoke checks: run `%s`, pass --o2-token, or pass --skip-o2", login)
 	}
-	if !cache.ExpiresAt.IsZero() && cache.ExpiresAt.Before(deadline) {
+	if !cache.ExpiresAt.IsZero() && cache.ExpiresAt.Before(now.Add(timeout)) {
 		return fmt.Errorf("the saved O2 token expires at %s, before this run's --timeout ends: run `%s`, or pass --skip-o2",
-			cache.ExpiresAt.UTC().Format(time.RFC3339), cache.RenewCommand())
+			cache.ExpiresAt.UTC().Format(time.RFC3339), login)
 	}
 	return nil
+}
+
+// scenarioTokenDuration is a token lifetime that outlasts a run: timeout plus
+// an hour for verify and teardown, in whole hours, at most the longest token
+// o2 login mints without --allow-long-token.
+func scenarioTokenDuration(timeout time.Duration) time.Duration {
+	return min((timeout + time.Hour).Round(time.Hour), o2.MaxTokenDuration)
 }
 
 // scenarioSmoke runs the `o2 smoke` checks for `test run`. alarms is the
