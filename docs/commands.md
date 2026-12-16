@@ -641,6 +641,12 @@ existing request for the same cluster, or `.ocloud/state.yaml` next to the
 values file, or it is newly generated and saved there. Re-running `create`
 is safe, and a request whose spec differs from the file is refused.
 
+`templateName` is the ClusterTemplate's `spec.name`, or `namespace~name` to
+pick one namespace. O-Cloud Manager builds with the OCPBUGS-156492 fix
+require `namespace~name` in the request; `create` reads the
+ProvisioningRequest CRD and writes whichever form the hub takes, so the same
+values file works on older and newer hubs.
+
 For a single-node template, `create` also resolves `api` and the console name
 and warns when they answer on different addresses: that is the multi-node
 shape, and an SNO can only serve both if the node carries them, so the hub

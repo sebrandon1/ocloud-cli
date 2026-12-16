@@ -119,16 +119,74 @@ func ResolveUUID(ctx context.Context, dyn dynamic.Interface, v *ProvisionValues,
 	return newUUID(), true, nil
 }
 
-// FindTemplate finds the ClusterTemplate a request refers to, in any
+// templateRefSeparator splits a scoped ClusterTemplate reference,
+// namespace~name. O-Cloud Manager builds with the OCPBUGS-156492 fix require
+// that form in spec.templateName; older ones take the plain name.
+const templateRefSeparator = "~"
+
+// SplitTemplateRef splits a namespace~name reference. A plain name has no
 // namespace.
+func SplitTemplateRef(ref string) (namespace, name string) {
+	if ns, n, ok := strings.Cut(ref, templateRefSeparator); ok {
+		return ns, n
+	}
+	return "", ref
+}
+
+// provisioningRequestCRD is the CRD whose templateName validation shows which
+// reference form the hub takes.
+const provisioningRequestCRD = "provisioningrequests.clcm.openshift.io"
+
+// ScopedTemplateRefs reports whether the hub requires spec.templateName in
+// namespace~name form. It reads the ProvisioningRequest CRD: such hubs
+// validate templateName with a rule that matches on "~". Reading the schema
+// works the same on every release the fix was backported to.
+func ScopedTemplateRefs(ctx context.Context, dyn dynamic.Interface) (bool, error) {
+	crd, err := dyn.Resource(kube.GVRCRD).Get(ctx, provisioningRequestCRD, metav1.GetOptions{})
+	if err != nil {
+		return false, fmt.Errorf("reading CRD %s: %w", provisioningRequestCRD, err)
+	}
+	versions, _, _ := unstructured.NestedSlice(crd.Object, "spec", "versions")
+	for _, raw := range versions {
+		v, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		rules, _, _ := unstructured.NestedSlice(v, "schema", "openAPIV3Schema", "properties", "spec",
+			"properties", "templateName", "x-kubernetes-validations")
+		for _, r := range rules {
+			if rule, ok := r.(map[string]any); ok {
+				if expr, _ := rule["rule"].(string); strings.Contains(expr, templateRefSeparator) {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
+}
+
+// TemplateRef is how a request on this hub refers to ct: namespace~name when
+// scoped, else the plain name.
+func TemplateRef(ct *unstructured.Unstructured, scoped bool) string {
+	name := str(ct, "spec", "name")
+	if scoped {
+		return ct.GetNamespace() + templateRefSeparator + name
+	}
+	return name
+}
+
+// FindTemplate finds the ClusterTemplate a request refers to. name is the
+// plain name, searched in every namespace, or namespace~name.
 func FindTemplate(ctx context.Context, dyn dynamic.Interface, name, version string) (*unstructured.Unstructured, error) {
 	list, err := dyn.Resource(kube.GVRClusterTemplate).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing ClusterTemplates: %w", err)
 	}
+	namespace, base := SplitTemplateRef(name)
 	for i := range list.Items {
 		ct := &list.Items[i]
-		if str(ct, "spec", "name") == name && str(ct, "spec", "version") == version {
+		if (namespace == "" || ct.GetNamespace() == namespace) &&
+			str(ct, "spec", "name") == base && str(ct, "spec", "version") == version {
 			return &list.Items[i], nil
 		}
 	}
@@ -285,6 +343,9 @@ func str(u *unstructured.Unstructured, fields ...string) string {
 
 // PrepareProvision finds the request's ClusterTemplate, requires that O-Cloud
 // Manager has validated it, and checks the parameters against its schema.
+// It then rewrites v.TemplateName in the form the hub takes (namespace~name
+// or the plain name), so one values file works on both. When the CRD cannot
+// be read, the name is left as written.
 func PrepareProvision(ctx context.Context, dyn dynamic.Interface, v *ProvisionValues) error {
 	ct, err := FindTemplate(ctx, dyn, v.TemplateName, v.TemplateVersion)
 	if err != nil {
@@ -294,7 +355,13 @@ func PrepareProvision(ctx context.Context, dyn dynamic.Interface, v *ProvisionVa
 		return fmt.Errorf("ClusterTemplate %s/%s is not validated; see `ocloud template validate %s/%s`",
 			ct.GetNamespace(), ct.GetName(), ct.GetNamespace(), ct.GetName())
 	}
-	return ValidateParameters(ct, v.TemplateParameters)
+	if err := ValidateParameters(ct, v.TemplateParameters); err != nil {
+		return err
+	}
+	if scoped, err := ScopedTemplateRefs(ctx, dyn); err == nil {
+		v.TemplateName = TemplateRef(ct, scoped)
+	}
+	return nil
 }
 
 // SNODNSPreflight warns when a single-node template's DNS is written for a

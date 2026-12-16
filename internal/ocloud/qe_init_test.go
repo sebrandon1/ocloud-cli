@@ -439,6 +439,11 @@ func TestQEFindSpoke(t *testing.T) {
 	if _, err := QEFindSpoke(ctx, c, "", "", ""); err == nil || !strings.Contains(err.Error(), "several") {
 		t.Errorf("ambiguous: %v", err)
 	}
+	// A hub that takes namespace~name references stores the scoped form.
+	scoped := kubetest.Clients(nil, pr("pr-c", "sno-ns~sno", "spoke-c"))
+	if got, err := QEFindSpoke(ctx, scoped, "", "sno", ""); err != nil || got.Cluster != "spoke-c" {
+		t.Errorf("scoped reference = %+v, %v", got, err)
+	}
 	if _, err := QEFindSpoke(ctx, c, "", "missing", ""); err == nil || !strings.Contains(err.Error(), "provision a spoke") {
 		t.Errorf("none: %v", err)
 	}

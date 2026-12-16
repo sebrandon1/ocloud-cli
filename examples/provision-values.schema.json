@@ -26,7 +26,7 @@
     },
     "templateName": {
       "type": "string",
-      "description": "ClusterTemplate spec.name"
+      "description": "ClusterTemplate spec.name, or namespace~name to pick one namespace; create writes the form the hub takes"
     },
     "templateVersion": {
       "type": "string",
