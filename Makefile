@@ -9,7 +9,7 @@ PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 # Linux CI has sha256sum; macOS ships shasum instead.
 SHA256 ?= $(shell command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo "shasum -a 256")
 
-.PHONY: help build install dist fmt vet lint test tidy-check coverage check-coverage coverage-funcs check-fixtures smoke
+.PHONY: help build install dist fmt vet lint test tidy-check coverage check-coverage coverage-funcs check-fixtures smoke smoke-test
 
 help: ## Show the targets
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -74,3 +74,6 @@ smoke: build ## Run the offline smoke test
 	./$(APP_NAME) version
 	./$(APP_NAME) --help >/dev/null
 	./$(APP_NAME) completion bash >/dev/null
+
+smoke-test: build ## Drive the binary against a cluster (needs a kubeconfig; --offline skips)
+	./hack/smoke-test.sh

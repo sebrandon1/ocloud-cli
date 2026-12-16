@@ -2,7 +2,7 @@
 
 ## What runs on a pull request
 
-Two jobs run on every pull request against `main`; the same workflow runs on
+Three jobs run on every pull request against `main`; the same workflow runs on
 `main` itself and can be started by hand with `workflow_dispatch`.
 
 | Step | What it enforces |
@@ -12,6 +12,7 @@ Two jobs run on every pull request against `main`; the same workflow runs on
 | `make vet` | `go vet` |
 | `make check-coverage` | the whole suite, once, under `-race`; then both coverage gates |
 | `make smoke` | the built binary prints its version, help and a completion script |
+| `make smoke-test` | the binary against a KinD cluster: offline commands, the not-a-hub errors, and CRUD on the O-Cloud Manager CRDs |
 | `make dist VERSION=ci` | all four release platforms cross-compile |
 | `golangci-lint` | the linters in [`.golangci.yml`](../.golangci.yml), pinned in the workflow |
 | `govulncheck` | no reachable vulnerability in the dependency graph |
@@ -49,6 +50,7 @@ make coverage        # the same profile, printed as a table, without failing
 make lint            # golangci-lint
 make check-fixtures  # lab data and empty files
 make smoke           # build, then version, help and completion
+make smoke-test      # offline checks, then a CRUD loop on a KinD cluster
 make dist VERSION=ci # the four release tarballs and SHA256SUMS
 make tidy-check      # go.mod is tidy
 ```
@@ -59,6 +61,45 @@ To see the gates fail on a healthy tree:
 make check-coverage COVERAGE_FLOOR=100
 make check-coverage COVERAGE_THRESHOLD=100
 ```
+
+## Cluster-backed smoke test
+
+`make smoke-test` runs [`hack/smoke-test.sh`](../hack/smoke-test.sh), which
+drives the built binary against a cluster in three tiers:
+
+- **Offline** (no cluster): `version`, every group's `--help`, the completion
+  scripts, `template init --offline`, `template check --offline` (including a
+  deliberately broken values file), and `template scaffold` for both the 4.22
+  and 5.1 layouts. The fixtures (a dummy pull secret and a throwaway SSH key)
+  are generated in a temporary directory.
+- **Connection** (any cluster): `hub ca fetch`, and the read commands against a
+  cluster without the O-Cloud Manager API groups, which must fail with the
+  actionable "not installed there" message rather than a raw 404. It also
+  checks that `-v` traces requests and that `--context` is honoured.
+- **CRUD** (KinD only): installs the CRDs from
+  [`hack/smoke/crds`](../hack/smoke/crds) and runs `infra`, `server`,
+  `hwprofile`, `template` and `provision` against real objects. The CRDs are
+  upstream copies with no controller; the validation condition the operator
+  would set is patched in the test, and `provision create` creates a real
+  request that the test then deletes.
+
+The `smoke-kind` job creates the cluster with
+[quick-k8s](https://github.com/palmsoftware/quick-k8s). It needs no secret, so
+it also runs for pull requests from forks. `SMOKE_REQUIRE_CLUSTER=1` makes an
+unreachable cluster a failure rather than a skip; the job sets it.
+
+Locally:
+
+```sh
+make smoke-test                              # $KUBECONFIG, or ~/.kube/config
+hack/smoke-test.sh --offline                 # no cluster
+hack/smoke-test.sh --kubeconfig ~/.kube/config --context kind-kind
+```
+
+The CRD tier refuses a cluster that does not look like KinD unless
+`--allow-any-cluster` is passed, and it never deletes CRDs. A second run on the
+same KinD cluster skips the not-a-hub assertions, because the API groups are
+already installed; create a fresh cluster to exercise them again.
 
 ## Nightly
 

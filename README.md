@@ -103,6 +103,7 @@ make lint            # golangci-lint
 make check-coverage  # test once, then enforce both coverage gates
 make check-fixtures  # fails if examples carry lab data or credentials
 make smoke           # builds, then version, help and completion checks
+make smoke-test      # the offline checks, then a CRUD loop on a KinD cluster
 make dist VERSION=ci # cross-compile the release assets
 ```
 

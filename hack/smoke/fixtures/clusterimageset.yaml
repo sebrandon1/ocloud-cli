@@ -1,0 +1,11 @@
+# A ClusterImageSet the smoke test creates on the KinD cluster. The image is
+# never pulled: `template validate --skip-image-check` only compares the
+# release tag with the template's spec.release.
+apiVersion: hive.openshift.io/v1
+kind: ClusterImageSet
+metadata:
+  name: img4.22.1-x86-64-appsub
+  labels:
+    releaseTag: 4.22.1-x86_64
+spec:
+  releaseImage: quay.io/openshift-release-dev/ocp-release@sha256:0000000000000000000000000000000000000000000000000000000000000000
