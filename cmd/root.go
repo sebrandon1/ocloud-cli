@@ -84,6 +84,7 @@ through ProvisioningRequests.`,
 		newSpokeCommand(opts),
 		newVerifyCommand(opts),
 		newQECommand(opts),
+		newTestCommand(opts),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
 	explainErrors(root, opts)

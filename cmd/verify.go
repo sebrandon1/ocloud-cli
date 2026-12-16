@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
@@ -21,9 +22,8 @@ func newVerifyCommand(opts *options) *cobra.Command {
 
 func newVerifyClusterCommand(opts *options) *cobra.Command {
 	var (
-		vopts     ocloud.VerifyOptions
-		consoleCA string
-		o2opts    o2Options
+		vflags verifyFlags
+		o2opts o2Options
 	)
 	cmd := &cobra.Command{
 		Use:   "cluster CLUSTER",
@@ -45,14 +45,9 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 			if err != nil {
 				return err
 			}
-			if consoleCA != "" {
-				ca, err := os.ReadFile(consoleCA)
-				if err != nil {
-					return fmt.Errorf("reading --console-ca: %w", err)
-				}
-				if vopts.Get, err = ocloud.HTTPProbeWithCA(ca); err != nil {
-					return fmt.Errorf("--console-ca: %w", err)
-				}
+			vopts, err := vflags.options()
+			if err != nil {
+				return err
 			}
 			ctx := cmd.Context()
 			profile := hubProfile(ctx, cmd, clients.Dyn)
@@ -68,19 +63,51 @@ non-zero on any FAIL. The O2 inventory checks come with the o2 client.`,
 			return printChecks(cmd, checks)
 		},
 	}
-	cmd.Flags().StringVar(&vopts.NodeIP, "node-ip", "", "a control-plane node IP to compare the API certificate with")
-	cmd.Flags().StringVar(&vopts.APIHost, "api-host", "", "api host to check (default: api.<cluster>.<baseDomain>)")
-	cmd.Flags().StringVar(&vopts.ConsoleURL, "console-url", "", "console URL to check (default: from the ClusterInstance baseDomain)")
-	cmd.Flags().StringVar(&consoleCA, "console-ca", "", "PEM CA to trust for the console's router certificate")
-	cmd.Flags().StringVar(&o2opts.endpoint, "o2-endpoint", "", "also check the O2 IMS APIs at this endpoint")
-	cmd.Flags().StringVar(&o2opts.token, "o2-token", "", "token for the O2 endpoint (default: the one saved by o2 login)")
-	cmd.Flags().StringVar(&o2opts.caFile, "o2-ca", "", "PEM CA bundle to trust for the O2 endpoint")
-	cmd.Flags().StringVar(&o2opts.serverName, "o2-server-name", "", "TLS server name to verify when reaching the endpoint by IP, such as through a port-forward")
-	cmd.Flags().StringVar(&o2opts.cachePath, "o2-token-cache", defaultTokenCache(), "where o2 login saved the token")
+	vflags.add(cmd.Flags())
+	addO2Flags(cmd.Flags(), &o2opts, "also check the O2 IMS APIs at this endpoint")
 	// The former name of --o2-ca.
 	cmd.Flags().StringVar(&o2opts.caFile, "o2-ca-file", "", "PEM CA bundle to trust for the O2 endpoint")
 	_ = cmd.Flags().MarkHidden("o2-ca-file")
 	return cmd
+}
+
+// verifyFlags are the `verify cluster` flags, shared with `test run`.
+type verifyFlags struct {
+	opts      ocloud.VerifyOptions
+	consoleCA string
+}
+
+func (v *verifyFlags) add(f *pflag.FlagSet) {
+	f.StringVar(&v.opts.NodeIP, "node-ip", "", "a control-plane node IP to compare the API certificate with")
+	f.StringVar(&v.opts.APIHost, "api-host", "", "api host to check (default: api.<cluster>.<baseDomain>)")
+	f.StringVar(&v.opts.ConsoleURL, "console-url", "", "console URL to check (default: from the ClusterInstance baseDomain)")
+	f.StringVar(&v.consoleCA, "console-ca", "", "PEM CA to trust for the console's router certificate")
+}
+
+// options returns the VerifyOptions, trusting --console-ca when given.
+func (v *verifyFlags) options() (ocloud.VerifyOptions, error) {
+	opts := v.opts
+	if v.consoleCA == "" {
+		return opts, nil
+	}
+	ca, err := os.ReadFile(v.consoleCA)
+	if err != nil {
+		return opts, fmt.Errorf("reading --console-ca: %w", err)
+	}
+	if opts.Get, err = ocloud.HTTPProbeWithCA(ca); err != nil {
+		return opts, fmt.Errorf("--console-ca: %w", err)
+	}
+	return opts, nil
+}
+
+// addO2Flags adds the flags that reach the O2 APIs from a command outside the
+// o2 group.
+func addO2Flags(f *pflag.FlagSet, o *o2Options, endpointUsage string) {
+	f.StringVar(&o.endpoint, "o2-endpoint", "", endpointUsage)
+	f.StringVar(&o.token, "o2-token", "", "token for the O2 endpoint (default: the one saved by o2 login)")
+	f.StringVar(&o.caFile, "o2-ca", "", "PEM CA bundle to trust for the O2 endpoint")
+	f.StringVar(&o.serverName, "o2-server-name", "", "TLS server name to verify when reaching the endpoint by IP, such as through a port-forward")
+	f.StringVar(&o.cachePath, "o2-token-cache", defaultTokenCache(), "where o2 login saved the token")
 }
 
 func newVerifyMetricsCommand(opts *options) *cobra.Command {

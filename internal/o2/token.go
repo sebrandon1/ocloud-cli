@@ -57,10 +57,7 @@ func (c *TokenCache) UnauthorizedHint(now time.Time) string {
 	if c.Token == "" {
 		return ""
 	}
-	renew := "run: ocloud o2 login"
-	if c.ServiceAccount != "" {
-		renew += " --service-account " + c.ServiceAccount
-	}
+	renew := "run: " + c.RenewCommand()
 	switch {
 	case c.ExpiresAt.IsZero():
 		return renew
@@ -70,6 +67,14 @@ func (c *TokenCache) UnauthorizedHint(now time.Time) string {
 		return fmt.Sprintf("the saved token is valid until %s, so the rejection may be an audience or permission problem; %s",
 			c.ExpiresAt.UTC().Format(time.RFC3339), renew)
 	}
+}
+
+// RenewCommand is the login that re-mints the saved token.
+func (c *TokenCache) RenewCommand() string {
+	if c.ServiceAccount != "" {
+		return "ocloud o2 login --service-account " + c.ServiceAccount
+	}
+	return "ocloud o2 login"
 }
 
 // SaveTokenCache writes the cache at mode 600, in a mode 700 directory.

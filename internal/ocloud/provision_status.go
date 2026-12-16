@@ -347,6 +347,9 @@ type WatchOptions struct {
 	Timeout time.Duration
 	// Warn receives the reads that failed and are being retried.
 	Warn func(string)
+	// Observe, when set, receives every status read, changed or not, so a
+	// caller can time conditions that change without changing Progress.
+	Observe func(*ProvisionStatus)
 }
 
 // WatchProvision polls a request until it is fulfilled, failed for longer
@@ -370,6 +373,9 @@ func WatchProvision(ctx context.Context, dyn dynamic.Interface, id string, p ver
 		case err == nil:
 			failed.ok()
 			seen = s
+			if opts.Observe != nil {
+				opts.Observe(s)
+			}
 			if p := s.Progress(); p != last {
 				report(s)
 				last = p
