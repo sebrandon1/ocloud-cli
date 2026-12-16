@@ -815,6 +815,55 @@ token for series with `cluster="<cluster>"`, and with `--baremetal` for
 `baremetal_*` hardware sensor series (none is a warning: a host is probably
 detached).
 
+## test
+
+```sh
+ocloud test run -f examples/provision-values.yaml
+ocloud test run -f examples/provision-values.yaml --keep --save run.yaml
+ocloud test run -f examples/provision-values.yaml --skip-o2 --timeout 2h
+ocloud test cleanup --dry-run
+ocloud test cleanup --confirm --wait
+ocloud test cleanup --prefix ci- --dry-run
+```
+
+`test run` proves the whole provisioning path from one values file, the same
+file `provision create -f` reads:
+
+1. **create**: the ProvisioningRequest, labeled `test.ocloud-cli/scenario`. It
+   refuses a cluster that already has a request, so every run starts from a
+   clean hub
+2. **validation**, **hardware**, **install**, **post-provisioning**: one step
+   each, done when `ProvisioningRequestValidated`, `HardwareProvisioned`,
+   `ClusterProvisioned` and `ConfigurationApplied` turn True (the same on 4.22
+   and 5.x). A request failed for longer than `--grace`, or not fulfilled
+   within `--timeout` (default 3h), fails the step it stopped in
+3. **verify cluster**: the checks of `ocloud verify cluster`, taking the same
+   `--node-ip`, `--api-host`, `--console-url` and `--console-ca`
+4. **o2 smoke**: the checks of `ocloud o2 smoke`. The endpoint and token come
+   from `o2 login`, or `--o2-endpoint`, `--o2-token`, `--o2-ca`,
+   `--o2-server-name` and `--o2-token-cache`; `--skip-o2` skips the step
+5. **teardown**: deletes the request and waits until its hosts are
+   `available` again (`--delete-interval`, `--delete-timeout`)
+
+Each step prints PASS, FAIL or SKIP with its time and evidence. The run stops at
+the first failure, leaves the request in place for debugging, and exits
+non-zero. `--keep` leaves a passing cluster in place too. `--save FILE` writes
+the report as YAML, and `-o json|yaml` prints it.
+
+`test cleanup` removes what earlier runs left behind:
+- ProvisioningRequests labeled by `test run`, and with `--prefix`, those whose
+  cluster name starts with it. Each is deleted the way `provision delete` does
+  it, so O-Cloud Manager tears the cluster down
+- NodeAllocationRequests whose ProvisioningRequest is gone (they share its
+  name), and AllocatedNodes whose NodeAllocationRequest is gone
+- with `--prefix`, ClusterTemplates whose name starts with it and that no
+  remaining request uses
+
+It needs `--confirm`; `--dry-run` lists everything and why. `--wait` waits for
+each request to be gone and its hosts free (`--interval`, `--timeout` per
+request). Objects already being deleted are reported and left alone, and
+nothing is forced.
+
 ## qe
 
 ```sh
