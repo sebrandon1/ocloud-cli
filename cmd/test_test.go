@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
+	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -170,6 +172,75 @@ func TestScenarioSmoke(t *testing.T) {
 	_, _, err = scenarioSmoke(o2Options{cachePath: missingCache, hub: hub}, "")(ctx)
 	if err == nil || !strings.Contains(err.Error(), "o2 login") || !strings.Contains(err.Error(), "--skip-o2") {
 		t.Errorf("no endpoint: %v", err)
+	}
+}
+
+func TestCheckScenarioToken(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	deadline := now.Add(3 * time.Hour)
+	dir := t.TempDir()
+	cache := func(name string, c *o2.TokenCache) string {
+		path := filepath.Join(dir, name)
+		if err := o2.SaveTokenCache(path, c); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	valid := cache("valid.yaml", &o2.TokenCache{Endpoint: "https://o2", Token: "t", ExpiresAt: now.Add(24 * time.Hour)})
+	short := cache("short.yaml", &o2.TokenCache{Endpoint: "https://o2", Token: "t", ExpiresAt: now.Add(time.Hour),
+		ServiceAccount: "oran-o2ims/test-client"})
+	noExpiry := cache("noexpiry.yaml", &o2.TokenCache{Endpoint: "https://o2", Token: "t"})
+	missing := filepath.Join(dir, "missing.yaml")
+
+	for _, tc := range []struct {
+		name string
+		opts o2Options
+		want string // empty: accepted
+	}{
+		{"valid through the timeout", o2Options{cachePath: valid}, ""},
+		{"no expiry recorded", o2Options{cachePath: noExpiry}, ""},
+		{"explicit token", o2Options{token: "x", cachePath: missing}, ""},
+		{"expires during the run", o2Options{cachePath: short}, "o2 login --service-account oran-o2ims/test-client"},
+		{"no saved token", o2Options{cachePath: missing}, "no saved O2 token"},
+		{"saved for another endpoint", o2Options{endpoint: "https://other", cachePath: valid}, "no saved O2 token"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkScenarioToken(tc.opts, deadline)
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "--skip-o2")):
+				t.Errorf("err = %v, want %q and --skip-o2", err, tc.want)
+			}
+		})
+	}
+
+	unreadable := filepath.Join(dir, "bad.yaml")
+	if err := os.WriteFile(unreadable, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScenarioToken(o2Options{cachePath: unreadable}, deadline); err == nil {
+		t.Error("an unreadable cache was accepted")
+	}
+}
+
+// Without a usable token, test run stops before it creates anything, instead
+// of failing at o2 smoke an hour later.
+func TestTestRunRefusesExpiredToken(t *testing.T) {
+	c := templateHub(true)
+	useClients(t, c)
+	cache := filepath.Join(t.TempDir(), "token.yaml")
+	if err := o2.SaveTokenCache(cache, &o2.TokenCache{Endpoint: "https://o2", Token: "t",
+		ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, "test", "run", "-f", scenarioValuesFile(t), "--o2-token-cache", cache)
+	if err == nil || !strings.Contains(err.Error(), "expires at") {
+		t.Fatalf("err = %v", err)
+	}
+	list, lerr := c.Dyn.Resource(kube.GVRProvisioningRequest).List(context.Background(), metav1.ListOptions{})
+	if lerr != nil || len(list.Items) != 0 {
+		t.Errorf("requests created = %d, %v", len(list.Items), lerr)
 	}
 }
 

@@ -247,46 +247,59 @@ func (s *scenario) watchStages(ctx context.Context, dyn dynamic.Interface, id st
 	}
 	_, err := WatchProvision(ctx, dyn, id, opts.Profile, w, func(st *ProvisionStatus) { progress(st.Progress()) })
 	if err == nil {
-		// Fulfilled: any stage whose condition the release does not set is
-		// done too.
-		finished := s.now()
-		for i := range done {
-			if done[i].IsZero() {
-				done[i] = finished
-			}
-		}
+		// Fulfilled ends the last stage, even when its condition turned
+		// True long before.
+		done[len(done)-1] = s.now()
 	}
 	for i, st := range provisionStages {
-		if done[i].IsZero() {
-			s.add(st.name, StepFail, stageFailure(err, last, st.condition))
-			return i
+		end := done[i]
+		if end.IsZero() {
+			if err != nil {
+				s.add(st.name, StepFail, stageFailure(err, last, st.condition))
+				return i
+			}
+			// Fulfilled, but this release never set the stage's condition.
+			end = s.mark
 		}
-		// Each stage's time runs from the end of the one before it.
-		step := ScenarioStep{Name: st.name, Result: StepPass, Elapsed: roundElapsed(done[i].Sub(s.mark))}
-		if c := conditionNamed(last, st.condition); c != nil && c.Reason != "" {
-			step.Detail = c.Reason
+		// A stage cannot end before the one before it: ConfigurationApplied
+		// turns True (reason Missing) at once when a template has no
+		// policies, an hour before install ends.
+		if end.Before(s.mark) {
+			end = s.mark
 		}
+		step := ScenarioStep{Name: st.name, Result: StepPass, Elapsed: roundElapsed(end.Sub(s.mark)), Detail: stageDetail(last, st.condition)}
 		s.report.Steps = append(s.report.Steps, step)
-		s.mark = done[i]
+		s.mark = end
 	}
 	return -1
 }
 
-// markStages records when each stage first became done. A later stage being
-// done implies the earlier ones are, even if their conditions were missed.
+// markStages records when each stage's own condition was first seen True. It
+// infers nothing from other stages, because they do not finish in order.
 func markStages(done []time.Time, conds []Condition, now time.Time) {
-	latest := -1
 	for i, st := range provisionStages {
+		if !done[i].IsZero() {
+			continue
+		}
 		for _, c := range conds {
 			if c.Type == st.condition && c.Status == string(metav1.ConditionTrue) {
-				latest = i
+				done[i] = now
 			}
 		}
 	}
-	for i := 0; i <= latest; i++ {
-		if done[i].IsZero() {
-			done[i] = now
-		}
+}
+
+// stageDetail is a passed stage's evidence: the condition's reason, and its
+// message unless the reason is Completed.
+func stageDetail(last *ProvisionStatus, condition string) string {
+	c := conditionNamed(last, condition)
+	switch {
+	case c == nil:
+		return ""
+	case c.Reason == "Completed" || c.Message == "":
+		return c.Reason
+	default:
+		return c.Reason + ": " + c.Message
 	}
 }
 

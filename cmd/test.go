@@ -11,6 +11,7 @@ import (
 	"github.com/sebrandon1/go-toolbox/yamlx"
 	"github.com/spf13/cobra"
 
+	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -63,6 +64,11 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 			if err != nil {
 				return err
 			}
+			if !skipO2 {
+				if err := checkScenarioToken(o2opts, time.Now().Add(sopts.Watch.Timeout)); err != nil {
+					return err
+				}
+			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
@@ -113,6 +119,31 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 	addO2Flags(f, &o2opts, "O2 endpoint for the smoke checks (default: the one saved by o2 login, else discovered on the hub)")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
+}
+
+// checkScenarioToken refuses a run whose O2 smoke step would be rejected.
+// That step comes after install, often an hour or more in, so the saved token
+// must still be valid when --timeout ends. An --o2-token is not checked.
+func checkScenarioToken(o2opts o2Options, deadline time.Time) error {
+	if o2opts.token != "" {
+		return nil
+	}
+	cache, err := o2.LoadTokenCache(o2opts.cachePath)
+	if err != nil {
+		return err
+	}
+	endpoint := o2opts.endpoint
+	if endpoint == "" {
+		endpoint = cache.Endpoint
+	}
+	if cache.TokenFor(endpoint) == "" {
+		return fmt.Errorf("no saved O2 token for the smoke checks: run `ocloud o2 login`, pass --o2-token, or pass --skip-o2")
+	}
+	if !cache.ExpiresAt.IsZero() && cache.ExpiresAt.Before(deadline) {
+		return fmt.Errorf("the saved O2 token expires at %s, before this run's --timeout ends: run `%s`, or pass --skip-o2",
+			cache.ExpiresAt.UTC().Format(time.RFC3339), cache.RenewCommand())
+	}
+	return nil
 }
 
 // scenarioSmoke runs the `o2 smoke` checks for `test run`. alarms is the

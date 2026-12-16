@@ -393,16 +393,52 @@ func TestMarkStages(t *testing.T) {
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	done := make([]time.Time, len(provisionStages))
 
-	// Only install is True: the stages before it are done too.
+	// Only install is True: the stages before it are not inferred.
 	markStages(done, []Condition{{Type: "ClusterProvisioned", Status: "True"}, {Type: "ConfigurationApplied", Status: "False"}}, at)
-	if done[0] != at || done[1] != at || done[2] != at || !done[3].IsZero() {
+	if !done[0].IsZero() || !done[1].IsZero() || done[2] != at || !done[3].IsZero() {
 		t.Errorf("done = %v", done)
 	}
 
 	// A later read does not move a stage that is already done.
-	markStages(done, []Condition{{Type: "ConfigurationApplied", Status: "True"}}, at.Add(time.Hour))
-	if done[0] != at || done[3] != at.Add(time.Hour) {
+	markStages(done, []Condition{{Type: "ClusterProvisioned", Status: "True"}, {Type: "ConfigurationApplied", Status: "True"}}, at.Add(time.Hour))
+	if done[2] != at || done[3] != at.Add(time.Hour) {
 		t.Errorf("done = %v", done)
+	}
+}
+
+// Regression: on a hub whose template has no policies, ConfigurationApplied
+// turns True (reason Missing) right after validation, an hour before install
+// ends. Install used to be reported done at once, with its time charged to
+// verify cluster.
+func TestRunScenarioConfigurationAppliedEarly(t *testing.T) {
+	early := func(phase Phase, installed string) *unstructured.Unstructured {
+		pr := requestAt(phase, "ProvisioningRequestValidated", "True", "HardwareProvisioned", "True", "ClusterProvisioned", installed)
+		status, _ := pr.Object["status"].(map[string]any)
+		cs, _ := status["conditions"].([]any)
+		status["conditions"] = append(cs, map[string]any{
+			"type": "ConfigurationApplied", "status": "True", "reason": "Missing", "message": "No configuration present",
+		})
+		return pr
+	}
+	h := newScenarioHub(t, []*unstructured.Unstructured{
+		early(PhaseProgressing, "False"), early(PhaseProgressing, "False"), early(PhaseProgressing, "False"),
+		early(PhaseFulfilled, "True"),
+	})
+	opts, hooks := fastScenario()
+
+	r := RunScenario(context.Background(), h.dyn, scenarioValues(), opts, hooks)
+	if got := steps(r); got != "create:PASS,validation:PASS,hardware:PASS,install:PASS,post-provisioning:PASS,verify cluster:PASS,o2 smoke:PASS,teardown:PASS" {
+		t.Fatalf("steps = %s", got)
+	}
+	install, verify := stepNamed(r, "install"), stepNamed(r, "verify cluster")
+	if install.Elapsed == "0s" {
+		t.Errorf("install elapsed = %s, want the time it took to turn True", install.Elapsed)
+	}
+	if verify.Elapsed != "1m0s" {
+		t.Errorf("verify elapsed = %s, want only the check's own time", verify.Elapsed)
+	}
+	if s := stepNamed(r, "post-provisioning"); s.Detail != "Missing: No configuration present" {
+		t.Errorf("post-provisioning detail = %q", s.Detail)
 	}
 }
 
