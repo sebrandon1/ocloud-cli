@@ -40,7 +40,7 @@ func QEFindSpoke(ctx context.Context, c *kube.Clients, request, templateName, cl
 		}
 		var matches []*unstructured.Unstructured
 		for i := range list.Items {
-			if templateName == "" || str(&list.Items[i], "spec", "templateName") == templateName {
+			if _, base := SplitTemplateRef(str(&list.Items[i], "spec", "templateName")); templateName == "" || base == templateName {
 				matches = append(matches, &list.Items[i])
 			}
 		}
