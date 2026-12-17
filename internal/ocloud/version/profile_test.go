@@ -1,6 +1,7 @@
 package version
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -61,6 +62,26 @@ func TestProfileFor(t *testing.T) {
 		if _, ok := ProfileFor(v); ok {
 			t.Errorf("%q should have no profile", v)
 		}
+	}
+}
+
+func TestServiceAudiences(t *testing.T) {
+	want := append(slices.Clone(O2Services), "performance-server")
+	if got := Profiles["5.1"].ServiceAudiences(); !slices.Equal(got, want) {
+		t.Errorf("5.1 audiences = %v, want %v", got, want)
+	}
+	// A release that rejects audienced tokens asks for none, extras included.
+	if got := Profiles["4.22"].ServiceAudiences(); len(got) != 0 {
+		t.Errorf("4.22 audiences = %v, want none", got)
+	}
+	// The returned slice must not alias O2Services.
+	if got := Profiles["5.0"].ServiceAudiences(); !slices.Equal(got, O2Services) {
+		t.Errorf("5.0 audiences = %v, want %v", got, O2Services)
+	}
+	got := Profiles["5.1"].ServiceAudiences()
+	got[0] = "mutated"
+	if O2Services[0] == "mutated" {
+		t.Error("ServiceAudiences aliases O2Services")
 	}
 }
 

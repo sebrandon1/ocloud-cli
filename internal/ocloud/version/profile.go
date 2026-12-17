@@ -10,6 +10,7 @@ package version
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -40,6 +41,16 @@ const (
 // O2Services are the audiences an AudiencePerService token carries.
 var O2Services = []string{"alarms-server", "resource-server", "cluster-server", "artifacts-server", "provisioning-server"}
 
+// ServiceAudiences returns the audiences a token for this profile carries:
+// none when the release rejects audienced tokens, otherwise every O2 service
+// plus the release's extras.
+func (p Profile) ServiceAudiences() []string {
+	if p.TokenAudience != AudiencePerService {
+		return nil
+	}
+	return append(slices.Clone(O2Services), p.ExtraTokenAudiences...)
+}
+
 // Profile holds the release-specific identifiers ocloud depends on.
 type Profile struct {
 	Release            string
@@ -57,6 +68,10 @@ type Profile struct {
 
 	// O2 IMS API.
 	TokenAudience TokenAudience
+	// ExtraTokenAudiences are audiences a per-service token carries beyond
+	// O2Services, for servers this release adds. An entry for a server the hub
+	// does not run is harmless: TokenReview only matches its own audience.
+	ExtraTokenAudiences []string
 
 	// FirmwareCatalog reports whether the clcm.openshift.io FirmwareCatalog
 	// CRD exists in this release.
@@ -135,6 +150,8 @@ var Profiles = map[string]Profile{
 		ManagedServiceAccount: true,
 		ClusterVersionUpgrade: true,
 		AlarmsAPIVersion:      "v2",
+		// The performance server is Tech Preview behind its own audience.
+		ExtraTokenAudiences: []string{"performance-server"},
 	},
 }
 

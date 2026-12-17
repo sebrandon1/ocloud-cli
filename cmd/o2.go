@@ -16,7 +16,6 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
-	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 // defaultTokenCache is where `o2 login` saves its token (mode 600).
@@ -223,8 +222,8 @@ shown in ` + "`hub info`" + `, such as https://o2ims.apps.<domain>.`,
 					return err
 				}
 				requested := audiences
-				if len(requested) == 0 && hubProfile(cmd.Context(), cmd, clients.Dyn).TokenAudience == version.AudiencePerService {
-					requested = version.O2Services
+				if len(requested) == 0 {
+					requested = hubProfile(cmd.Context(), cmd, clients.Dyn).ServiceAudiences()
 				}
 				if token, expiry, err = o2.ServiceAccountToken(cmd.Context(), clients.Kube, ns, name, requested, duration); err != nil {
 					return err

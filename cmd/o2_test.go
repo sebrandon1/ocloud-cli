@@ -163,7 +163,7 @@ func TestO2LoginAudiences(t *testing.T) {
 		want    []string
 	}{
 		"4.22 uses the default":         {release: "4.22.3"},
-		"5.x asks for every O2 service": {release: "5.1.0", want: version.O2Services},
+		"5.x asks for every O2 service": {release: "5.1.0", want: version.Profiles["5.1"].ServiceAudiences()},
 		"flags win":                     {release: "5.1.0", flags: []string{"--audience", "a", "--audience", "b"}, want: []string{"a", "b"}},
 	} {
 		c := kubetest.Clients(
