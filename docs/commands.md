@@ -259,6 +259,30 @@ checks:
 
 `--skip-image-check` skips the registry lookups.
 
+### `ocloud hub acm-health`
+
+```sh
+ocloud hub acm-health
+ocloud hub acm-health -o json
+```
+
+Read-only end-to-end check of the ACM stack. Prints OK/WARN/FAIL and exits
+non-zero on any FAIL. It checks:
+
+- the MultiClusterHub phase and `Complete` condition
+- the ACM and MCE operators and their Subscriptions (`AtLatestKnown`)
+- pod readiness across the `open-cluster-management*` and `multicluster-engine`
+  namespaces
+- each ManagedCluster's `Joined` and `Available` conditions, including
+  `local-cluster`
+- MultiClusterObservability readiness, collector mode and interval (a missing
+  observability operator or CR is a WARN, not a FAIL)
+- which clusters are reporting to hub Thanos, through the API-server service
+  proxy
+
+`hub doctor` answers whether the hub can provision; `acm-health` answers
+whether ACM itself is healthy.
+
 ### `ocloud hub images`
 
 Lists the ClusterImageSets a template can name, with the release image and

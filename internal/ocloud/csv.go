@@ -28,13 +28,16 @@ type componentSpec struct {
 var acmSpec = componentSpec{Key: "acm", Display: "ACM", Namespace: "open-cluster-management",
 	Packages: []string{"advanced-cluster-management"}, ListPrefixes: []string{"advanced-cluster-management."}}
 
+// mceSpec is examined alongside ACM by hub acm-health.
+var mceSpec = componentSpec{Key: "mce", Display: "MCE", Namespace: "multicluster-engine",
+	Packages: []string{"multicluster-engine"}, ListPrefixes: []string{"multicluster-engine."}}
+
 var componentSpecs = []componentSpec{
 	// The product ships as o-cloud-manager; upstream builds use oran-o2ims.
 	{Key: "ocm", Display: "O-Cloud Manager", Namespace: "oran-o2ims",
 		Packages: []string{"o-cloud-manager", "oran-o2ims"}, ListPrefixes: []string{"o-cloud-manager.", "oran-o2ims."}},
 	acmSpec,
-	{Key: "mce", Display: "MCE", Namespace: "multicluster-engine",
-		Packages: []string{"multicluster-engine"}, ListPrefixes: []string{"multicluster-engine."}},
+	mceSpec,
 }
 
 // findCSV looks the component up subscription-first, then by CSV name prefix
