@@ -2,12 +2,21 @@ package cmd
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	kfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
+	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 func TestShellQuote(t *testing.T) {
@@ -95,5 +104,43 @@ func TestTokenDurationLimits(t *testing.T) {
 	}
 	if _, err := run(t, "qe", "token", "--duration", "1m"); err == nil || !strings.Contains(err.Error(), "too short") {
 		t.Errorf("short: %v", err)
+	}
+}
+
+func TestQETokenAudiences(t *testing.T) {
+	for name, tc := range map[string]struct {
+		release string
+		want    []string
+	}{
+		"4.22 uses the default":    {release: "4.22.3"},
+		"5.1 carries performance":  {release: "5.1.0", want: version.Profiles["5.1"].ServiceAudiences()},
+		"5.0 carries the base set": {release: "5.0.0", want: version.O2Services},
+	} {
+		c := kubetest.Clients(
+			[]runtime.Object{&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: "oran-o2ims", Name: "test-client"}}},
+			kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v"+tc.release,
+				map[string]any{"spec": map[string]any{"version": tc.release}, "status": map[string]any{"phase": "Succeeded"}}))
+		k, ok := c.Kube.(*kfake.Clientset)
+		if !ok {
+			t.Fatal("unexpected typed client")
+		}
+		var got []string
+		k.PrependReactor("create", "serviceaccounts", func(action k8stesting.Action) (bool, runtime.Object, error) {
+			request, ok := action.(k8stesting.CreateAction).GetObject().(*authenticationv1.TokenRequest)
+			if !ok {
+				return false, nil, nil
+			}
+			got = request.Spec.Audiences
+			request.Status.Token = "minted-token"
+			return true, request, nil
+		})
+		useClients(t, c)
+		out := mustRun(t, "qe", "token", "-n", "oran-o2ims")
+		if strings.TrimSpace(out) != "minted-token" {
+			t.Errorf("%s: token = %q", name, out)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: audiences = %v, want %v", name, got, tc.want)
+		}
 	}
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/o2"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
-	"github.com/sebrandon1/ocloud-cli/internal/ocloud/version"
 )
 
 func newQECommand(opts *options) *cobra.Command {
@@ -250,10 +249,7 @@ template may be in use.`,
 // qeTestClientToken mints a token for the suite's test client with the
 // audiences the hub's release expects.
 func qeTestClientToken(ctx context.Context, cmd *cobra.Command, clients *kube.Clients, namespace, name string, d time.Duration) (string, error) {
-	var audiences []string
-	if hubProfile(ctx, cmd, clients.Dyn).TokenAudience == version.AudiencePerService {
-		audiences = version.O2Services
-	}
+	audiences := hubProfile(ctx, cmd, clients.Dyn).ServiceAudiences()
 	token, _, err := o2.ServiceAccountToken(ctx, clients.Kube, namespace, name, audiences, d)
 	if err != nil {
 		return "", fmt.Errorf("minting a token for %s/%s: %w", namespace, name, err)
