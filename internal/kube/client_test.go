@@ -24,6 +24,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
@@ -269,11 +270,20 @@ func failedDiscovery(k8stesting.Action) (bool, runtime.Object, error) {
 }
 
 func TestNewNoKubeconfig(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	// client-go resolves the default path once at package init, so setting
+	// HOME here would not hide the developer's own ~/.kube/config. Point the
+	// default at a directory that has none.
+	defaultKubeconfig := clientcmd.RecommendedHomeFile
+	clientcmd.RecommendedHomeFile = filepath.Join(t.TempDir(), "config")
+	t.Cleanup(func() { clientcmd.RecommendedHomeFile = defaultKubeconfig })
+
 	t.Setenv("KUBECONFIG", "")
 	_, err := kube.New("", "", "")
 	if err == nil || strings.Contains(err.Error(), "KUBERNETES_MASTER") || !strings.Contains(err.Error(), "pass --kubeconfig or set KUBECONFIG") {
 		t.Errorf("no kubeconfig: %v", err)
+	}
+	if err != nil && !strings.Contains(err.Error(), clientcmd.RecommendedHomeFile) {
+		t.Errorf("no kubeconfig: error does not name the default path: %v", err)
 	}
 	t.Setenv("KUBECONFIG", "/nonexistent/kc")
 	_, err = kube.New("", "", "")
