@@ -156,7 +156,9 @@ in oran-o2ims).
 
 These docs were last compared with the oran-o2ims
 [user guide](https://github.com/openshift-kni/oran-o2ims/tree/main/docs/user-guide)
-on 2026-12-08, at `release-4.22` (`5060f7850`) and `main` (`4c65c243d`).
+on 2026-12-17, at `release-4.22` (`92bf753a`) and `main` (`7f7775f4`). The
+ProvisioningRequest `spec.templateName` moved to the `namespace~name` form on
+both branches; `create` already writes whichever form the hub takes.
 
 ## Live tests
 
