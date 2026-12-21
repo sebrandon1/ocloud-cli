@@ -220,6 +220,14 @@ func TestRunOnboardingDefaultStateDir(t *testing.T) {
 	}
 }
 
+func TestRunOnboardingRejectsUnknownStage(t *testing.T) {
+	_, err := RunOnboarding(context.Background(), kubetest.Clients(nil), &LabConfig{}, nil, "hash",
+		OnboardOptions{Pipeline: []string{"bogus"}, StateDir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "unknown pipeline stage") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestRunOnboardingDryRunWritesNoState(t *testing.T) {
 	path := writeOnboardFile(t, onboardYAML)
 	cfg, servers, hash, err := LoadOnboardServers(path, "")

@@ -96,6 +96,8 @@ func TestServerOnboardValidation(t *testing.T) {
 		{"server", "onboard"},
 		{"server", "onboard", "-f", path, "--hosts-file", "other.yaml"},
 		{"server", "onboard", "-f", path, "--pipeline", "bogus", "--state-dir", t.TempDir()},
+		{"server", "onboard", "-f", path, "--pipeline", " ", "--state-dir", t.TempDir()},
+		{"server", "onboard", "-f", path, "--pipeline", "add,", "--state-dir", t.TempDir()},
 	} {
 		if _, err := run(t, args...); err == nil {
 			t.Errorf("%v: expected an error", args)
@@ -117,6 +119,18 @@ func TestServerOnboardMissingFile(t *testing.T) {
 	useClients(t, kubetest.Clients(nil))
 	if _, err := run(t, "server", "onboard", "-f", filepath.Join(t.TempDir(), "missing"), "--state-dir", t.TempDir()); err == nil {
 		t.Error("expected a file error")
+	}
+}
+
+func TestServerOnboardPrintError(t *testing.T) {
+	path := writeOnboardCmdFile(t)
+	useClients(t, kubetest.Clients(nil))
+	cmd := newServerOnboardCommand(&options{})
+	cmd.SetOut(&failingWriter{})
+	cmd.SetErr(&failingWriter{})
+	cmd.SetArgs([]string{"-f", path, "--pipeline", "add", "--state-dir", t.TempDir()})
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("expected a report write error")
 	}
 }
 
