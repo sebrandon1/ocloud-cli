@@ -75,11 +75,20 @@ func kubeconfigName(opts *options) string {
 	return name
 }
 
-// explainErrors wraps the RunE of every command under root so these errors
-// are explained once, in one place.
+// explainErrors wraps argument validation and RunE of every command under
+// root so these errors are explained and reported once, in one place.
 func explainErrors(root *cobra.Command, opts *options) {
 	for _, child := range root.Commands() {
 		explainErrors(child, opts)
+	}
+	if root.Args != nil {
+		args := root.Args
+		root.Args = func(cmd *cobra.Command, positional []string) error {
+			if err := args(cmd, positional); err != nil {
+				return reportErrorAs(cmd, opts, err)
+			}
+			return nil
+		}
 	}
 	if root.RunE == nil {
 		return
@@ -87,7 +96,8 @@ func explainErrors(root *cobra.Command, opts *options) {
 	run := root.RunE
 	root.RunE = func(cmd *cobra.Command, args []string) error {
 		if err := run(cmd, args); err != nil {
-			return explainError(opts, err)
+			flushStructured(cmd)
+			return reportError(cmd, opts, explainError(opts, err))
 		}
 		return nil
 	}

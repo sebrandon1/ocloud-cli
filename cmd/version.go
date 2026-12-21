@@ -37,6 +37,7 @@ func newVersionCommand(version string) *cobra.Command {
 // name the rest of the tree uses for the human-readable report; that is not a
 // value -o accepts.
 func outputFormat(cmd *cobra.Command) string {
+	markStructured(cmd)
 	format, err := cmd.Flags().GetString("output")
 	if err != nil || format == "" {
 		return cliout.FormatTable
