@@ -719,6 +719,36 @@ ocloud provision delete <uuid> --confirm --wait   # until the hosts are availabl
 
 Nothing is forced; O-Cloud Manager's finalizer does the cleanup.
 
+### Plan: preview a change
+
+`provision plan` renders the desired request, reads the live one and prints a
+create/change/remove plan without writing anything. It covers the same paths as
+the day-2 commands:
+
+```sh
+ocloud provision plan -f examples/provision-values.yaml
+ocloud provision plan --id <uuid> -f params.yaml --exit-code
+ocloud provision plan --id <uuid> --template-version v4-22-2
+ocloud provision plan --id <uuid> --node-group controller --hwprofile example-sno -o json
+```
+
+- With only `-f`, the values file is a create request. The plan uses `uuid`
+  from the file, the existing request for the same cluster, `--state`, or a
+  generated UUID. `--state` defaults to `.ocloud/state.yaml` next to the values
+  file. A generated UUID is only a preview; `create` saves the UUID it uses.
+- With `--id` and `-f`, the file supplies `templateParameters` and the plan is
+  the merge `provision update` would apply.
+- With `--id` and `--template-version`, the plan is an upgrade and names the
+  upgrade mechanism (`IBGU` or `ClusterVersion`) when one is configured.
+- With `--id`, `--node-group` and `--hwprofile`, the plan is the hardware
+  profile change.
+
+Plans show dotted field paths and list indexes, redact sensitive values, and
+warn about cluster-instance parameter changes after the request has rendered.
+`--exit-code` returns 0 when there is no diff, 2 when the plan contains
+changes, and 1 when the plan cannot be produced. `-o json` and `-o yaml` emit
+the versioned `ocloud.plan/v1` document.
+
 ### Day-2: `update`, `upgrade`, `hwprofile-change`
 
 ```sh
