@@ -10349,16 +10349,393 @@
         }
       ],
       "subcommands": [
+        "provision checkpoint",
         "provision create",
         "provision delete",
         "provision hwprofile-change",
         "provision list",
         "provision logs",
         "provision plan",
+        "provision rollback",
         "provision status",
         "provision timeline",
         "provision update",
         "provision upgrade"
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "provision checkpoint",
+      "use": "checkpoint UUID",
+      "args": "UUID",
+      "short": "Capture a restorable before-image of a ProvisioningRequest",
+      "group": true,
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud provision checkpoint \u003cuuid\u003e --note before-upgrade",
+        "ocloud provision checkpoint list \u003cuuid\u003e",
+        "ocloud provision checkpoint show \u003cuuid\u003e --to last"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "usage": "checkpoint directory (default .ocloud/checkpoints)"
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "usage": "note recorded in the checkpoint"
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "subcommands": [
+        "provision checkpoint list",
+        "provision checkpoint show"
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "provision checkpoint list",
+      "use": "list UUID",
+      "args": "UUID",
+      "short": "List checkpoints for a ProvisioningRequest",
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud provision checkpoint list \u003cuuid\u003e"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "provision checkpoint show",
+      "use": "show UUID",
+      "args": "UUID",
+      "short": "Show a checkpoint with sensitive values redacted",
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud provision checkpoint show \u003cuuid\u003e",
+        "ocloud provision checkpoint show \u003cuuid\u003e --to 20261221T120000.000000000Z"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "default": "last",
+          "usage": "checkpoint timestamp, or last"
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
       ],
       "exitCodes": [
         0,
@@ -10698,6 +11075,16 @@
           "type": "string",
           "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
           "global": true
+        },
+        {
+          "name": "checkpoint-dir",
+          "type": "string",
+          "usage": "checkpoint directory (default .ocloud/checkpoints)"
+        },
+        {
+          "name": "checkpoint-note",
+          "type": "string",
+          "usage": "note recorded in the automatic checkpoint"
         },
         {
           "name": "context",
@@ -11216,6 +11603,148 @@
       ]
     },
     {
+      "path": "provision rollback",
+      "use": "rollback UUID",
+      "args": "UUID",
+      "short": "Restore a checkpoint through the Day 2 plan engine",
+      "mutation": "destructive",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud provision rollback \u003cuuid\u003e --dry-run",
+        "ocloud provision rollback \u003cuuid\u003e --to last --confirm",
+        "ocloud provision rollback \u003cuuid\u003e --to 20261221T120000.000000000Z --dry-run"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "confirm",
+          "type": "bool",
+          "default": "false",
+          "usage": "confirm restoring the checkpoint"
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "usage": "checkpoint directory (default .ocloud/checkpoints)"
+        },
+        {
+          "name": "dry-run",
+          "type": "bool",
+          "default": "false",
+          "usage": "print the restoration plan without writing"
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "default": "last",
+          "usage": "checkpoint timestamp, or last"
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
       "path": "provision status",
       "use": "status [UUID]",
       "args": "[UUID]",
@@ -11518,6 +12047,16 @@
           "global": true
         },
         {
+          "name": "checkpoint-dir",
+          "type": "string",
+          "usage": "checkpoint directory (default .ocloud/checkpoints)"
+        },
+        {
+          "name": "checkpoint-note",
+          "type": "string",
+          "usage": "note recorded in the automatic checkpoint"
+        },
+        {
           "name": "context",
           "type": "string",
           "usage": "kubeconfig context to use",
@@ -11659,6 +12198,16 @@
           "type": "string",
           "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
           "global": true
+        },
+        {
+          "name": "checkpoint-dir",
+          "type": "string",
+          "usage": "checkpoint directory (default .ocloud/checkpoints)"
+        },
+        {
+          "name": "checkpoint-note",
+          "type": "string",
+          "usage": "note recorded in the automatic checkpoint"
         },
         {
           "name": "context",

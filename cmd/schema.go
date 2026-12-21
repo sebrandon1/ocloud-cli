@@ -78,6 +78,7 @@ var readOnlyCommands = map[string]bool{
 	"template schema": true, "template check": true, "template validate": true,
 	"provision": true, "provision list": true, "provision status": true, "provision logs": true,
 	"provision plan": true, "provision timeline": true, "diagnose": true,
+	"provision checkpoint list": true, "provision checkpoint show": true,
 	"fleet": true, "fleet list": true, "fleet show": true, "fleet status": true,
 	"fleet doctor": true, "fleet acm-health": true,
 	"nar": true, "nar list": true, "nar show": true,
@@ -103,7 +104,8 @@ var destructiveCommands = map[string]bool{
 	"server remove": true, "server onboard": true, "server bmc power": true,
 	"o2 subscriptions delete": true, "ztp power-off": true, "ztp teardown": true, "ztp restore": true,
 	"teardown plan": true, "gitops import": true, "import": true,
-	"test cleanup": true, "qe teardown": true, "lab extra-ips": true,
+	"provision rollback": true,
+	"test cleanup":       true, "qe teardown": true, "lab extra-ips": true,
 }
 
 // Commands whose output or input can carry credentials, tokens, kubeconfigs,
@@ -131,6 +133,7 @@ var mcpExcludedFlags = map[string]bool{
 	"credentials-file": true, "credentials-dir": true, "key": true,
 	"ssh-public-key-file": true, "pull-secret-file": true,
 	"out": true, "bundle": true, "save": true, "compare": true,
+	"dir": true, "checkpoint-dir": true,
 	"evidence": true, "state-dir": true, "resume": true, "run-id": true,
 	"audit-file": true, "policy": true, "allow-write": true,
 	"token": true, "o2-token": true, "password": true, "username": true,

@@ -165,6 +165,11 @@ AgentClusterInstalls, Agents, ManagedClusters, ClusterTemplates, Policies,
 ConfigMaps and Secrets. `--apply` additionally needs delete on those resources;
 without it the command is read-only.
 
+`provision checkpoint` and `provision rollback` need get/list on
+ProvisioningRequests, ClusterTemplates and ConfigMaps. A confirmed rollback
+also needs update on those resources; `--dry-run` is read-only. Checkpoints
+are local files and contain no Secret payloads.
+
 `server onboard` needs the same BareMetalHost, Secret and namespace
 permissions as `server add`, plus get/list on HardwareProfiles when the
 firmware stage validates one. Its boot/firmware stages also make outbound

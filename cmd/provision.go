@@ -18,7 +18,7 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
-func newProvisionCommand(opts *options) *cobra.Command {
+func newProvisionCommand(opts *options, cliVersion string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "provision",
 		Short:   "Create and follow ProvisioningRequests",
@@ -32,9 +32,11 @@ func newProvisionCommand(opts *options) *cobra.Command {
 		newProvisionDeleteCommand(opts),
 		newProvisionLogsCommand(opts),
 		newProvisionPlanCommand(opts),
-		newProvisionUpdateCommand(opts),
-		newProvisionUpgradeCommand(opts),
-		newProvisionHardwareProfileCommand(opts),
+		newProvisionUpdateCommand(opts, cliVersion),
+		newProvisionUpgradeCommand(opts, cliVersion),
+		newProvisionHardwareProfileCommand(opts, cliVersion),
+		newProvisionCheckpointCommand(opts, cliVersion),
+		newProvisionRollbackCommand(opts),
 	)
 	return cmd
 }
