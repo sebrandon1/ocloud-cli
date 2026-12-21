@@ -185,7 +185,7 @@ repository after supplying the secrets it references.`,
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "wrote %s (%d files, O-Cloud Manager %s)\n",
-				bundlePath, len(bundle.Files), bundle.Manifest.Release)
+				bundlePath, len(bundle.Files)+1, bundle.Manifest.Release)
 			return err
 		},
 	}
