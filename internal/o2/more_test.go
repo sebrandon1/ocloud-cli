@@ -2,6 +2,7 @@ package o2
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -187,5 +188,41 @@ func TestAlarmWrites(t *testing.T) {
 	}
 	if err := c.PatchAlarmServiceConfiguration(ctx, "v1", map[string]any{"retentionPeriod": "2d"}); err != nil {
 		t.Errorf("patch = %v", err)
+	}
+}
+
+func TestAlarmEventRecordCompatibilityFields(t *testing.T) {
+	v1 := []byte(`{
+		"alarmEventRecordId": "a1",
+		"alarmDefinitionID": "def-v1",
+		"probableCauseID": "cause-v1",
+		"perceivedSeverity": "CRITICAL",
+		"alarmChangedTime": "2026-01-02T03:04:05Z",
+		"extensions": {"message": "v1 alarm"}
+	}`)
+	var a1 AlarmEventRecord
+	if err := json.Unmarshal(v1, &a1); err != nil {
+		t.Fatal(err)
+	}
+	if a1.AlarmDefinitionID != "def-v1" || a1.ProbableCauseID != "cause-v1" ||
+		a1.PerceivedSeverity != "CRITICAL" || a1.AlarmChangedTime != "2026-01-02T03:04:05Z" ||
+		a1.Extensions["message"] != "v1 alarm" {
+		t.Errorf("v1 = %+v", a1)
+	}
+
+	v2 := []byte(`{
+		"alarmEventRecordId": "a2",
+		"alarmDefinitionId": "def-v2",
+		"probableCauseId": "cause-v2",
+		"objectId": "resource-v2",
+		"perceivedSeverity": "MAJOR",
+		"alarmChangedTime": "2026-01-02T03:04:05Z"
+	}`)
+	var a2 AlarmEventRecord
+	if err := json.Unmarshal(v2, &a2); err != nil {
+		t.Fatal(err)
+	}
+	if a2.AlarmDefinitionID != "def-v2" || a2.ProbableCauseID != "cause-v2" || a2.ResourceID != "resource-v2" {
+		t.Errorf("v2 = %+v", a2)
 	}
 }

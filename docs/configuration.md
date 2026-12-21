@@ -146,6 +146,19 @@ Cluster-wide read access to CSVs improves detection when a component is
 installed outside its default namespace; without it the command degrades to
 warnings.
 
+`diagnose` and `provision timeline` also read:
+
+```text
+list      events                                  (all namespaces, or the cluster/OCM/metal3 namespaces)
+get       baremetalhosts.metal3.io                (the nodes' namespaces)
+list      policies.policy.open-cluster-management.io (the cluster namespace)
+list      pods, get pods/log                      (the OCM and openshift-machine-api namespaces)
+```
+
+Missing optional permissions are reported as collection errors; the evidence
+that is readable is still evaluated. O2 alarms are optional and use the token
+from `o2 login` or the hub's monitoring endpoint when available.
+
 The other commands need the permissions their resources require; the O2
 commands additionally need a token, and the hub runs a `SubjectAccessReview`
 for it (see
