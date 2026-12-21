@@ -7,8 +7,11 @@ SPDX-License-Identifier: Apache-2.0
 package cmd
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -32,6 +35,15 @@ The command is read-only and exits non-zero on any FAIL. Use -o json or
   ocloud hub acm-health -o json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if fanoutRequested(opts) {
+				report, err := runFanout(cmd, opts, func(ctx context.Context, _ ocloud.Hub, clients *kube.Clients) ocloud.TargetResult {
+					return checkTargetResult(ocloud.ACMHealth(ctx, clients))
+				})
+				if err != nil {
+					return err
+				}
+				return finishFanout(cmd, report)
+			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err

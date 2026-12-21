@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"k8s.io/client-go/dynamic"
 
+	"github.com/sebrandon1/ocloud-cli/internal/kube"
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
@@ -150,6 +151,23 @@ func newProvisionListCommand(opts *options) *cobra.Command {
 		Example: `  ocloud provision list`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if fanoutRequested(opts) {
+				report, err := runFanout(cmd, opts, func(ctx context.Context, _ ocloud.Hub, clients *kube.Clients) ocloud.TargetResult {
+					prs, err := ocloud.ListProvisions(ctx, clients.Dyn)
+					if err != nil {
+						return ocloud.TargetResult{Status: ocloud.ResultError, Error: err.Error(), Err: err}
+					}
+					return ocloud.TargetResult{
+						Status: ocloud.ResultPass,
+						Detail: fmt.Sprintf("%d requests", len(prs)),
+						Data:   prs,
+					}
+				})
+				if err != nil {
+					return err
+				}
+				return finishFanout(cmd, report)
+			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err

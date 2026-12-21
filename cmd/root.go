@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/sebrandon1/go-toolbox/cliout"
 	"github.com/sebrandon1/go-toolbox/cobrautil"
@@ -21,6 +22,13 @@ type options struct {
 	kubeContext string
 	caFile      string
 	verbose     bool
+
+	allHubs     bool
+	hubNames    []string
+	hubSelector string
+	fleetFile   string
+	maxParallel int
+	hubTimeout  time.Duration
 }
 
 // NewRootCommand builds the command tree. It's a constructor, not a global,
@@ -65,6 +73,12 @@ through ProvisioningRequests.`,
 	pf.StringVar(&opts.caFile, "ca-file", "", "PEM CA bundle to use instead of the kubeconfig's certificate authority")
 	pf.StringVarP(&opts.output, "output", "o", "", "output format: yaml or json (omit for the human-readable report)")
 	pf.BoolVarP(&opts.verbose, "verbose", "v", false, "trace the API requests ocloud makes on stderr")
+	pf.BoolVar(&opts.allHubs, "all-hubs", false, "run supported read-only commands on all registered hubs")
+	pf.StringArrayVar(&opts.hubNames, "hub", nil, "registered hub to target (repeatable)")
+	pf.StringVar(&opts.hubSelector, "selector", "", "label selector for registered hubs")
+	pf.StringVar(&opts.fleetFile, "fleet-file", "", "hub registry file (default ~/.config/ocloud/fleet.yaml)")
+	pf.IntVar(&opts.maxParallel, "max-parallel", 4, "maximum hubs to contact concurrently")
+	pf.DurationVar(&opts.hubTimeout, "hub-timeout", 2*time.Minute, "per-hub timeout for fan-out commands")
 
 	cobrautil.SetVersion(root, version)
 	root.AddCommand(
@@ -75,6 +89,7 @@ through ProvisioningRequests.`,
 		newTemplateCommand(opts),
 		newProvisionCommand(opts),
 		newDiagnoseCommand(opts),
+		newFleetCommand(opts),
 		newZTPCommand(opts),
 		newNARCommand(opts),
 		newNodeCommand(opts),
