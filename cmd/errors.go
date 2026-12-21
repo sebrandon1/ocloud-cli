@@ -149,8 +149,13 @@ func classifyError(err error) *CLIError {
 		return cli
 	}
 	c := &CLIError{Code: CodeInternal, Message: err.Error(), Err: err}
+	var ec exitCoder
 	switch {
-	case errors.Is(err, errChecksFailed):
+	case errors.Is(err, errPlanChanges):
+		c.Code, c.Remediation = CodePlanChanges, "review the plan and apply it, or re-run without --exit-code"
+	case errors.Is(err, errChecksFailed), errors.Is(err, errTerminalBlocker), errors.Is(err, errFleetChecksFailed):
+		c.Code, c.Remediation = CodeCheckFailed, "inspect the failed checks and re-run after correcting them"
+	case errors.As(err, &ec) && ec.ExitCode() == ExitCheckFailed:
 		c.Code, c.Remediation = CodeCheckFailed, "inspect the failed checks and re-run after correcting them"
 	case errors.Is(err, errUnsupportedOutput):
 		c.Code, c.Remediation = CodeUnsupportedOutput, "use a command that supports the requested -o format, or omit -o"
@@ -269,6 +274,12 @@ func reportError(cmd *cobra.Command, opts *options, err error) error {
 	if err == nil {
 		return nil
 	}
+	// Exit-code signals (a non-empty plan, a terminal diagnosis, a failed
+	// fleet check) are successful command runs, not errors to print.
+	var ec exitCoder
+	if errors.As(err, &ec) {
+		return err
+	}
 	var cli *CLIError
 	if errors.As(err, &cli) && cli.reported {
 		return err
@@ -283,6 +294,10 @@ func reportError(cmd *cobra.Command, opts *options, err error) error {
 func reportErrorAs(cmd *cobra.Command, opts *options, err error) error {
 	if err == nil {
 		return nil
+	}
+	var ec exitCoder
+	if errors.As(err, &ec) {
+		return err
 	}
 	return reportError(cmd, opts, &CLIError{Code: CodeUsage, Message: err.Error(), Err: err})
 }

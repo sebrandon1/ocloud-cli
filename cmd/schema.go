@@ -77,6 +77,9 @@ var readOnlyCommands = map[string]bool{
 	"template": true, "template list": true, "template show": true,
 	"template schema": true, "template check": true, "template validate": true,
 	"provision": true, "provision list": true, "provision status": true, "provision logs": true,
+	"provision plan": true, "provision timeline": true, "diagnose": true,
+	"fleet": true, "fleet list": true, "fleet show": true, "fleet status": true,
+	"fleet doctor": true, "fleet acm-health": true,
 	"nar": true, "nar list": true, "nar show": true,
 	"node": true, "node list": true, "node show": true,
 	"hwprofile": true, "hwprofile list": true, "hwprofile show": true,
@@ -99,6 +102,7 @@ var destructiveCommands = map[string]bool{
 	"infra delete": true, "provision delete": true, "hwprofile delete": true,
 	"server remove": true, "server onboard": true, "server bmc power": true,
 	"o2 subscriptions delete": true, "ztp power-off": true, "ztp teardown": true, "ztp restore": true,
+	"teardown plan": true, "gitops import": true, "import": true,
 	"test cleanup": true, "qe teardown": true, "lab extra-ips": true,
 }
 
@@ -112,6 +116,10 @@ var sensitiveCommands = map[string]bool{
 // Commands that must never be exposed as MCP tools.
 var mcpHiddenCommands = map[string]bool{
 	"mcp": true, "mcp serve": true, "completion": true,
+	// These commands need a local file or kubeconfig path that an MCP client
+	// must not choose.
+	"server onboard": true, "fleet add": true,
+	"gitops import": true, "import": true,
 }
 
 // Flags that must not be model-controlled: connection settings, output
