@@ -873,6 +873,37 @@ ocloud provision timeline <cluster> -o json
 It accepts the same `--since` and `--no-logs` flags. `-o json` and `-o yaml`
 emit the versioned `ocloud.timeline/v1` document.
 
+## teardown
+
+### `ocloud teardown plan`
+
+`teardown plan` builds the dependency graph under a ProvisioningRequest and
+prints the safe deletion order, shared objects, blockers and orphan candidates.
+It is read-only unless `--apply` is given:
+
+```sh
+ocloud teardown plan <uuid>
+ocloud teardown plan <uuid> --orphans
+ocloud teardown plan <uuid> --apply --confirm
+```
+
+The graph covers the ProvisioningRequest, NodeAllocationRequest, AllocatedNodes,
+BareMetalHosts, ClusterInstance, AgentClusterInstall, Agents, ManagedCluster,
+ClusterTemplate, policies, ConfigMaps and referenced Secrets. Shared
+ClusterTemplates, pull Secrets and BMC credentials are retained. BareMetalHosts
+are released, not deleted, after their AllocatedNodes are removed.
+
+`--orphans` also reports NodeAllocationRequests, AllocatedNodes,
+ClusterInstances and ClusterTemplates whose owning request or cluster is gone.
+`--apply` executes the reviewed plan and requires `--confirm`; it waits for the
+ProvisioningRequest to disappear and for released hosts to become available.
+`--interval` (default 5s) and `--timeout` (default 30m) bound those waits.
+Applying is refused when the plan has blockers, such as an object that is
+already deleting.
+
+`-o json` and `-o yaml` emit the versioned `ocloud.teardown/v1` document. With
+`--apply`, structured output contains both the plan and the apply results.
+
 ## ztp
 
 Free the hosts a GitOps ZTP spoke holds, so O-Cloud Manager can provision

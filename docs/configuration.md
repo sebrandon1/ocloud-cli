@@ -159,6 +159,12 @@ Missing optional permissions are reported as collection errors; the evidence
 that is readable is still evaluated. O2 alarms are optional and use the token
 from `o2 login` or the hub's monitoring endpoint when available.
 
+`teardown plan` needs list/get on ProvisioningRequests,
+NodeAllocationRequests, AllocatedNodes, BareMetalHosts, ClusterInstances,
+AgentClusterInstalls, Agents, ManagedClusters, ClusterTemplates, Policies,
+ConfigMaps and Secrets. `--apply` additionally needs delete on those resources;
+without it the command is read-only.
+
 The other commands need the permissions their resources require; the O2
 commands additionally need a token, and the hub runs a `SubjectAccessReview`
 for it (see
