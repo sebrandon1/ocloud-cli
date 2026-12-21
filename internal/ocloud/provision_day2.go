@@ -2,7 +2,6 @@ package ocloud
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"sort"
@@ -11,7 +10,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/sebrandon1/ocloud-cli/internal/kube"
@@ -128,113 +126,24 @@ func mergePatch(current, patch map[string]any) map[string]any {
 
 // UpdateProvision merges params into a request's templateParameters. The diff
 // and the action describe the merged result, which must match the template's
-// schema.
+// schema. It renders through the same plan engine as `provision plan`.
 func UpdateProvision(ctx context.Context, dyn dynamic.Interface, id string, params map[string]any, dryRun bool) ([]string, []string, string, error) {
-	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
-	}
-	current, _, _ := unstructured.NestedMap(pr.Object, "spec", "templateParameters")
-	merged := mergePatch(current, params)
-	diff := DiffParameters(current, merged)
-	warnings := ImmutableWarnings(pr, diff)
-	if len(diff) == 0 {
-		return diff, warnings, "unchanged", nil
-	}
-	ct, err := FindTemplate(ctx, dyn, str(pr, "spec", "templateName"), str(pr, "spec", "templateVersion"))
-	if err != nil {
-		return diff, warnings, "", err
-	}
-	if err := ValidateParameters(ct, merged); err != nil {
-		return diff, warnings, "", err
-	}
-	if dryRun {
-		return diff, warnings, "would update", nil
-	}
-	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"templateParameters": params}})
-	if err != nil {
-		return diff, warnings, "", err
-	}
-	if _, err := dyn.Resource(kube.GVRProvisioningRequest).Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		return diff, warnings, "", fmt.Errorf("patching ProvisioningRequest %s: %w", id, err)
-	}
-	return diff, warnings, "updated", nil
+	return buildUpdatePlan(ctx, dyn, id, params, "update").apply(ctx, dyn, id, dryRun)
 }
 
 // UpgradeProvision moves a request to another ClusterTemplate version. It
 // refuses a target that asks for an upgrade the operator cannot run, and warns
-// when moving to it upgrades nothing.
+// when moving to it upgrades nothing. It renders through the plan engine.
 func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, profile version.Profile, id, target string, dryRun bool) (diff, warnings []string, action string, err error) {
-	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
-	}
-	templateName := str(pr, "spec", "templateName")
-	current := str(pr, "spec", "templateVersion")
-	ct, err := FindTemplate(ctx, dyn, templateName, target)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if !templateValidated(ct) {
-		return nil, nil, "", fmt.Errorf("ClusterTemplate %s/%s is not validated; see `ocloud template validate %s/%s`",
-			ct.GetNamespace(), ct.GetName(), ct.GetNamespace(), ct.GetName())
-	}
-	if current == target {
-		return nil, nil, "unchanged", nil
-	}
-	diff = []string{fmt.Sprintf("~ change spec.templateVersion: %s -> %s (ClusterTemplate %s/%s)", current, target, ct.GetNamespace(), ct.GetName())}
-	warnings, err = checkUpgrade(ctx, dyn, profile, pr, ct)
-	if err != nil {
-		return diff, warnings, "", err
-	}
-	if dryRun {
-		return diff, warnings, "would update", nil
-	}
-	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"templateVersion": target}})
-	if err != nil {
-		return diff, warnings, "", err
-	}
-	if _, err := dyn.Resource(kube.GVRProvisioningRequest).Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		return diff, warnings, "", fmt.Errorf("patching ProvisioningRequest %s: %w", id, err)
-	}
-	return diff, warnings, "updated", nil
+	return buildUpgradePlan(ctx, dyn, profile, id, target).apply(ctx, dyn, id, dryRun)
 }
 
 // ChangeHardwareProfile sets a node group's hardware profile on the request,
 // in templateParameters.hwMgmtParameters, which is where O-Cloud Manager reads
 // it: an AllocatedNode changed by hand is reverted or ignored. Other node
-// groups and settings are kept.
+// groups and settings are kept. It renders through the plan engine.
 func ChangeHardwareProfile(ctx context.Context, dyn dynamic.Interface, id, group, profile string, dryRun bool) ([]string, []string, string, error) {
-	pr, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
-	if err != nil {
-		return nil, nil, "", fmt.Errorf("reading ProvisioningRequest %s: %w", id, err)
-	}
-	if _, err := GetHardwareProfile(ctx, dyn, profile); err != nil {
-		return nil, nil, "", err
-	}
-	ct, err := FindTemplate(ctx, dyn, str(pr, "spec", "templateName"), str(pr, "spec", "templateVersion"))
-	if err != nil {
-		return nil, nil, "", err
-	}
-	defaults, _, _ := unstructured.NestedSlice(ct.Object, "spec", "templateDefaults", "hwMgmtDefaults", "nodeGroupData")
-	given, _, _ := unstructured.NestedSlice(pr.Object, "spec", "templateParameters", "hwMgmtParameters", "nodeGroupData")
-	inDefaults, inRequest := nodeGroup(defaults, group), nodeGroup(given, group)
-	if inDefaults == nil && inRequest == nil {
-		return nil, nil, "", fmt.Errorf("ProvisioningRequest %s has no node group %q", id, group)
-	}
-	current, _ := inRequest["hwProfile"].(string)
-	if current == "" {
-		current, _ = inDefaults["hwProfile"].(string)
-	}
-	if current == profile {
-		return nil, nil, "unchanged", nil
-	}
-	if inRequest == nil {
-		inRequest = map[string]any{"name": group}
-		given = append(given, inRequest)
-	}
-	inRequest["hwProfile"] = profile
-	return UpdateProvision(ctx, dyn, id, map[string]any{"hwMgmtParameters": map[string]any{"nodeGroupData": given}}, dryRun)
+	return buildHardwareProfilePlan(ctx, dyn, id, group, profile).apply(ctx, dyn, id, dryRun)
 }
 
 // nodeGroup returns the entry of a nodeGroupData list with this name.
