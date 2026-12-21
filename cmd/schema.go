@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -159,7 +160,7 @@ func flagInfos(cmd *cobra.Command) []FlagInfo {
 			Name:      f.Name,
 			Shorthand: f.Shorthand,
 			Type:      f.Value.Type(),
-			Default:   f.DefValue,
+			Default:   portableDefault(f.DefValue),
 			Usage:     f.Usage,
 			Required:  required,
 			Global:    global,
@@ -169,6 +170,16 @@ func flagInfos(cmd *cobra.Command) []FlagInfo {
 	cmd.Root().PersistentFlags().VisitAll(func(f *pflag.Flag) { add(f, true) })
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// portableDefault keeps generated schemas free of a user's home directory,
+// so schema.json is identical on a laptop and in CI.
+func portableDefault(value string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return value
+	}
+	return strings.ReplaceAll(value, home, "~")
 }
 
 func splitExamples(example string) []string {

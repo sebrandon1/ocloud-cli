@@ -753,7 +753,7 @@
         {
           "name": "backup-dir",
           "type": "string",
-          "default": "/Users/bpalm/.config/ocloud/dev-deploy-backup",
+          "default": "~/.config/ocloud/dev-deploy-backup",
           "usage": "where the installed CSV and CRDs are saved"
         },
         {
@@ -3685,7 +3685,7 @@
         {
           "name": "token-cache",
           "type": "string",
-          "default": "/Users/bpalm/.config/ocloud/o2-token.yaml",
+          "default": "~/.config/ocloud/o2-token.yaml",
           "usage": "where o2 login saves its token"
         },
         {
@@ -9719,7 +9719,7 @@
         {
           "name": "o2-token-cache",
           "type": "string",
-          "default": "/Users/bpalm/.config/ocloud/o2-token.yaml",
+          "default": "~/.config/ocloud/o2-token.yaml",
           "usage": "where o2 login saved the token"
         },
         {
@@ -9945,7 +9945,7 @@
         {
           "name": "o2-token-cache",
           "type": "string",
-          "default": "/Users/bpalm/.config/ocloud/o2-token.yaml",
+          "default": "~/.config/ocloud/o2-token.yaml",
           "usage": "where o2 login saved the token"
         },
         {
