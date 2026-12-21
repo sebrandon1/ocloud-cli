@@ -342,6 +342,51 @@ row with `updated`, `would update` (`--dry-run`, which writes nothing) or
 `wait-ready` polls until the Inventory reports ready (the `*Available`
 conditions), printing reason changes as they happen.
 
+## fleet
+
+`fleet` keeps a registry of hubs and runs read-only checks across them. The
+registry is `~/.config/ocloud/fleet.yaml` (or
+`$XDG_CONFIG_HOME/ocloud/fleet.yaml`) and is written with mode 0600. It stores
+kubeconfig paths, contexts, CA paths and labels; it never copies tokens or
+kubeconfig contents.
+
+```sh
+ocloud fleet add hub-a --kubeconfig ~/.kube/hub-a --labels region=east,tier=prod
+ocloud fleet list
+ocloud fleet show hub-a
+ocloud fleet remove hub-a
+ocloud fleet status --selector tier=prod
+ocloud fleet status -o json
+ocloud fleet doctor --selector tier=prod
+ocloud fleet doctor --all-hubs --max-parallel 8
+ocloud fleet acm-health --selector tier=prod
+```
+
+`fleet add` uses the global `--kubeconfig`, `--context` and `--ca-file` flags.
+`--labels` takes comma-separated `key=value` pairs. `fleet status` gathers the
+O-Cloud Manager, ACM and inventory summary; `fleet doctor` runs the `hub
+doctor` checks; `fleet acm-health` runs the ACM health checks.
+
+Selectors accept `key=value`, `key!=value`, `key in (a,b)`, `key notin (a,b)`,
+`key` (present) and `!key` (absent), comma-separated. `--all-hubs`, `--hub`
+(repeatable), `--selector`, `--fleet-file`, `--max-parallel` (default 4) and
+`--hub-timeout` (default 2m) control fan-out. The registry path defaults to
+`~/.config/ocloud/fleet.yaml`; relative kubeconfig and CA paths in it resolve
+against the registry's directory.
+
+The same fan-out flags work on the read-only `hub doctor`, `hub acm-health` and
+`provision list` commands:
+
+```sh
+ocloud hub doctor --all-hubs --selector region=east --max-parallel 8
+ocloud provision list --all-hubs -o json
+```
+
+Fan-out output is a per-hub matrix in human form and a `results` map keyed by
+hub in JSON/YAML, with a summary. Exit status is 0 when every hub passes, 2
+when one or more hubs fail their checks, and 1 when a hub cannot be reached or
+the registry is invalid.
+
 ## infra
 
 Manages the O-Cloud hierarchy from one `lab.yaml` (see

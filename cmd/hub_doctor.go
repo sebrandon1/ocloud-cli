@@ -43,6 +43,13 @@ The command exits non-zero on any FAIL.`,
   ocloud hub doctor --skip-image-check`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if fanoutRequested(opts) {
+				report, err := runFleetDoctor(cmd, opts, namespace)
+				if err != nil {
+					return err
+				}
+				return finishFanout(cmd, report)
+			}
 			clients, err := newClients(opts.kubeconfig, opts.kubeContext, opts.caFile)
 			if err != nil {
 				return err
