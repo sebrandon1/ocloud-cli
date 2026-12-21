@@ -20,6 +20,7 @@ var textOnlyCommands = []string{
 	"ztp backup",
 	"template init",
 	"completion",
+	"mcp serve",
 }
 
 const textOnlyAnnotation = "ocloud.textOnly"
@@ -48,7 +49,7 @@ func checkTextOnly(cmd *cobra.Command, output string) error {
 		return nil
 	}
 	if cmd.Annotations[textOnlyAnnotation] == "true" {
-		return fmt.Errorf("-o is not supported by `%s`: it prints plain text", cmd.CommandPath())
+		return fmt.Errorf("%w: -o is not supported by `%s`: it prints plain text", errUnsupportedOutput, cmd.CommandPath())
 	}
 	return nil
 }

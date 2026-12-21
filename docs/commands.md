@@ -875,6 +875,114 @@ the bundle's placeholders. The promotion workflow is: export on the source
 hub, copy the archive, supply secrets on the target hub, dry-run the import
 with the new pool/name, then run it with `--confirm`.
 
+## schema
+
+`ocloud schema` is the machine-readable contract for the live command tree. It
+prints an `ocloud/v1` envelope with every command path, positional argument,
+flag, output mode, mutation class, example, exit code and error code. A single
+command can be selected with spaces or dots.
+
+```sh
+ocloud schema
+ocloud schema provision.create
+ocloud schema provision.create --format jsonschema
+ocloud schema --format jsonschema
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--format` | `json` | `json` for command metadata, `jsonschema` for JSON Schema |
+| `-o` | | `json` or `yaml`; the schema is JSON unless `-o yaml` |
+
+The metadata is generated from the cobra tree, so it cannot drift from the
+binary. Global flags (`--kubeconfig`, `--context`, `--ca-file`, `--output`,
+`--verbose`) appear on every command with `global: true`. Commands that only
+print text are marked `textOnly`; commands that can return credentials or
+secret material are marked `sensitive`; `mutation` is `read`, `write`, or
+`destructive`.
+
+The exit contract is:
+
+| Exit | Meaning |
+|------|---------|
+| 0 | success |
+| 1 | usage, invalid input, unsupported output, or an internal error |
+| 2 | the command ran and one or more checks failed |
+| 3 | not an O-Cloud Manager hub, authentication/authorization failure, or policy denial |
+| 4 | the requested object was not found |
+| 5 | the object already exists or changed underneath the operation |
+| 6 | a remote API, registry, or BMC could not be reached |
+
+Every failure also has a stable `OCM_*` code. With `-o json`, the error is a
+single JSON envelope on stderr:
+
+```json
+{"schema":"ocloud/v1","kind":"Error","code":"OCM_NOT_A_HUB","message":"...","remediation":"...","retryable":false,"exitCode":3}
+```
+
+Text mode keeps the human remediation. Commands that cannot honor `-o` return
+`OCM_UNSUPPORTED_OUTPUT` instead of silently printing text. A command that
+writes a structured report and then fails a check still emits the report; the
+error envelope follows it on stderr.
+
+## mcp
+
+`ocloud mcp serve` exposes the same metadata as Model Context Protocol tools
+over stdio. It is read-only by default: only commands classified `read` are
+listed. Writes require `--allow-write` and a policy file with an exact command
+grant; destructive commands need `allowDestructive: true` at the top of the
+policy and `destructive: true` on their grant.
+
+```sh
+ocloud mcp serve
+ocloud mcp serve --allow-write --policy policy.json
+ocloud mcp serve --allow-write --policy policy.json --audit-file mcp-audit.jsonl
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--allow-write` | false | allow write tools when a policy grants them |
+| `--policy` | | default-deny policy file; required with `--allow-write` |
+| `--audit-file` | stderr | append redacted JSON audit records to this file |
+
+A policy is an exact allowlist. There are no wildcard commands:
+
+```json
+{
+  "version": "v1",
+  "allowDestructive": false,
+  "allow": [
+    {"command": "provision.status", "namespaces": ["spoke-*"]},
+    {"command": "o2.alarms.ack", "namespaces": ["oran-o2ims"], "targets": ["alarm-*"]},
+    {"command": "server.remove", "namespaces": ["pool-*"], "targets": ["server-*"], "destructive": true}
+  ]
+}
+```
+
+`namespaces` and `targets` use path-match patterns and are checked against
+the `namespace` flag and the first positional target (or `name`, `cluster`,
+`pool` flag). A grant with neither list allows any target for that command.
+A destructive grant is ignored unless `allowDestructive` is also true.
+
+Security properties:
+
+- The model cannot choose `--kubeconfig`, `--context`, `--ca-file`, `-o`,
+  `--confirm`, `--allow-reboot`, credential flags, or local file paths. Those
+  are server-side, stripped from tool schemas, and supplied only after policy
+  authorization. Tools whose required flags would need local file access are
+  not exposed.
+- Sensitive commands (`qe token`, `qe env`, `spoke kubeconfig`, `hub ca fetch`,
+  `o2 login`, `ztp backup`, `provision logs`) are never exposed as read-only
+  tools.
+- Audit records contain the tool, redacted arguments, policy decision,
+  duration and result code. Values for token, passphrase, secret, kubeconfig,
+  credential, auth, and key flags are replaced with `[REDACTED]`.
+- Tool annotations mark `readOnlyHint`, `destructiveHint`, `idempotentHint`,
+  and `openWorldHint` from the same mutation metadata as `ocloud schema`.
+
+A typical agent loop lists tools, calls a read-only diagnostic, and only then
+requests a write that the operator's policy already allows. See
+[SKILL.md](../SKILL.md) for safe workflows and a policy template.
 ## provision
 
 ### `ocloud provision create`, `list`, `status`, `logs`

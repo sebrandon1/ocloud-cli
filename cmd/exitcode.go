@@ -18,17 +18,3 @@ type exitError struct {
 func (e *exitError) Error() string { return e.err.Error() }
 func (e *exitError) Unwrap() error { return e.err }
 func (e *exitError) ExitCode() int { return e.code }
-
-// ExitCode maps an error to the process status. Commands that need a
-// documented non-1 failure return an exitCoder; everything else keeps the
-// historical status 1.
-func ExitCode(err error) int {
-	if err == nil {
-		return 0
-	}
-	var ec exitCoder
-	if errors.As(err, &ec) {
-		return ec.ExitCode()
-	}
-	return 1
-}

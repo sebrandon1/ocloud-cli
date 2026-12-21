@@ -34,6 +34,11 @@ type options struct {
 // NewRootCommand builds the command tree. It's a constructor, not a global,
 // so tests get fresh flag state.
 func NewRootCommand(version string) *cobra.Command {
+	root, _ := newRootCommand(version)
+	return root
+}
+
+func newRootCommand(version string) (*cobra.Command, *options) {
 	opts := &options{}
 	root := &cobra.Command{
 		Use:   "ocloud",
@@ -43,29 +48,25 @@ func NewRootCommand(version string) *cobra.Command {
 It inspects the O-Cloud Manager installation on an OpenShift hub and, in later
 releases, onboards servers, validates ClusterTemplates and provisions clusters
 through ProvisioningRequests.`,
-		Example:      `  ocloud hub info`,
-		SilenceUsage: true,
+		Example:       `  ocloud hub info`,
+		SilenceErrors: true,
+		SilenceUsage:  true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
-			// The human-readable report is the absence of a flag, not a value.
-			// "-o table" used to be accepted and printed exactly what no flag
-			// does, so it suggested an output format that did not exist.
-			if opts.output != "" {
-				if err := cliout.ValidateFormat(opts.output, cliout.FormatYAML, cliout.FormatJSON); err != nil {
-					return err
-				}
+			if err := preRun(cmd, opts); err != nil {
+				return reportError(cmd, opts, err)
 			}
-			opts.output = strings.ToLower(opts.output)
-			if err := checkTextOnly(cmd, opts.output); err != nil {
-				return err
-			}
-			if opts.verbose {
-				trace.Enable(cmd.ErrOrStderr())
-			} else {
-				trace.Disable()
+			return nil
+		},
+		PersistentPostRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := finishOutput(cmd, opts); err != nil {
+				return reportError(cmd, opts, err)
 			}
 			return nil
 		},
 	}
+	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
+		return reportErrorAs(cmd, opts, err)
+	})
 
 	pf := root.PersistentFlags()
 	pf.StringVar(&opts.kubeconfig, "kubeconfig", "", "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)")
@@ -101,16 +102,43 @@ through ProvisioningRequests.`,
 		newGitOpsCommand(opts, version),
 		newBundleExportCommand(opts, version, false),
 		newBundleImportCommand(opts, false),
+		newSchemaCommand(),
+		newMCPCommand(opts, version),
 		newSpokeCommand(opts),
 		newVerifyCommand(opts),
 		newQECommand(opts),
 		newTestCommand(opts),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
-	explainErrors(root, opts)
 	markTextOnly(root)
 	requireSubcommand(root)
-	return root
+	explainErrors(root, opts)
+	return root, opts
+}
+
+// preRun validates the output contract and installs the guard that keeps a
+// command from silently ignoring -o.
+func preRun(cmd *cobra.Command, opts *options) error {
+	// The human-readable report is the absence of a flag, not a value.
+	// "-o table" used to be accepted and printed exactly what no flag
+	// does, so it suggested an output format that did not exist.
+	if opts.output != "" {
+		if err := cliout.ValidateFormat(opts.output, cliout.FormatYAML, cliout.FormatJSON); err != nil {
+			return err
+		}
+	}
+	opts.output = strings.ToLower(opts.output)
+	if err := checkTextOnly(cmd, opts.output); err != nil {
+		return err
+	}
+	if opts.verbose {
+		trace.Enable(cmd.ErrOrStderr())
+	} else {
+		trace.Disable()
+	}
+	resetStructured(cmd)
+	installOutputGuard(cmd, opts.output)
+	return nil
 }
 
 // requireSubcommand makes every command that has subcommands and no action of
@@ -153,7 +181,18 @@ func noUnknownSubcommand(cmd *cobra.Command, args []string) error {
 // Execute runs the CLI with signal-aware cancellation.
 func Execute(version string) error {
 	defer trace.Flush()
-	return cobrautil.Execute(NewRootCommand(buildVersion(version, debug.ReadBuildInfo)))
+	root, opts := newRootCommand(buildVersion(version, debug.ReadBuildInfo))
+	err := cobrautil.Execute(root)
+	if err == nil {
+		return nil
+	}
+	var cli *CLIError
+	if errors.As(err, &cli) {
+		return reportError(root, opts, err)
+	}
+	// Cobra reports unknown commands and argument validation before a
+	// command's RunE; those are usage errors.
+	return reportErrorAs(root, opts, err)
 }
 
 // buildVersion prefers the version the build stamped in. `go install` passes
