@@ -762,6 +762,119 @@ on, then (with `--wait`) waits for the `ClusterTemplateValidated` condition:
 `--skip-image-check` skips the registry. `bump` copies the template and its
 defaults ConfigMaps to a new version, since validated defaults are immutable.
 
+## gitops
+
+`ocloud gitops render` turns the values file from `template scaffold` into a
+kustomize package: the ClusterTemplate, its ConfigMaps and pull Secret
+reference, an ACM policy set, a ProvisioningRequest and, with `--argocd`, an
+Argo CD Application. The release profile is resolved once and an unknown
+release is an error; 4.22 renders `nodes`, 5.x renders `nodeGroups`, and
+`upgradeDefaults` only appears when the release supports it.
+
+```sh
+ocloud gitops render -f values.yaml --out ./apps/cluster-a --policy-version main --argocd
+ocloud gitops render -f values.yaml --out ./apps/cluster-a --ocm-version 5.1 --force
+ocloud gitops render -f values.yaml --out ./apps/cluster-a --pr-values pr-values.yaml --site example-site
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--file`, `-f` | | values file, as for `template scaffold` (required) |
+| `--out` | | output directory (required) |
+| `--ocm-version` | values file, then `4.22` | release profile: `4.22`, `5.0`, `5.1` |
+| `--name` | values name | template name override |
+| `--namespace` | values namespace | template namespace override |
+| `--cluster-name` | values name | cluster name in the ProvisioningRequest |
+| `--site` | empty | `oCloudSiteId` in the ProvisioningRequest |
+| `--uuid` | deterministic UUIDv5 | ProvisioningRequest name |
+| `--pr-values` | | use an existing `pr-values.yaml` instead of the generated parameters |
+| `--policy-version` | `main` | source version recorded on the policies |
+| `--policy-repo` | | git repository used to resolve `--policy-version` |
+| `--policy-revision` | | immutable revision, instead of resolving one |
+| `--argocd` | false | also write `argocd-app.yaml` |
+| `--argocd-repo` | `https://example.com/ocloud-gitops.git` | repository the Application follows |
+| `--argocd-revision` | `HEAD` | revision the Application follows |
+| `--argocd-path` | `.` | kustomization path in the repository |
+| `--force` | false | write into a non-empty directory |
+
+The output is deterministic: stable file names, stable formatting and no
+timestamps. `gitops.json` records the release, policy source and a SHA-256 for
+every file. `--policy-version` is a moving ref such as `main`; with
+`--policy-repo`, `git ls-remote` resolves it to a commit, and
+`--policy-revision` pins one explicitly. Pinning the revision in the manifest
+is what makes a promotion reproducible.
+
+The package never contains Secret payloads. The pull Secret is written with
+empty data and the `ocloud.openshift.io/redacted` annotation. Supply the real
+Secret outside the package, for example with a SealedSecret, an
+ExternalSecret, or a kustomize `secretGenerator` overlay. `argocd-app.yaml`
+points at the kustomization and is intentionally not one of its resources; apply
+it to the Argo CD namespace after the package is in git.
+
+`ocloud export` and `ocloud gitops export` write a portable, versioned site
+bundle: infrastructure, ClusterTemplates and their defaults ConfigMaps,
+hardware/firmware profiles, and values files. The manifest carries the source
+release, policy source, file hashes and redactions.
+
+```sh
+ocloud export --bundle site-a.tar.gz --include infra,templates,hwprofiles,values --redact
+ocloud export --bundle site-a.tar.gz --include infra,templates --pool example-pool
+ocloud gitops export --bundle site-a.tar.gz --include infra,templates,hwprofiles,values --redact
+ocloud gitops export --bundle site-a.tar.gz --include infra,templates --pool example-pool
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--bundle` | | tar.gz path to write (required) |
+| `--include` | `infra,templates,hwprofiles,values` | sections to include |
+| `--namespace` | `oran-o2ims` | namespace of infrastructure and templates |
+| `--pool` | the only pool | ResourcePool to export |
+| `--redact` | true | redact values file references; `--redact=false` refuses inline secrets |
+| `--values` | | values file to include; repeatable |
+| `--ocm-version` | `4.22` | source release profile |
+| `--policy-version` | `main` | source version recorded in the manifest |
+| `--policy-repo` | | git repository used to resolve `--policy-version` |
+| `--policy-revision` | | immutable policy revision |
+
+Bundles never contain Secret payloads, kubeconfigs or hub URLs. BMC
+credentials stay on the hub; exported servers carry a
+`bmc-<name>.yaml` placeholder, and any userinfo in a BMC address is always
+stripped. `--values` files are included with `pullSecretFile`,
+`sshPublicKeyFile`, passwords, tokens and kubeconfig references redacted.
+With `--redact=false` the references are kept, but an export that finds
+inline secret material is refused. The referenced files themselves are never
+read into the archive.
+
+`ocloud import` and `ocloud gitops import` validate the manifest schema,
+release and every hash before writing anything. `--dry-run` previews the
+changes; any other run requires `--confirm`. `--namespace`, `--pool` and
+`--name` rewrite the objects, including the ClusterTemplate's references to
+its defaults ConfigMaps.
+
+```sh
+ocloud import site-a.tar.gz --pool pool-b --dry-run
+ocloud import site-a.tar.gz --namespace example-ns --pool pool-b --name site-b --confirm
+ocloud import site-a.tar.gz --pool pool-b --credentials-dir ./bmc --confirm
+ocloud gitops import site-a.tar.gz --pool pool-b --dry-run
+ocloud gitops import site-a.tar.gz --namespace example-ns --pool pool-b --name site-b --confirm
+ocloud gitops import site-a.tar.gz --pool pool-b --credentials-dir ./bmc --confirm
+```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--namespace` | bundle namespace | move namespaced objects |
+| `--pool` | bundle pool | rename the ResourcePool |
+| `--name` | bundle name | rename the ClusterTemplate and its ConfigMaps |
+| `--dry-run` | false | report changes without writing |
+| `--confirm` | false | required for a non-dry-run import |
+| `--credentials-dir` | | directory with the BMC files named by the bundle |
+| `--target-release` | bundle release | refuse a bundle from a different O-Cloud Manager release |
+
+Servers are imported only when `--credentials-dir` holds the files named by
+the bundle's placeholders. The promotion workflow is: export on the source
+hub, copy the archive, supply secrets on the target hub, dry-run the import
+with the new pool/name, then run it with `--confirm`.
+
 ## provision
 
 ### `ocloud provision create`, `list`, `status`, `logs`
