@@ -42,11 +42,18 @@ host file.
 
 --resume reuses the latest run in --state-dir (default .ocloud/onboarding),
 skipping stages that already passed. A changed host file or pipeline starts a
-new run instead. --dry-run reports what would happen without changing the
-cluster. Firmware images that boot and reboot a host require --allow-reboot.`,
-		Example: `  ocloud server onboard -f servers.yaml --pool example-pool --dry-run
-  ocloud server onboard --hosts-file servers.yaml --pipeline add,inspect,firmware,boot,onboard --evidence ./evidence --resume
-  ocloud server onboard -f servers.yaml --max-parallel 4`,
+new run instead.
+
+Start with --dry-run: it is the only mode that leaves the hub and BMCs
+untouched. A real run with the add stage writes BareMetalHosts and Secrets.
+The boot stage changes
+the one-time boot source without rebooting. A firmware image is destructive:
+it inserts virtual media, sets a one-time boot override and force-restarts the
+host. That stage requires both --allow-reboot and --confirm, and fails before
+contacting Redfish when either is missing.`,
+		Example: `  ocloud server onboard -f servers.yaml --pipeline add,inspect,firmware,boot,onboard --dry-run
+  ocloud server onboard -f servers.yaml --pool example-pool
+  ocloud server onboard --hosts-file servers.yaml --pipeline add,inspect,firmware,boot,onboard --evidence ./evidence --resume --allow-reboot --confirm`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if file != "" && hostsFile != "" && file != hostsFile {
@@ -104,7 +111,7 @@ cluster. Firmware images that boot and reboot a host require --allow-reboot.`,
 	cmd.Flags().StringVar(&runID, "run-id", "", "run ID to resume or create (default: timestamp)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would happen without changing the cluster")
 	cmd.Flags().BoolVar(&allowReboot, "allow-reboot", false, "allow a firmware image to reboot the host")
-	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm firmware/boot actions that can reboot the host")
+	cmd.Flags().BoolVar(&confirm, "confirm", false, "confirm firmware actions that reboot the host")
 	cmd.Flags().IntVar(&maxParallel, "max-parallel", 4, "maximum servers to onboard concurrently")
 	cmd.Flags().StringVar(&stateDir, "state-dir", "", "directory for run state (default .ocloud/onboarding)")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "how long the inspect stage waits per server")

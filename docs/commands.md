@@ -529,10 +529,24 @@ servers:
     firmwareImage: https://images.example.com/firmware.iso # optional firmware stage
 ```
 
+Preview the full pipeline without changing the hub or contacting a BMC:
+
 ```sh
-ocloud server onboard -f servers.yaml --pool example-pool --dry-run
-ocloud server onboard --hosts-file servers.yaml --pipeline add,inspect,firmware,boot,onboard --evidence ./evidence --resume
-ocloud server onboard -f servers.yaml --max-parallel 4
+ocloud server onboard -f servers.yaml --pipeline add,inspect,firmware,boot,onboard --dry-run
+```
+
+Run the default `add,inspect,onboard` pipeline. This writes BareMetalHosts and
+their Secrets, but does not run the firmware or boot stages:
+
+```sh
+ocloud server onboard -f servers.yaml --pool example-pool
+```
+
+Run the full pipeline, including a firmware image that **force-restarts each
+selected host**. This is the destructive path and requires both safety flags:
+
+```sh
+ocloud server onboard --hosts-file servers.yaml --pipeline add,inspect,firmware,boot,onboard --evidence ./evidence --resume --allow-reboot --confirm
 ```
 
 `-f` and `--hosts-file` are aliases. `--pipeline` selects `add`, `inspect`,
@@ -554,9 +568,22 @@ host file and pipeline; a changed host file or pipeline starts a new run.
 BMC credentials.
 
 A firmware image that boots and reboots a host requires both `--allow-reboot`
-and `--confirm`. A boot-source override alone does not reboot the host.
+and `--confirm`; with either flag missing, the firmware stage fails before it
+contacts Redfish. A boot-source override alone does not reboot the host.
 `--boot-target` sets the Redfish boot source (for example `Pxe`) for the boot
 stage. `--timeout` bounds the inspect wait per server (default 30m).
+
+**Dry-run versus destructive execution.** `--dry-run` is the only mode that
+leaves the hub and BMCs untouched. A real run with the `add` stage writes
+BareMetalHosts and their Secrets. The `boot` stage changes the one-time boot
+source but does not reboot
+by itself. When `firmwareImage` is set, the `firmware` stage inserts virtual
+media, sets a one-time boot override and force-restarts the host.
+
+Destructive end-to-end testing means running that real path and verifying the
+resulting boot state, BareMetalHost/Secret state, evidence and resume state.
+Do it only on a disposable host or in a scheduled maintenance window, after a
+`--dry-run`, with a cleanup plan. Do not use a shared lab spoke for it.
 
 ### `ocloud server bmc`
 
