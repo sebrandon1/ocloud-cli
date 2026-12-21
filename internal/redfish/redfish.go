@@ -138,6 +138,214 @@ func (c *Client) SetPower(ctx context.Context, resetType string) error {
 	return c.do(ctx, http.MethodPost, path+"/Actions/ComputerSystem.Reset", body, nil)
 }
 
+// BootOverride is the system's one-time/continuous boot source setting.
+type BootOverride struct {
+	Target  string `json:"BootSourceOverrideTarget"`
+	Enabled string `json:"BootSourceOverrideEnabled"`
+}
+
+// BootOverride reads the current boot source override.
+func (c *Client) BootOverride(ctx context.Context) (BootOverride, error) {
+	path, err := c.SystemPath(ctx)
+	if err != nil {
+		return BootOverride{}, err
+	}
+	var system struct {
+		Boot BootOverride `json:"Boot"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &system); err != nil {
+		return BootOverride{}, err
+	}
+	return system.Boot, nil
+}
+
+// SetBootOverride sets the boot source, for example target "Pxe" with enabled
+// "Once". It does not reboot the host.
+func (c *Client) SetBootOverride(ctx context.Context, target, enabled string) error {
+	path, err := c.SystemPath(ctx)
+	if err != nil {
+		return err
+	}
+	if current, err := c.BootOverride(ctx); err == nil &&
+		current.Target == target && current.Enabled == enabled {
+		return nil
+	}
+	body := map[string]any{
+		"Boot": map[string]string{
+			"BootSourceOverrideTarget":  target,
+			"BootSourceOverrideEnabled": enabled,
+		},
+	}
+	return c.do(ctx, http.MethodPatch, path, body, nil)
+}
+
+// VirtualMediaInfo is one virtual-media resource on the BMC's manager.
+type VirtualMediaInfo struct {
+	Path       string   `json:"path"`
+	Name       string   `json:"name,omitempty"`
+	Image      string   `json:"image,omitempty"`
+	Inserted   bool     `json:"inserted"`
+	MediaTypes []string `json:"mediaTypes,omitempty"`
+	insertPath string
+	ejectPath  string
+}
+
+type virtualMediaResource struct {
+	ODataID    string   `json:"@odata.id"`
+	Name       string   `json:"Name"`
+	Image      string   `json:"Image"`
+	Inserted   bool     `json:"Inserted"`
+	MediaTypes []string `json:"MediaTypes"`
+	Actions    struct {
+		Insert struct {
+			Target string `json:"target"`
+		} `json:"#VirtualMedia.InsertMedia"`
+		Eject struct {
+			Target string `json:"target"`
+		} `json:"#VirtualMedia.EjectMedia"`
+	} `json:"Actions"`
+}
+
+// VirtualMedia lists the manager's virtual-media resources.
+func (c *Client) VirtualMedia(ctx context.Context) ([]VirtualMediaInfo, error) {
+	manager, err := c.managerPath(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var collection struct {
+		Members []struct {
+			ODataID string `json:"@odata.id"`
+		} `json:"Members"`
+	}
+	if err := c.do(ctx, http.MethodGet, manager+"/VirtualMedia", nil, &collection); err != nil {
+		return nil, err
+	}
+	out := make([]VirtualMediaInfo, 0, len(collection.Members))
+	for _, member := range collection.Members {
+		if member.ODataID == "" {
+			continue
+		}
+		var resource virtualMediaResource
+		if err := c.do(ctx, http.MethodGet, member.ODataID, nil, &resource); err != nil {
+			return nil, err
+		}
+		out = append(out, VirtualMediaInfo{
+			Path:       member.ODataID,
+			Name:       resource.Name,
+			Image:      resource.Image,
+			Inserted:   resource.Inserted,
+			MediaTypes: resource.MediaTypes,
+			insertPath: resource.Actions.Insert.Target,
+			ejectPath:  resource.Actions.Eject.Target,
+		})
+	}
+	return out, nil
+}
+
+// InsertVirtualMedia mounts an image on the first usable virtual-media
+// resource. CD/DVD-capable resources are preferred.
+func (c *Client) InsertVirtualMedia(ctx context.Context, image string) error {
+	media, err := c.VirtualMedia(ctx)
+	if err != nil {
+		return err
+	}
+	for _, m := range media {
+		if m.Inserted && m.Image == image {
+			return nil
+		}
+	}
+	chosen, err := chooseVirtualMedia(media, false)
+	if err != nil {
+		return err
+	}
+	if chosen.insertPath == "" {
+		return fmt.Errorf("virtual media %s has no InsertMedia action", chosen.Path)
+	}
+	body := map[string]any{"Image": image, "Inserted": true, "WriteProtected": true}
+	return c.do(ctx, http.MethodPost, chosen.insertPath, body, nil)
+}
+
+// EjectVirtualMedia ejects the first inserted virtual-media resource.
+func (c *Client) EjectVirtualMedia(ctx context.Context) error {
+	media, err := c.VirtualMedia(ctx)
+	if err != nil {
+		return err
+	}
+	inserted := false
+	for _, m := range media {
+		inserted = inserted || m.Inserted
+	}
+	if !inserted {
+		return nil
+	}
+	chosen, err := chooseVirtualMedia(media, true)
+	if err != nil {
+		return err
+	}
+	if chosen.ejectPath == "" {
+		return fmt.Errorf("virtual media %s has no EjectMedia action", chosen.Path)
+	}
+	return c.do(ctx, http.MethodPost, chosen.ejectPath, map[string]any{}, nil)
+}
+
+func chooseVirtualMedia(media []VirtualMediaInfo, inserted bool) (VirtualMediaInfo, error) {
+	var fallback *VirtualMediaInfo
+	for i := range media {
+		m := &media[i]
+		if m.Inserted != inserted {
+			continue
+		}
+		if fallback == nil {
+			fallback = m
+		}
+		for _, mediaType := range m.MediaTypes {
+			if strings.EqualFold(mediaType, "CD") || strings.EqualFold(mediaType, "DVD") {
+				return *m, nil
+			}
+		}
+	}
+	if fallback != nil {
+		return *fallback, nil
+	}
+	state := "inserted"
+	if !inserted {
+		state = "available"
+	}
+	return VirtualMediaInfo{}, fmt.Errorf("the BMC has no %s virtual-media resource", state)
+}
+
+func (c *Client) managerPath(ctx context.Context) (string, error) {
+	system, err := c.SystemPath(ctx)
+	if err != nil {
+		return "", err
+	}
+	var body struct {
+		Links struct {
+			ManagedBy []struct {
+				ODataID string `json:"@odata.id"`
+			} `json:"ManagedBy"`
+		} `json:"Links"`
+	}
+	if err := c.do(ctx, http.MethodGet, system, nil, &body); err != nil {
+		return "", err
+	}
+	if len(body.Links.ManagedBy) == 1 && body.Links.ManagedBy[0].ODataID != "" {
+		return strings.TrimSuffix(body.Links.ManagedBy[0].ODataID, "/"), nil
+	}
+	var managers struct {
+		Members []struct {
+			ODataID string `json:"@odata.id"`
+		} `json:"Members"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/redfish/v1/Managers", nil, &managers); err != nil {
+		return "", err
+	}
+	if len(managers.Members) != 1 || managers.Members[0].ODataID == "" {
+		return "", fmt.Errorf("the BMC does not identify one manager for virtual media")
+	}
+	return strings.TrimSuffix(managers.Members[0].ODataID, "/"), nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var reader io.Reader
 	if body != nil {

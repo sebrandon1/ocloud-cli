@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -169,6 +171,293 @@ func TestSystemDiscoveryRefusesSeveralSystems(t *testing.T) {
 	err := clientFor(t, srv, "").SetPower(context.Background(), "ForceOff")
 	if err == nil || !strings.Contains(err.Error(), "/redfish/v1/Systems/a, /redfish/v1/Systems/b") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func fakeBootBMC(t *testing.T) (*httptest.Server, *map[string]any) {
+	t.Helper()
+	var patched map[string]any
+	inserted := false
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/redfish/v1/Systems/1" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"PowerState":"On","Boot":{"BootSourceOverrideTarget":"None","BootSourceOverrideEnabled":"Disabled"},"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case r.URL.Path == "/redfish/v1/Systems/1" && r.Method == http.MethodPatch:
+			if err := json.NewDecoder(r.Body).Decode(&patched); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/redfish/v1/Managers/1/VirtualMedia" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Managers/1/VirtualMedia/1"}]}`))
+		case r.URL.Path == "/redfish/v1/Managers/1/VirtualMedia/1" && r.Method == http.MethodGet:
+			_, _ = fmt.Fprintf(w, `{"Name":"Virtual CD","Image":"","Inserted":%s,"MediaTypes":["CD","DVD"],"Actions":{"#VirtualMedia.InsertMedia":{"target":"/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.InsertMedia"},"#VirtualMedia.EjectMedia":{"target":"/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.EjectMedia"}}}`, strconv.FormatBool(inserted))
+		case r.URL.Path == "/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.InsertMedia" && r.Method == http.MethodPost:
+			inserted = true
+			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.EjectMedia" && r.Method == http.MethodPost:
+			inserted = false
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &patched
+}
+
+func TestBootOverride(t *testing.T) {
+	srv, patched := fakeBootBMC(t)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	boot, err := client.BootOverride(context.Background())
+	if err != nil || boot.Target != "None" || boot.Enabled != "Disabled" {
+		t.Fatalf("boot = %+v, %v", boot, err)
+	}
+	if err := client.SetBootOverride(context.Background(), "Pxe", "Once"); err != nil {
+		t.Fatal(err)
+	}
+	bootBody, _ := (*patched)["Boot"].(map[string]any)
+	if bootBody["BootSourceOverrideTarget"] != "Pxe" || bootBody["BootSourceOverrideEnabled"] != "Once" {
+		t.Errorf("patch = %+v", *patched)
+	}
+}
+
+func TestVirtualMedia(t *testing.T) {
+	srv, _ := fakeBootBMC(t)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	media, err := client.VirtualMedia(context.Background())
+	if err != nil || len(media) != 1 {
+		t.Fatalf("media = %+v, %v", media, err)
+	}
+	if media[0].Name != "Virtual CD" || len(media[0].MediaTypes) != 2 {
+		t.Errorf("media = %+v", media[0])
+	}
+	if err := client.InsertVirtualMedia(context.Background(), "https://images.example.com/boot.iso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.EjectVirtualMedia(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVirtualMediaNoManager(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"PowerState":"On"}`))
+		case "/redfish/v1/Managers":
+			_, _ = w.Write([]byte(`{"Members":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if _, err := client.VirtualMedia(context.Background()); err == nil {
+		t.Error("expected an error")
+	}
+}
+
+func TestBootOverrideErrors(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("boom"))
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if _, err := client.BootOverride(context.Background()); err == nil {
+		t.Error("BootOverride: expected an error")
+	}
+	if err := client.SetBootOverride(context.Background(), "Pxe", "Once"); err == nil {
+		t.Error("SetBootOverride: expected an error")
+	}
+	// No system path forces discovery, which also fails.
+	if _, err := clientFor(t, srv, "").BootOverride(context.Background()); err == nil {
+		t.Error("discovery: expected an error")
+	}
+}
+
+func TestVirtualMediaErrors(t *testing.T) {
+	// The manager's VirtualMedia collection fails.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if _, err := client.VirtualMedia(context.Background()); err == nil {
+		t.Error("collection: expected an error")
+	}
+
+	// A member cannot be read.
+	srv2 := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Managers/1/VirtualMedia/1"}]}`))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	t.Cleanup(srv2.Close)
+	client = clientFor(t, srv2, "/redfish/v1/Systems/1")
+	if _, err := client.VirtualMedia(context.Background()); err == nil {
+		t.Error("member: expected an error")
+	}
+}
+
+func TestIdempotentBootAndMedia(t *testing.T) {
+	const image = "https://images.example.com/boot.iso"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			if r.Method == http.MethodPatch {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(`{"Boot":{"BootSourceOverrideTarget":"Pxe","BootSourceOverrideEnabled":"Once"},"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Managers/1/VirtualMedia/1"}]}`))
+		case "/redfish/v1/Managers/1/VirtualMedia/1":
+			_, _ = w.Write([]byte(`{"Name":"Virtual CD","Image":"` + image + `","Inserted":true,"MediaTypes":["CD"],"Actions":{"#VirtualMedia.InsertMedia":{"target":"/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.InsertMedia"}}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia/1/Actions/VirtualMedia.InsertMedia":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if err := client.SetBootOverride(context.Background(), "Pxe", "Once"); err != nil {
+		t.Errorf("idempotent boot override: %v", err)
+	}
+	if err := client.InsertVirtualMedia(context.Background(), image); err != nil {
+		t.Errorf("idempotent insert: %v", err)
+	}
+}
+
+func TestVirtualMediaSkipsEmptyMember(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			_, _ = w.Write([]byte(`{"Members":[{}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	media, err := client.VirtualMedia(context.Background())
+	if err != nil || len(media) != 0 {
+		t.Errorf("media = %+v, %v", media, err)
+	}
+}
+
+func TestVirtualMediaNoUsableMedia(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			_, _ = w.Write([]byte(`{"Members":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if err := client.InsertVirtualMedia(context.Background(), "https://images.example.com/boot.iso"); err == nil {
+		t.Error("insert: expected an error")
+	}
+	if err := client.EjectVirtualMedia(context.Background()); err != nil {
+		t.Errorf("eject with nothing inserted should be a no-op: %v", err)
+	}
+}
+
+func TestVirtualMediaMissingAction(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{"Links":{"ManagedBy":[{"@odata.id":"/redfish/v1/Managers/1"}]}}`))
+		case "/redfish/v1/Managers/1/VirtualMedia":
+			_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Managers/1/VirtualMedia/1"}]}`))
+		case "/redfish/v1/Managers/1/VirtualMedia/1":
+			_, _ = w.Write([]byte(`{"Name":"Virtual CD","Inserted":true,"MediaTypes":["CD"]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if err := client.InsertVirtualMedia(context.Background(), "https://images.example.com/boot.iso"); err == nil {
+		t.Error("insert action: expected an error")
+	}
+	if err := client.EjectVirtualMedia(context.Background()); err == nil {
+		t.Error("eject action: expected an error")
+	}
+}
+
+func TestChooseVirtualMedia(t *testing.T) {
+	media := []VirtualMediaInfo{
+		{Path: "usb", MediaTypes: []string{"USB"}},
+		{Path: "cd", MediaTypes: []string{"CD"}},
+	}
+	got, err := chooseVirtualMedia(media, false)
+	if err != nil || got.Path != "cd" {
+		t.Errorf("cd = %+v, %v", got, err)
+	}
+	got, err = chooseVirtualMedia(media[:1], false)
+	if err != nil || got.Path != "usb" {
+		t.Errorf("fallback = %+v, %v", got, err)
+	}
+	if _, err := chooseVirtualMedia(nil, false); err == nil {
+		t.Error("empty: expected an error")
+	}
+	if _, err := chooseVirtualMedia(media, true); err == nil {
+		t.Error("inserted: expected an error")
+	}
+}
+
+func TestManagerPathErrors(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{}`))
+		case "/redfish/v1/Managers":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := clientFor(t, srv, "/redfish/v1/Systems/1")
+	if _, err := client.VirtualMedia(context.Background()); err == nil {
+		t.Error("managers: expected an error")
+	}
+
+	srv2 := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redfish/v1/Systems/1":
+			_, _ = w.Write([]byte(`{}`))
+		case "/redfish/v1/Managers":
+			_, _ = w.Write([]byte(`{"Members":[{"@odata.id":"/redfish/v1/Managers/1"},{"@odata.id":"/redfish/v1/Managers/2"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv2.Close)
+	client = clientFor(t, srv2, "/redfish/v1/Systems/1")
+	if _, err := client.VirtualMedia(context.Background()); err == nil {
+		t.Error("multiple managers: expected an error")
 	}
 }
 
