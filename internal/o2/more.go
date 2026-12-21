@@ -112,14 +112,19 @@ func (p *ProvisioningRequest) UnmarshalJSON(b []byte) error {
 
 // AlarmEventRecord is one alarm.
 type AlarmEventRecord struct {
-	AlarmEventRecordID    string `json:"alarmEventRecordId" yaml:"alarmEventRecordId"`
-	ResourceID            string `json:"resourceID,omitempty" yaml:"resourceID,omitempty"`
-	ResourceTypeID        string `json:"resourceTypeID,omitempty" yaml:"resourceTypeID,omitempty"`
-	AlarmRaisedTime       string `json:"alarmRaisedTime,omitempty" yaml:"alarmRaisedTime,omitempty"`
-	AlarmClearedTime      string `json:"alarmClearedTime,omitempty" yaml:"alarmClearedTime,omitempty"`
-	AlarmAcknowledged     bool   `json:"alarmAcknowledged,omitempty" yaml:"alarmAcknowledged,omitempty"`
-	AlarmAcknowledgedTime string `json:"alarmAcknowledgedTime,omitempty" yaml:"alarmAcknowledgedTime,omitempty"`
-	ProbableCauseID       string `json:"probableCauseID,omitempty" yaml:"probableCauseID,omitempty"`
+	AlarmEventRecordID    string         `json:"alarmEventRecordId" yaml:"alarmEventRecordId"`
+	AlarmDefinitionID     string         `json:"alarmDefinitionId,omitempty" yaml:"alarmDefinitionId,omitempty"`
+	ResourceID            string         `json:"resourceID,omitempty" yaml:"resourceID,omitempty"`
+	ResourceTypeID        string         `json:"resourceTypeID,omitempty" yaml:"resourceTypeID,omitempty"`
+	AlarmRaisedTime       string         `json:"alarmRaisedTime,omitempty" yaml:"alarmRaisedTime,omitempty"`
+	AlarmChangedTime      string         `json:"alarmChangedTime,omitempty" yaml:"alarmChangedTime,omitempty"`
+	AlarmClearedTime      string         `json:"alarmClearedTime,omitempty" yaml:"alarmClearedTime,omitempty"`
+	AlarmAcknowledged     bool           `json:"alarmAcknowledged,omitempty" yaml:"alarmAcknowledged,omitempty"`
+	AlarmAcknowledgedTime string         `json:"alarmAcknowledgedTime,omitempty" yaml:"alarmAcknowledgedTime,omitempty"`
+	ProbableCauseID       string         `json:"probableCauseID,omitempty" yaml:"probableCauseID,omitempty"`
+	PerceivedSeverity     string         `json:"perceivedSeverity,omitempty" yaml:"perceivedSeverity,omitempty"`
+	ObjectClass           string         `json:"objectClass,omitempty" yaml:"objectClass,omitempty"`
+	Extensions            map[string]any `json:"extensions,omitempty" yaml:"extensions,omitempty"`
 }
 
 // UnmarshalJSON accepts both monitoring API spellings. v1 (4.22) names the
@@ -134,6 +139,7 @@ func (a *AlarmEventRecord) UnmarshalJSON(b []byte) error {
 	var v struct {
 		flat
 		ProbableCauseID      string `json:"probableCauseId"`
+		AlarmDefinitionID    string `json:"alarmDefinitionID"`
 		ObjectID             string `json:"objectId"`
 		ObjectTypeID         string `json:"objectTypeId"`
 		AlarmAcknowledgeTime string `json:"alarmAcknowledgeTime"`
@@ -150,6 +156,9 @@ func (a *AlarmEventRecord) UnmarshalJSON(b []byte) error {
 	}
 	if a.ProbableCauseID == "" {
 		a.ProbableCauseID = v.ProbableCauseID
+	}
+	if a.AlarmDefinitionID == "" {
+		a.AlarmDefinitionID = v.AlarmDefinitionID
 	}
 	if a.AlarmAcknowledgedTime == "" {
 		a.AlarmAcknowledgedTime = v.AlarmAcknowledgeTime

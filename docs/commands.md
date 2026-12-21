@@ -784,6 +784,50 @@ With `--watch`, they wait until O-Cloud Manager has seen the change
 (`hwprofile-change` also waits for `HardwareConfigured`), and exit non-zero if
 it reports `failed`.
 
+## diagnose
+
+### `ocloud diagnose`
+
+`diagnose` walks the ProvisioningRequest, NodeAllocationRequest,
+ClusterInstance, Agents, BareMetalHosts, ManagedCluster, ACM policies,
+Kubernetes Events and O2 alarms, then prints ranked findings with the raw
+evidence and a next step:
+
+```sh
+ocloud diagnose <uuid>
+ocloud diagnose <cluster> --since 24h --timeline
+ocloud diagnose <uuid> -o json
+```
+
+The target may be a ProvisioningRequest UUID/name or the cluster name. Without
+a target, the only request on the hub is used. `--since` bounds Event, log and
+alarm collection (default 24h). `--timeline` adds the merged condition, Event
+and alarm stream. `--no-logs` skips pod log collection, which is bounded to
+256 KiB per run.
+
+Findings come from a curated, versioned signature set, not generated text.
+Each finding shows its signature ID, severity, confidence, cause, evidence,
+next step and verification command. Missing optional inputs (Events RBAC, O2
+credentials, log pods) are reported as collection errors and do not hide the
+evidence that was available.
+
+Exit status is 0 when no terminal blocker is found, 2 when a terminal blocker
+is found, and 1 for command/setup errors. `-o json` and `-o yaml` emit the
+versioned `ocloud.diagnose/v1` document.
+
+### `ocloud provision timeline`
+
+`provision timeline` prints the same condition, Kubernetes Event and O2 alarm
+stream in time order with relative offsets:
+
+```sh
+ocloud provision timeline <uuid> --since 24h
+ocloud provision timeline <cluster> -o json
+```
+
+It accepts the same `--since` and `--no-logs` flags. `-o json` and `-o yaml`
+emit the versioned `ocloud.timeline/v1` document.
+
 ## ztp
 
 Free the hosts a GitOps ZTP spoke holds, so O-Cloud Manager can provision

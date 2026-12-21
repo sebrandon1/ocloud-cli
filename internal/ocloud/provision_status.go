@@ -28,12 +28,14 @@ const (
 	conditionProvisioned       = "Provisioned"
 )
 
-// Condition is one status condition of any object.
+// Condition is one status condition of any object. ObservedAt is kept out of
+// the status document; diagnose and timeline use it for evidence ordering.
 type Condition struct {
-	Type    string `json:"type" yaml:"type"`
-	Status  string `json:"status" yaml:"status"`
-	Reason  string `json:"reason,omitempty" yaml:"reason,omitempty"`
-	Message string `json:"message,omitempty" yaml:"message,omitempty"`
+	Type       string    `json:"type" yaml:"type"`
+	Status     string    `json:"status" yaml:"status"`
+	Reason     string    `json:"reason,omitempty" yaml:"reason,omitempty"`
+	Message    string    `json:"message,omitempty" yaml:"message,omitempty"`
+	ObservedAt time.Time `json:"-" yaml:"-"`
 }
 
 // NodeStatus is one node allocated to a request.
@@ -114,6 +116,17 @@ func importGuidance(message string) string {
 	return ""
 }
 
+// provisionRaw keeps the objects GetProvisionStatus already read so diagnose
+// and timeline do not repeat the dependency-chain calls.
+type provisionRaw struct {
+	request             *unstructured.Unstructured
+	nodeAllocation      *unstructured.Unstructured
+	clusterInstance     *unstructured.Unstructured
+	agentClusterInstall *unstructured.Unstructured
+	agents              []unstructured.Unstructured
+	managedCluster      *unstructured.Unstructured
+}
+
 // ProvisionStatus is everything `provision status` shows for one request.
 type ProvisionStatus struct {
 	ProvisionSummary `json:",inline" yaml:",inline"`
@@ -127,6 +140,7 @@ type ProvisionStatus struct {
 	Agents           []AgentStatus         `json:"agents,omitempty" yaml:"agents,omitempty"`
 	ManagedCluster   *ManagedClusterStatus `json:"managedCluster,omitempty" yaml:"managedCluster,omitempty"`
 	Warnings         []string              `json:"warnings,omitempty" yaml:"warnings,omitempty"`
+	raw              *provisionRaw
 }
 
 // Progress is a one-line digest; the watch prints a line when it changes.
@@ -162,11 +176,13 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 		ZTPStatus:        str(pr, "status", "extensions", "clusterDetails", "ztpStatus"),
 		NodeClusterID:    str(pr, "status", "provisioningStatus", "provisionedResources", "oCloudNodeClusterId"),
 		Conditions:       conditionsOf(pr),
+		raw:              &provisionRaw{request: pr},
 	}
 	g := gatherer{ctx: ctx, dyn: dyn, status: s}
 	s.Nodes = g.nodes(pr)
 	if nar := g.get(kube.GVRNodeAllocationRequest, "", id, true); nar != nil {
 		s.NodeAllocation = conditionsOf(nar)
+		s.raw.nodeAllocation = nar
 	}
 	cluster := s.Cluster
 	if cluster == "" {
@@ -174,8 +190,10 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 	}
 	if ci := g.get(kube.GVRClusterInstance, cluster, cluster, false); ci != nil {
 		s.ClusterInstance = conditionsOf(ci)
+		s.raw.clusterInstance = ci
 	}
 	if aci := g.first(kube.GVRAgentClusterInstall, cluster, ""); aci != nil {
+		s.raw.agentClusterInstall = aci
 		pct, _, _ := unstructured.NestedInt64(aci.Object, "status", "progress", "totalPercentage")
 		s.Install = &InstallStatus{
 			State:     str(aci, "status", "debugInfo", "state"),
@@ -183,7 +201,9 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 			Percent:   pct,
 		}
 	}
-	for _, a := range g.list(kube.GVRAgent, "", labelAgentClusterNamespace+"="+cluster) {
+	agents := g.list(kube.GVRAgent, "", labelAgentClusterNamespace+"="+cluster)
+	s.raw.agents = agents
+	for _, a := range agents {
 		hostname := str(&a, "spec", "hostname")
 		if hostname == "" {
 			hostname = str(&a, "status", "inventory", "hostname")
@@ -196,6 +216,7 @@ func GetProvisionStatus(ctx context.Context, dyn dynamic.Interface, id string, p
 		})
 	}
 	if mc := g.get(kube.GVRManagedCluster, "", cluster, false); mc != nil {
+		s.raw.managedCluster = mc
 		status := &ManagedClusterStatus{
 			Available:  conditionStatus(mc, conditionMCAvailable),
 			Joined:     conditionStatus(mc, conditionMCJoined),
@@ -323,6 +344,9 @@ func conditionsOf(u *unstructured.Unstructured) []Condition {
 		c.Status, _ = m["status"].(string)
 		c.Reason, _ = m["reason"].(string)
 		c.Message, _ = m["message"].(string)
+		if ts, _ := m["lastTransitionTime"].(string); ts != "" {
+			c.ObservedAt, _ = time.Parse(time.RFC3339, ts)
+		}
 		out = append(out, c)
 	}
 	return out

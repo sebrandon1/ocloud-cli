@@ -1,0 +1,196 @@
+version: 1
+
+# Curated failure signatures for `ocloud diagnose`. Every signature must have a
+# positive and a near-miss fixture in signatures_test.go. Do not add signatures
+# generated from an LLM; use observed failures and keep the evidence visible.
+signatures:
+  - id: PROVISIONING_REQUEST_FAILED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      all:
+        - source: request
+          where:
+            phase: failed
+    cause: "O-Cloud Manager reports the ProvisioningRequest failed: {{details}}"
+    fix: "Inspect the failing condition and recent events, correct the reported cause, and let O-Cloud Manager retry."
+    verify: "ocloud provision status {{uuid}} --watch"
+
+  - id: CLUSTER_INSTANCE_RENDER_FAILED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      any:
+        - source: requestCondition
+          where:
+            type: ClusterInstanceRendered
+            status: "False"
+        - source: clusterInstanceCondition
+          where:
+            type: Provisioned
+            status: "False"
+          regex:
+            reason: "(?i)(render|template|invalid)"
+    cause: "O-Cloud Manager cannot render the ClusterInstance from the request and template."
+    fix: "Validate the template parameters against the ClusterTemplate schema and check the referenced defaults ConfigMaps."
+    verify: "ocloud template validate"
+
+  - id: BMH_PROVISIONING_STALLED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      all:
+        - source: bmh
+          where:
+            state: provisioning
+          olderThan: 30m
+    cause: "BareMetalHost {{object}} has been provisioning for more than 30 minutes."
+    fix: "Check the BareMetalHost events, the provisioning image, host networking and Ironic logs."
+    verify: "ocloud provision logs {{uuid}} --since 1h"
+
+  - id: BMH_INSPECTION_FAILED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      any:
+        - source: bmh
+          where:
+            state: inspecting
+          olderThan: 30m
+        - source: event
+          regex:
+            reason: "(?i)(inspection|inspect)"
+            message: "(?i)(fail|error|timeout)"
+        - source: bmh
+          regex:
+            errorMessage: "(?i)(inspect|ironic)"
+    cause: "Hardware inspection is failing or stuck for {{object}}."
+    fix: "Verify BMC credentials and reachability, the inspection network, and the Ironic inspector logs."
+    verify: "ocloud provision logs {{uuid}} --since 1h"
+
+  - id: IMAGE_PULL_FAILED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      any:
+        - source: event
+          regex:
+            message: "(?i)(ErrImagePull|ImagePullBackOff|failed to pull|pull access denied)"
+        - source: log
+          regex:
+            line: "(?i)(ErrImagePull|ImagePullBackOff|failed to pull|pull access denied)"
+        - source: clusterInstanceCondition
+          regex:
+            message: "(?i)(ErrImagePull|ImagePullBackOff|failed to pull|pull access denied)"
+    cause: "A required image cannot be pulled; the matching event or log line identifies the image and registry error."
+    fix: "Check the release image reference, registry credentials and registry reachability from the hub and nodes."
+    verify: "oc describe pod -A | grep -i imagepull"
+
+  - id: MANAGED_CLUSTER_IMPORT_FAILED
+    severity: critical
+    confidence: high
+    terminal: true
+    match:
+      all:
+        - source: managedCluster
+          where:
+            importFailed: "true"
+    cause: "ACM cannot import the managed cluster: {{importMessage}}"
+    fix: "Check spoke API reachability, DNS/VIPs and import credentials; the evidence includes ACM guidance when available."
+    verify: "ocloud provision status {{uuid}}"
+
+  - id: MANAGED_CLUSTER_UNAVAILABLE
+    severity: warning
+    confidence: high
+    terminal: false
+    match:
+      all:
+        - source: managedCluster
+          where:
+            available: "False"
+    cause: "ManagedCluster {{object}} is not available."
+    fix: "Check the klusterlet on the spoke and the hub-to-spoke network path."
+    verify: "ocloud spoke list"
+
+  - id: ACM_POLICY_NONCOMPLIANT
+    severity: warning
+    confidence: high
+    terminal: false
+    match:
+      all:
+        - source: policy
+          where:
+            compliant: NonCompliant
+    cause: "ACM policy {{object}} is NonCompliant for the cluster."
+    fix: "Review the policy status and the cluster configuration it enforces."
+    verify: "oc get policies -A"
+
+  - id: O2_CRITICAL_ALARM
+    severity: critical
+    confidence: medium
+    terminal: false
+    match:
+      all:
+        - source: alarm
+          regex:
+            severity: "(?i)critical"
+    cause: "O2 reports a critical alarm for a resource associated with this cluster: {{text}}"
+    fix: "Inspect the alarm and the affected resource, then clear the underlying condition."
+    verify: "ocloud o2 alarms"
+
+  - id: NODE_ALLOCATION_PENDING
+    severity: warning
+    confidence: medium
+    terminal: false
+    match:
+      all:
+        - source: nodeAllocationCondition
+          where:
+            type: Provisioned
+            status: "False"
+          olderThan: 15m
+    cause: "Node allocation has not completed for more than 15 minutes."
+    fix: "Check BareMetalHost availability, hardware profiles and the NodeAllocationRequest events."
+    verify: "ocloud nar show {{uuid}}"
+
+  - id: AGENT_NOT_READY
+    severity: warning
+    confidence: medium
+    terminal: false
+    match:
+      any:
+        - source: agent
+          regex:
+            state: "(?i)(insufficient|error|failed)"
+        - source: agent
+          regex:
+            stage: "(?i)(failed|error)"
+        - source: install
+          regex:
+            state: "(?i)(error|failed)"
+    cause: "An assisted-installer Agent or the AgentClusterInstall is not progressing normally."
+    fix: "Check the discovery ISO, host network, AgentClusterInstall conditions and assisted-installer logs."
+    verify: "ocloud provision status {{uuid}}"
+
+  - id: HARDWARE_CONFIGURATION_FAILED
+    severity: warning
+    confidence: medium
+    terminal: false
+    match:
+      any:
+        - source: requestCondition
+          where:
+            type: HardwareConfigured
+            status: "False"
+          olderThan: 15m
+        - source: bmh
+          regex:
+            errorMessage: "(?i)(firmware|bios|hardware|redfish)"
+    cause: "Hardware configuration has not completed; the evidence identifies the failing profile, firmware or BMC operation."
+    fix: "Check the HardwareProfile, firmware catalog, BMC power state and hardware-manager logs."
+    verify: "ocloud provision status {{uuid}}"
