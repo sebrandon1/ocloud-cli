@@ -509,6 +509,82 @@ A host cannot be imported while another BareMetalHost uses its BMC. To reuse the
 hosts of a GitOps ZTP spoke, run `ztp backup`, `ztp teardown` and
 `ztp power-off`, then import with `--from-backup`.
 
+### `ocloud server onboard`
+
+`onboard` runs a resumable pipeline over one server or a whole pool. It accepts
+the same `servers:` list as `lab.yaml`, a `hosts:` alias, and an optional
+top-level `pool:` (or `--pool`):
+
+```yaml
+pool: example-pool
+servers:
+  - name: example-server-1
+    bootMACAddress: 02:00:00:00:00:01
+    bmc:
+      address: redfish-virtualmedia+https://192.0.2.10/redfish/v1/Systems/1
+      credentialsFile: bmc-credentials.yaml
+      insecureTLS: true
+    hardwareProfile: example-profile   # optional firmware stage
+    bootImage: https://images.example.com/boot.iso       # optional boot stage
+    firmwareImage: https://images.example.com/firmware.iso # optional firmware stage
+```
+
+Preview the full pipeline without changing the hub or contacting a BMC:
+
+```sh
+ocloud server onboard -f servers.yaml --pipeline add,inspect,firmware,boot,onboard --dry-run
+```
+
+Run the default `add,inspect,onboard` pipeline. This writes BareMetalHosts and
+their Secrets, but does not run the firmware or boot stages:
+
+```sh
+ocloud server onboard -f servers.yaml --pool example-pool
+```
+
+Run the full pipeline, including a firmware image that **force-restarts each
+selected host**. This is the destructive path and requires both safety flags:
+
+```sh
+ocloud server onboard --hosts-file servers.yaml --pipeline add,inspect,firmware,boot,onboard --evidence ./evidence --resume --allow-reboot --confirm
+```
+
+`-f` and `--hosts-file` are aliases. `--pipeline` selects `add`, `inspect`,
+`firmware`, `boot` and `onboard` (default `add,inspect,onboard`). `add` creates
+or updates the BareMetalHost and its Secrets; `inspect` waits for `available`;
+`firmware` validates the HardwareProfile and optionally boots a firmware image;
+`boot` sets a one-time boot source or virtual-media image; `onboard` verifies
+the host is registered in the pool.
+
+`--max-parallel` bounds concurrent servers (default 4). Each server gets a
+PASS/FAIL/SKIP result per stage; a failed stage skips that server's remaining
+stages. `--dry-run` reports what would happen without changing the cluster.
+`--evidence DIR` writes per-server/stage JSON evidence at mode 0600.
+
+Run state is saved at mode 0600 under `--state-dir` (default
+`.ocloud/onboarding`). `--resume` skips stages that already passed for the same
+host file and pipeline; a changed host file or pipeline starts a new run.
+`--run-id` selects the run to resume or create. State and evidence contain no
+BMC credentials.
+
+A firmware image that boots and reboots a host requires both `--allow-reboot`
+and `--confirm`; with either flag missing, the firmware stage fails before it
+contacts Redfish. A boot-source override alone does not reboot the host.
+`--boot-target` sets the Redfish boot source (for example `Pxe`) for the boot
+stage. `--timeout` bounds the inspect wait per server (default 30m).
+
+**Dry-run versus destructive execution.** `--dry-run` is the only mode that
+leaves the hub and BMCs untouched. A real run with the `add` stage writes
+BareMetalHosts and their Secrets. The `boot` stage changes the one-time boot
+source but does not reboot
+by itself. When `firmwareImage` is set, the `firmware` stage inserts virtual
+media, sets a one-time boot override and force-restarts the host.
+
+Destructive end-to-end testing means running that real path and verifying the
+resulting boot state, BareMetalHost/Secret state, evidence and resume state.
+Do it only on a disposable host or in a scheduled maintenance window, after a
+`--dry-run`, with a cleanup plan. Do not use a shared lab spoke for it.
+
 ### `ocloud server bmc`
 
 Talks to a server's BMC over Redfish using the address and credentials stored

@@ -165,6 +165,12 @@ AgentClusterInstalls, Agents, ManagedClusters, ClusterTemplates, Policies,
 ConfigMaps and Secrets. `--apply` additionally needs delete on those resources;
 without it the command is read-only.
 
+`server onboard` needs the same BareMetalHost, Secret and namespace
+permissions as `server add`, plus get/list on HardwareProfiles when the
+firmware stage validates one. Its boot/firmware stages also make outbound
+Redfish connections to the BMC addresses in the host file. Run state and
+evidence are local files; they do not contain BMC credentials.
+
 The other commands need the permissions their resources require; the O2
 commands additionally need a token, and the hub runs a `SubjectAccessReview`
 for it (see
