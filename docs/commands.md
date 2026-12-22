@@ -444,6 +444,38 @@ continues only pending or aborted targets, re-plans each one, and refuses when
 the live plan hash differs from the reviewed plan. A per-rollout process lock
 prevents two controllers from mutating the same state.
 
+## must-gather
+
+`must-gather` writes an allowlisted, redacted support bundle and a `.tar.gz`
+archive:
+
+```sh
+ocloud must-gather --dest ./support
+ocloud must-gather --cluster example-cluster --since 24h
+ocloud must-gather --no-logs -o json
+```
+
+The bundle contains `summary.md`, `manifest.json`, `doctor.json`,
+`acm-health.json`, `diagnose.json`, `objects/`, `logs/` and, when O2
+credentials are available, `o2/`. `manifest.json` records the CLI version,
+profile, options, per-collector status, per-file SHA-256 hashes and whether
+the bundle is complete. A failed collector is recorded in the manifest and
+summary; it does not make the bundle look complete.
+
+Collection is allowlisted rather than collect-and-scrub: ProvisioningRequests,
+NodeAllocationRequests, AllocatedNodes, ClusterTemplates, HardwareProfiles,
+ClusterInstances, ManagedClusters, BareMetalHosts and only the ConfigMaps a
+ClusterTemplate references. Secrets and kubeconfigs are never collected.
+`--cluster` scopes namespaced artifacts while retaining hub-level templates
+and profiles. `--since` bounds logs, Events and alarms; `--no-logs` disables
+log collection. Logs are bounded per source and in total, and truncation is
+recorded.
+
+Redaction removes URL userinfo, authorization headers, common
+secret key/value forms, and sensitive-looking object fields. Review the
+bundle before sharing: redaction is not a guarantee. Files are mode 0600 and
+directories 0700; archive entries are relative and symlinks are refused.
+
 ## infra
 
 Manages the O-Cloud hierarchy from one `lab.yaml` (see
