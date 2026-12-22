@@ -37,6 +37,7 @@ func newProvisionCommand(opts *options, cliVersion string) *cobra.Command {
 		newProvisionHardwareProfileCommand(opts, cliVersion),
 		newProvisionCheckpointCommand(opts, cliVersion),
 		newProvisionRollbackCommand(opts),
+		newProvisionDriftCommand(opts),
 	)
 	return cmd
 }

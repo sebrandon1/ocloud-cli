@@ -387,6 +387,27 @@ hub in JSON/YAML, with a summary. Exit status is 0 when every hub passes, 2
 when one or more hubs fail their checks, and 1 when a hub cannot be reached or
 the registry is invalid.
 
+## drift
+
+`drift hubs` compares normalized inventory and configuration snapshots from
+the selected hubs against a named baseline hub:
+
+```sh
+ocloud drift hubs --baseline hub-a --selector tier=prod
+ocloud drift hubs --baseline hub-a --ignore inventory.cloudID -o json
+```
+
+`--baseline` names a hub in the fleet registry and is required. `--selector`,
+`--all-hubs`, `--hub`, `--fleet-file`, `--max-parallel` and `--hub-timeout`
+select and bound the targets. `--ignore` adds logical paths to the default
+normalization rules. The default ignores `context`, `serverVersion`,
+`inventory.ingressHost` and `spokes`, which are expected to differ between
+sites. JSON output lists the ignored paths.
+
+Findings include the hub, logical path, baseline value, live value and
+severity (`info`, `warn` or `error`). Exit status is 0 when no drift is found,
+2 when drift is found, and 1 when a hub cannot be collected.
+
 ## infra
 
 Manages the O-Cloud hierarchy from one `lab.yaml` (see
@@ -1164,6 +1185,34 @@ Rollback restores only the captured spec/data. It never restores status,
 resourceVersion, UID or other server-managed metadata. It restores hub
 declarative state; it does not undo actions O-Cloud Manager already performed
 on a spoke. Checkpoints are retained until the operator removes them.
+
+### Drift: `provision drift`
+
+`provision drift` compares a request with a desired values file or full
+ProvisioningRequest manifest, and checks live template, hardware-profile and
+infrastructure references:
+
+```sh
+ocloud provision drift <uuid> -f desired.yaml
+ocloud provision drift <uuid> -f desired.yaml --fix --confirm
+ocloud provision drift --all -o json
+```
+
+`-f` accepts a `pr-values.yaml` or a full ProvisioningRequest manifest. With
+`--all`, every request is checked without a desired file and only live
+consistency checks run; the missing desired source is reported as `unknown`.
+`--ignore` excludes logical paths from the report.
+
+Findings carry the object, path, desired value, live value and severity
+(`info`, `warn` or `error`). Exit status is 0 when no drift is found, 2 when
+drift is found, and 1 for collection or command errors.
+
+`--fix` is restricted to metadata labels/annotations and
+`hwMgmtParameters` hardware-profile references. It prints a Day 2 plan and
+requires `--confirm`; it never changes `clusterInstanceParameters` or other
+provisioning parameters. A fix stops if the request changed after collection.
+
+## diagnose
 
 ### `ocloud diagnose`
 
