@@ -79,6 +79,7 @@ var readOnlyCommands = map[string]bool{
 	"provision": true, "provision list": true, "provision status": true, "provision logs": true,
 	"provision plan": true, "provision timeline": true, "diagnose": true,
 	"provision checkpoint list": true, "provision checkpoint show": true,
+	"drift": true, "drift hubs": true,
 	"fleet": true, "fleet list": true, "fleet show": true, "fleet status": true,
 	"fleet doctor": true, "fleet acm-health": true,
 	"nar": true, "nar list": true, "nar show": true,
@@ -104,8 +105,8 @@ var destructiveCommands = map[string]bool{
 	"server remove": true, "server onboard": true, "server bmc power": true,
 	"o2 subscriptions delete": true, "ztp power-off": true, "ztp teardown": true, "ztp restore": true,
 	"teardown plan": true, "gitops import": true, "import": true,
-	"provision rollback": true,
-	"test cleanup":       true, "qe teardown": true, "lab extra-ips": true,
+	"provision rollback": true, "provision drift": true,
+	"test cleanup": true, "qe teardown": true, "lab extra-ips": true,
 }
 
 // Commands whose output or input can carry credentials, tokens, kubeconfigs,

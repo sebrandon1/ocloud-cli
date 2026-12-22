@@ -170,6 +170,11 @@ ProvisioningRequests, ClusterTemplates and ConfigMaps. A confirmed rollback
 also needs update on those resources; `--dry-run` is read-only. Checkpoints
 are local files and contain no Secret payloads.
 
+`provision drift` needs get/list on ProvisioningRequests, ClusterTemplates,
+HardwareProfiles, AllocatedNodes and NodeAllocationRequests. `--fix` also
+needs patch on ProvisioningRequests. `drift hubs` needs the same read access
+as `fleet status` on each selected hub.
+
 `server onboard` needs the same BareMetalHost, Secret and namespace
 permissions as `server add`, plus get/list on HardwareProfiles when the
 firmware stage validates one. Its boot/firmware stages also make outbound

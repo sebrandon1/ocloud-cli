@@ -253,6 +253,255 @@
       ]
     },
     {
+      "path": "drift",
+      "use": "drift",
+      "short": "Detect desired-vs-live and cross-hub drift",
+      "group": true,
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud drift hubs --baseline hub-a --selector tier=prod"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "subcommands": [
+        "drift hubs"
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "drift hubs",
+      "use": "hubs",
+      "short": "Compare hub inventory and configuration against a baseline hub",
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud drift hubs --baseline hub-a --selector tier=prod",
+        "ocloud drift hubs --baseline hub-a --ignore inventory.cloudID -o json"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "baseline",
+          "type": "string",
+          "usage": "registered hub to compare against (required)",
+          "required": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "ignore",
+          "type": "stringSlice",
+          "default": "[]",
+          "usage": "additional logical paths to ignore (repeatable or comma-separated)"
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
       "path": "export",
       "use": "export",
       "short": "Export a redacted site bundle for promotion to another hub",
@@ -10206,6 +10455,7 @@
       "subcommands": [
         "completion",
         "diagnose",
+        "drift",
         "export",
         "firmware",
         "fleet",
@@ -10352,6 +10602,7 @@
         "provision checkpoint",
         "provision create",
         "provision delete",
+        "provision drift",
         "provision hwprofile-change",
         "provision list",
         "provision logs",
@@ -11018,6 +11269,155 @@
           "type": "bool",
           "default": "false",
           "usage": "wait until the request is gone and its hosts are available"
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "provision drift",
+      "use": "drift [UUID]",
+      "args": "[UUID]",
+      "short": "Report desired-vs-live drift for one or all ProvisioningRequests",
+      "mutation": "destructive",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud provision drift \u003cuuid\u003e -f desired.yaml",
+        "ocloud provision drift \u003cuuid\u003e -f desired.yaml --fix --confirm",
+        "ocloud provision drift --all -o json"
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "type": "bool",
+          "default": "false",
+          "usage": "check every ProvisioningRequest on the hub"
+        },
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "confirm",
+          "type": "bool",
+          "default": "false",
+          "usage": "confirm applying --fix"
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "file",
+          "shorthand": "f",
+          "type": "string",
+          "usage": "desired pr-values.yaml or ProvisioningRequest manifest"
+        },
+        {
+          "name": "fix",
+          "type": "bool",
+          "default": "false",
+          "usage": "apply safe fixes (labels, annotations, hardware-profile references)"
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "ignore",
+          "type": "stringSlice",
+          "default": "[]",
+          "usage": "logical paths to ignore (repeatable or comma-separated)"
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
         }
       ],
       "exitCodes": [
