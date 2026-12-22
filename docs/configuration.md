@@ -93,7 +93,9 @@ also saves a token from an OAuth flow. The saved token is what every
 other `o2` command uses unless `--token` or `--token-cache` says otherwise.
 `verify cluster --o2-endpoint` uses it too; its own flags for the same
 settings are `--o2-token` and `--o2-token-cache`. A saved token is only sent
-to the endpoint it was saved for.
+to the endpoint it was saved for. `o2 conformance` uses the same endpoint and
+token; its `full` level only creates and deletes subscriptions when
+`--allow-mutate` and `--callback-url` are supplied.
 
 When the endpoint rejects a saved token, the error says whether it expired and
 which login re-mints it, for example

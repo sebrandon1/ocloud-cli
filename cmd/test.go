@@ -15,25 +15,27 @@ import (
 	"github.com/sebrandon1/ocloud-cli/internal/ocloud"
 )
 
-func newTestCommand(opts *options) *cobra.Command {
+func newTestCommand(opts *options, cliVersion string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "test",
 		Short: "Run a provisioning scenario end to end, and clean up after it",
 		Example: `  ocloud test run -f examples/provision-values.yaml
   ocloud test cleanup --dry-run`,
 	}
-	cmd.AddCommand(newTestRunCommand(opts), newTestCleanupCommand(opts))
+	cmd.AddCommand(newTestRunCommand(opts, cliVersion), newTestCleanupCommand(opts))
 	return cmd
 }
 
-func newTestRunCommand(opts *options) *cobra.Command {
+func newTestRunCommand(opts *options, cliVersion string) *cobra.Command {
 	var (
-		file   string
-		save   string
-		skipO2 bool
-		sopts  ocloud.ScenarioOptions
-		vflags verifyFlags
-		o2opts o2Options
+		file     string
+		save     string
+		junit    string
+		evidence string
+		skipO2   bool
+		sopts    ocloud.ScenarioOptions
+		vflags   verifyFlags
+		o2opts   o2Options
 	)
 	cmd := &cobra.Command{
 		Use:   "run",
@@ -53,6 +55,7 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 --save FILE writes the report as YAML.`,
 		Example: `  ocloud test run -f examples/provision-values.yaml
   ocloud test run -f examples/provision-values.yaml --keep --save run.yaml
+  ocloud test run -f examples/provision-values.yaml --junit report.xml --evidence ./evidence
   ocloud test run -f examples/provision-values.yaml --skip-o2 --timeout 2h`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -99,6 +102,40 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 				}
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "saved the report in %s\n", save)
 			}
+			if junit != "" {
+				if err := ocloud.WriteJUnit(junit, report); err != nil {
+					return fmt.Errorf("%w: %w", errArtifact, err)
+				}
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote JUnit report to %s\n", junit)
+			}
+			if evidence != "" {
+				var evidenceO2 *o2.Client
+				if !skipO2 {
+					o2opts.hub = opts
+					if client, err := newO2Client(ctx, o2opts); err == nil {
+						evidenceO2 = client
+					}
+				}
+				_, err := writeEvidence(ctx, ocloud.EvidenceOptions{
+					Dir:           evidence,
+					Report:        report,
+					Values:        values,
+					Profile:       sopts.Profile,
+					Clients:       clients,
+					O2:            evidenceO2,
+					O2Version:     sopts.Profile.AlarmsAPIVersion,
+					IncludeBundle: report.Failed(),
+					CLIVersion:    cliVersion,
+				})
+				if err != nil {
+					var collection *ocloud.EvidenceCollectionError
+					if errors.As(err, &collection) {
+						return err
+					}
+					return fmt.Errorf("%w: %w", errArtifact, err)
+				}
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "wrote evidence to %s\n", evidence)
+			}
 			if report.Failed() {
 				return errScenarioFailed
 			}
@@ -109,6 +146,8 @@ failure, leaves the request in place for debugging and exits non-zero; ` + "`tes
 	f.StringVarP(&file, "file", "f", "", "path to the provision values file")
 	f.BoolVar(&sopts.Keep, "keep", false, "leave the cluster in place after a pass")
 	f.StringVar(&save, "save", "", "write the report to a YAML file")
+	f.StringVar(&junit, "junit", "", "write JUnit XML for CI test reporting")
+	f.StringVar(&evidence, "evidence", "", "write a CI evidence directory")
 	f.BoolVar(&skipO2, "skip-o2", false, "do not run the O2 smoke checks")
 	f.DurationVar(&sopts.Watch.Interval, "interval", 30*time.Second, "how often to poll the request")
 	f.DurationVar(&sopts.Watch.Grace, "grace", 15*time.Minute, "how long a failed request may recover before the run fails")
@@ -174,6 +213,14 @@ func scenarioSmoke(o2opts o2Options, alarms string) func(context.Context) (int, 
 
 // errScenarioFailed makes `test run` exit non-zero after printing its report.
 var errScenarioFailed = errors.New("the scenario failed")
+
+// errArtifact marks a JUnit/evidence write failure so CI can distinguish it
+// from a scenario failure.
+var errArtifact = errors.New("artifact write failed")
+
+// writeEvidence is replaceable in tests so collection and write failures can
+// be exercised without a live hub.
+var writeEvidence = ocloud.WriteEvidence
 
 func printScenario(cmd *cobra.Command, r *ocloud.ScenarioReport) error {
 	out := cmd.OutOrStdout()

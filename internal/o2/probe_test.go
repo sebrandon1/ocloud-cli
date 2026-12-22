@@ -59,3 +59,30 @@ func TestProbeAPIVersions(t *testing.T) {
 		t.Errorf("closed server = %+v", probe)
 	}
 }
+
+func TestDoRawTransportError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	client, err := New(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Close()
+	if _, err := client.DoRaw(context.Background(), http.MethodGet, "/x", nil, ""); err == nil {
+		t.Error("closed server accepted")
+	}
+}
+
+func TestDoRawReadError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		_, _ = w.Write([]byte("short"))
+	}))
+	defer server.Close()
+	client, err := New(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.DoRaw(context.Background(), http.MethodGet, "/x", nil, ""); err == nil {
+		t.Error("truncated body accepted")
+	}
+}

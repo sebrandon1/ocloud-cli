@@ -1,0 +1,171 @@
+description: Run an ocloud provisioning acceptance scenario and publish JUnit/evidence artifacts.
+
+inputs:
+  values-file:
+    description: Provision values file, relative to the workspace.
+    required: true
+  kubeconfig-path:
+    description: Path to a hub kubeconfig on the runner. The file is read, never copied.
+    required: false
+    default: ""
+  context:
+    description: Kubeconfig context to use.
+    required: false
+    default: ""
+  ca-file:
+    description: PEM CA bundle for the hub API.
+    required: false
+    default: ""
+  o2-endpoint:
+    description: O2 endpoint for the smoke and conformance checks.
+    required: false
+    default: ""
+  o2-token:
+    description: O2 bearer token. Pass a secret; the action masks it and never writes it.
+    required: false
+    default: ""
+  o2-token-cache:
+    description: Path to a token cache written by `o2 login`.
+    required: false
+    default: ""
+  junit-path:
+    description: Where to write the JUnit report.
+    required: false
+    default: artifacts/junit.xml
+  evidence-dir:
+    description: Empty or absent directory for the evidence bundle.
+    required: false
+    default: artifacts/evidence
+  conformance-level:
+    description: Optional O2 conformance level (core or full). Empty skips conformance.
+    required: false
+    default: ""
+  allow-mutate:
+    description: Allow full conformance to create and delete subscriptions.
+    required: false
+    default: "false"
+  callback-url:
+    description: Callback URL for full conformance subscription checks.
+    required: false
+    default: ""
+  cli-path:
+    description: Path to a prebuilt ocloud binary. Empty builds the checkout.
+    required: false
+    default: ""
+  upload-artifacts:
+    description: Upload JUnit, evidence and conformance results.
+    required: false
+    default: "true"
+  artifact-name:
+    description: Name of the uploaded artifact.
+    required: false
+    default: ocloud-acceptance
+
+outputs:
+  junit-path:
+    description: JUnit report path.
+    value: ${{ inputs.junit-path }}
+  evidence-dir:
+    description: Evidence directory path.
+    value: ${{ inputs.evidence-dir }}
+  conformance-report:
+    description: Conformance JSON path (empty when conformance was skipped).
+    value: ${{ steps.conformance.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build ocloud
+      id: build
+      if: inputs.cli-path == ''
+      shell: bash
+      run: |
+        set -euo pipefail
+        root="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
+        if [ ! -f "$root/go.mod" ]; then
+          echo "no ocloud checkout next to the action; pass cli-path" >&2
+          exit 1
+        fi
+        make -C "$root" build
+        echo "cli=$root/ocloud" >> "$GITHUB_OUTPUT"
+
+    - name: Run acceptance scenario
+      shell: bash
+      env:
+        VALUES_FILE: ${{ inputs.values-file }}
+        KUBECONFIG_PATH: ${{ inputs.kubeconfig-path }}
+        KUBE_CONTEXT: ${{ inputs.context }}
+        CA_FILE: ${{ inputs.ca-file }}
+        O2_ENDPOINT: ${{ inputs.o2-endpoint }}
+        O2_TOKEN: ${{ inputs.o2-token }}
+        O2_TOKEN_CACHE: ${{ inputs.o2-token-cache }}
+        JUNIT_PATH: ${{ inputs.junit-path }}
+        EVIDENCE_DIR: ${{ inputs.evidence-dir }}
+        CLI_PATH: ${{ inputs.cli-path }}
+        BUILT_CLI: ${{ steps.build.outputs.cli }}
+      run: |
+        set -euo pipefail
+        if [ -n "$O2_TOKEN" ]; then
+          echo "::add-mask::$O2_TOKEN"
+        fi
+        cli="$CLI_PATH"
+        if [ -z "$cli" ]; then
+          cli="$BUILT_CLI"
+        fi
+        case "$EVIDENCE_DIR" in
+          ""|"/"|".") echo "evidence-dir must be a dedicated directory" >&2; exit 1 ;;
+        esac
+        mkdir -p "$(dirname "$JUNIT_PATH")" "$(dirname "$EVIDENCE_DIR")"
+        args=(test run -f "$VALUES_FILE" --junit "$JUNIT_PATH" --evidence "$EVIDENCE_DIR")
+        if [ -n "$KUBECONFIG_PATH" ]; then args+=(--kubeconfig "$KUBECONFIG_PATH"); fi
+        if [ -n "$KUBE_CONTEXT" ]; then args+=(--context "$KUBE_CONTEXT"); fi
+        if [ -n "$CA_FILE" ]; then args+=(--ca-file "$CA_FILE"); fi
+        if [ -n "$O2_ENDPOINT" ]; then args+=(--o2-endpoint "$O2_ENDPOINT"); fi
+        if [ -n "$O2_TOKEN" ]; then args+=(--o2-token "$O2_TOKEN"); fi
+        if [ -n "$O2_TOKEN_CACHE" ]; then args+=(--o2-token-cache "$O2_TOKEN_CACHE"); fi
+        "$cli" "${args[@]}"
+
+    - name: Run O2 conformance
+      id: conformance
+      if: always() && inputs.conformance-level != ''
+      shell: bash
+      env:
+        O2_ENDPOINT: ${{ inputs.o2-endpoint }}
+        O2_TOKEN: ${{ inputs.o2-token }}
+        O2_TOKEN_CACHE: ${{ inputs.o2-token-cache }}
+        CONFORMANCE_LEVEL: ${{ inputs.conformance-level }}
+        ALLOW_MUTATE: ${{ inputs.allow-mutate }}
+        CALLBACK_URL: ${{ inputs.callback-url }}
+        CLI_PATH: ${{ inputs.cli-path }}
+        BUILT_CLI: ${{ steps.build.outputs.cli }}
+        JUNIT_PATH: ${{ inputs.junit-path }}
+      run: |
+        set -euo pipefail
+        if [ -n "$O2_TOKEN" ]; then
+          echo "::add-mask::$O2_TOKEN"
+        fi
+        cli="$CLI_PATH"
+        if [ -z "$cli" ]; then
+          cli="$BUILT_CLI"
+        fi
+        report="$(dirname "$JUNIT_PATH")/conformance.json"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        args=(o2 conformance --level "$CONFORMANCE_LEVEL" -o json)
+        if [ -n "$O2_ENDPOINT" ]; then args+=(--endpoint "$O2_ENDPOINT"); fi
+        if [ -n "$O2_TOKEN" ]; then args+=(--token "$O2_TOKEN"); fi
+        if [ -n "$O2_TOKEN_CACHE" ]; then args+=(--token-cache "$O2_TOKEN_CACHE"); fi
+        if [ "$ALLOW_MUTATE" = "true" ]; then args+=(--allow-mutate); fi
+        if [ -n "$CALLBACK_URL" ]; then args+=(--callback-url "$CALLBACK_URL"); fi
+        "$cli" "${args[@]}" > "$report"
+
+    - name: Upload acceptance artifacts
+      if: always() && inputs.upload-artifacts == 'true'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ inputs.junit-path }}
+          ${{ inputs.evidence-dir }}
+          ${{ steps.conformance.outputs.report }}
+        if-no-files-found: warn
+        retention-days: 14

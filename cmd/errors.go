@@ -38,6 +38,7 @@ const (
 	CodeInternal          ErrorCode = "OCM_INTERNAL"
 	CodeUnavailable       ErrorCode = "OCM_UNAVAILABLE"
 	CodePlanChanges       ErrorCode = "OCM_PLAN_CHANGES"
+	CodeArtifact          ErrorCode = "OCM_ARTIFACT"
 )
 
 // Exit codes are part of the CLI contract.
@@ -94,6 +95,7 @@ var ErrorCodes = []ErrorCodeInfo{
 	{CodeInternal, ExitUsage, "an unexpected error"},
 	{CodeUnavailable, ExitRemote, "a remote service is temporarily unavailable"},
 	{CodePlanChanges, ExitCheckFailed, "a plan has changes and --exit-code was requested"},
+	{CodeArtifact, ExitUsage, "a JUnit/evidence artifact could not be written"},
 }
 
 var (
@@ -153,6 +155,10 @@ func classifyError(err error) *CLIError {
 	switch {
 	case errors.Is(err, errPlanChanges):
 		c.Code, c.Remediation = CodePlanChanges, "review the plan and apply it, or re-run without --exit-code"
+	case errors.Is(err, errScenarioFailed), errors.Is(err, errConformanceFailed):
+		c.Code, c.Remediation = CodeCheckFailed, "inspect the failed checks and re-run after correcting them"
+	case errors.Is(err, errArtifact):
+		c.Code, c.Remediation = CodeArtifact, "check the artifact path and permissions, then re-run"
 	case errors.Is(err, errChecksFailed), errors.Is(err, errTerminalBlocker), errors.Is(err, errFleetChecksFailed):
 		c.Code, c.Remediation = CodeCheckFailed, "inspect the failed checks and re-run after correcting them"
 	case errors.As(err, &ec) && ec.ExitCode() == ExitCheckFailed:

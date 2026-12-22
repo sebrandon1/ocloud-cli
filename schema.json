@@ -112,7 +112,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -249,7 +250,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -369,7 +371,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -498,7 +501,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -671,7 +675,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -791,7 +796,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -912,7 +918,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1028,7 +1035,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1151,7 +1159,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1277,7 +1286,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1393,7 +1403,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1515,7 +1526,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1632,7 +1644,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1748,7 +1761,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1865,7 +1879,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -1982,7 +1997,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2099,7 +2115,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2223,7 +2240,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2396,7 +2414,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2552,7 +2571,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2764,7 +2784,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -2892,7 +2913,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3009,7 +3031,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3129,7 +3152,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3262,7 +3286,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3478,7 +3503,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3607,7 +3633,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3735,7 +3762,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -3864,7 +3892,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4036,7 +4065,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4158,7 +4188,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4317,7 +4348,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4445,7 +4477,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4584,7 +4617,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4745,7 +4779,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4868,7 +4903,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -4999,7 +5035,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5129,7 +5166,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5251,7 +5289,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5375,7 +5414,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5531,7 +5571,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5660,7 +5701,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5790,7 +5832,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -5926,7 +5969,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6049,7 +6093,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6165,7 +6210,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6286,7 +6332,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6418,7 +6465,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6574,7 +6622,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6695,7 +6744,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6828,7 +6878,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -6969,7 +7020,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7090,7 +7142,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7211,7 +7264,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7328,7 +7382,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7449,7 +7504,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7570,7 +7626,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7687,7 +7744,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7811,6 +7869,7 @@
         "o2 alarms",
         "o2 artifacts",
         "o2 clusters",
+        "o2 conformance",
         "o2 locations",
         "o2 login",
         "o2 pools",
@@ -7846,7 +7905,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -7967,7 +8027,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8098,7 +8159,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8214,7 +8276,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8334,7 +8397,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8451,7 +8515,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8571,7 +8636,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8688,7 +8754,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8808,7 +8875,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -8924,7 +8992,148 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
+      ]
+    },
+    {
+      "path": "o2 conformance",
+      "use": "conformance",
+      "short": "Run O2 IMS conformance checks",
+      "mutation": "destructive",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud o2 conformance",
+        "ocloud o2 conformance --level full --allow-mutate --callback-url https://example.com/callback -o json"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "allow-mutate",
+          "type": "bool",
+          "default": "false",
+          "usage": "allow full-level checks that create and delete subscriptions"
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "callback-url",
+          "type": "string",
+          "usage": "callback URL for subscription checks"
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "level",
+          "type": "string",
+          "default": "core",
+          "usage": "conformance level: core or full"
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "profile",
+          "type": "string",
+          "usage": "O-Cloud release profile to record in the report: 4.22, 5.0 or 5.1"
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9040,7 +9249,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9179,7 +9389,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9295,7 +9506,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9416,7 +9628,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9533,7 +9746,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9649,7 +9863,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9765,7 +9980,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -9886,7 +10102,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10002,7 +10219,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10136,7 +10354,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10257,7 +10476,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10389,7 +10609,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10512,7 +10733,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10649,7 +10871,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10781,7 +11004,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -10915,7 +11139,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11032,7 +11257,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11156,7 +11382,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11291,7 +11518,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11439,7 +11667,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11588,7 +11817,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11745,7 +11975,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11861,7 +12092,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -11985,7 +12217,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12142,7 +12375,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12284,7 +12518,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12427,7 +12662,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12557,7 +12793,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12710,7 +12947,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12862,7 +13100,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -12986,7 +13225,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13145,7 +13385,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13354,7 +13595,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13526,7 +13768,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13679,7 +13922,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13819,7 +14063,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -13942,7 +14187,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14064,7 +14310,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14192,7 +14439,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14314,7 +14562,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14486,7 +14735,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14611,7 +14861,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14738,7 +14989,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14874,7 +15126,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -14995,7 +15248,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15124,7 +15378,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15278,7 +15533,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15428,7 +15684,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15556,7 +15813,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15678,7 +15936,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -15868,7 +16127,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16010,7 +16270,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16132,7 +16393,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16253,7 +16515,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16380,7 +16643,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16496,7 +16760,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16616,7 +16881,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16765,7 +17031,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -16892,7 +17159,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17037,7 +17305,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17195,7 +17464,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17415,7 +17685,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17537,7 +17808,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17704,7 +17976,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17821,7 +18094,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -17938,7 +18212,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18074,7 +18349,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18196,7 +18472,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18349,14 +18626,15 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
       "path": "test run",
       "use": "run",
       "short": "Provision a cluster, check it, and delete it again",
-      "mutation": "write",
+      "mutation": "destructive",
       "outputModes": [
         "text",
         "json",
@@ -18365,6 +18643,7 @@
       "examples": [
         "ocloud test run -f examples/provision-values.yaml",
         "ocloud test run -f examples/provision-values.yaml --keep --save run.yaml",
+        "ocloud test run -f examples/provision-values.yaml --junit report.xml --evidence ./evidence",
         "ocloud test run -f examples/provision-values.yaml --skip-o2 --timeout 2h"
       ],
       "flags": [
@@ -18415,6 +18694,11 @@
           "usage": "how long the teardown may take"
         },
         {
+          "name": "evidence",
+          "type": "string",
+          "usage": "write a CI evidence directory"
+        },
+        {
           "name": "file",
           "shorthand": "f",
           "type": "string",
@@ -18452,6 +18736,11 @@
           "type": "duration",
           "default": "30s",
           "usage": "how often to poll the request"
+        },
+        {
+          "name": "junit",
+          "type": "string",
+          "usage": "write JUnit XML for CI test reporting"
         },
         {
           "name": "keep",
@@ -18567,7 +18856,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18688,7 +18978,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18856,7 +19147,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -18990,7 +19282,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19107,7 +19400,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19230,7 +19524,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19364,7 +19659,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19506,7 +19802,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19648,7 +19945,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     },
     {
@@ -19814,7 +20112,8 @@
         "OCM_POLICY_DENIED",
         "OCM_INTERNAL",
         "OCM_UNAVAILABLE",
-        "OCM_PLAN_CHANGES"
+        "OCM_PLAN_CHANGES",
+        "OCM_ARTIFACT"
       ]
     }
   ],
@@ -19935,6 +20234,11 @@
       "code": "OCM_PLAN_CHANGES",
       "exitCode": 2,
       "description": "a plan has changes and --exit-code was requested"
+    },
+    {
+      "code": "OCM_ARTIFACT",
+      "exitCode": 1,
+      "description": "a JUnit/evidence artifact could not be written"
     }
   ]
 }

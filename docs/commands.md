@@ -995,7 +995,7 @@ The exit contract is:
 | Exit | Meaning |
 |------|---------|
 | 0 | success |
-| 1 | usage, invalid input, unsupported output, or an internal error |
+| 1 | usage, invalid input, unsupported output, an artifact write failure, or an internal error |
 | 2 | the command ran and one or more checks failed |
 | 3 | not an O-Cloud Manager hub, authentication/authorization failure, or policy denial |
 | 4 | the requested object was not found |
@@ -1451,6 +1451,7 @@ detached).
 ```sh
 ocloud test run -f examples/provision-values.yaml
 ocloud test run -f examples/provision-values.yaml --keep --save run.yaml
+ocloud test run -f examples/provision-values.yaml --junit report.xml --evidence ./evidence
 ocloud test run -f examples/provision-values.yaml --skip-o2 --timeout 2h
 ocloud test cleanup --dry-run
 ocloud test cleanup --confirm --wait
@@ -1484,6 +1485,26 @@ Each step prints PASS, FAIL or SKIP with its time and evidence. The run stops at
 the first failure, leaves the request in place for debugging, and exits
 non-zero. `--keep` leaves a passing cluster in place too. `--save FILE` writes
 the report as YAML, and `-o json|yaml` prints it.
+
+`--junit FILE` writes one JUnit test case per scenario step with stable names,
+timings, failure details and skipped steps. `--evidence DIR` writes a
+`scenario.json`, a `timeline.json`, the redacted input values, and a
+`manifest.json` with per-file hashes. On a failed run it also includes a
+must-gather bundle. The evidence directory must be empty or absent.
+
+A scenario failure exits non-zero with the report and `OCM_CHECK_FAILED`
+(exit 2). An artifact write failure is `OCM_ARTIFACT` (exit 1) and says
+`artifact write failed`, so CI can tell a provisioning failure from a
+reporting failure. A failure to collect the support bundle is reported as
+`evidence collection failed` with the underlying OCM code and exit status,
+not as an artifact failure. Infrastructure errors before the scenario starts
+(kubeconfig, hub detection, O2 authentication) keep their own OCM codes.
+
+The composite action in
+[`.github/actions/provision-acceptance`](../.github/actions/provision-acceptance/README.md)
+builds the CLI, runs `test run`, and uploads the JUnit report and evidence
+with `actions/upload-artifact`. It reads the kubeconfig from a runner path and
+never writes credentials into the workspace.
 
 `test cleanup` removes what earlier runs left behind:
 - ProvisioningRequests labeled by `test run`, and with `--prefix`, those whose
@@ -1788,6 +1809,25 @@ token with the Prometheus role.
 `--save FILE` writes the report, and `--compare FILE` prints what changed
 against an earlier one (`changed`, `added` or `removed` per check), so a deploy
 can be checked before and after.
+
+### Conformance
+
+```sh
+ocloud o2 conformance
+ocloud o2 conformance --level full --allow-mutate --callback-url https://example.com/callback -o json
+```
+
+`core` is read-only: API versions, inventory list/get, filtering and field
+selection, alarm v1/v2 tolerance, 405 handling and RFC 7807 problem details.
+`full` adds subscription create/get/delete and callback validation. Mutating
+checks require `--allow-mutate` and `--callback-url`; without them they report
+SKIP rather than a false PASS or FAIL. `--level` defaults to `core`.
+
+Each check reports PASS, FAIL or SKIP with a specification reference and
+duration. `-o json` emits the versioned `ocloud.conformance/v1` document.
+`--profile 4.22|5.0|5.1` records the O-Cloud release profile in that document.
+Exit status is 0 when no check fails and 2 (`OCM_CHECK_FAILED`) when a check
+fails.
 
 ### Inventory
 

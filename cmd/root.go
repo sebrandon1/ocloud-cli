@@ -110,7 +110,7 @@ through ProvisioningRequests.`,
 		newSpokeCommand(opts),
 		newVerifyCommand(opts),
 		newQECommand(opts),
-		newTestCommand(opts),
+		newTestCommand(opts, version),
 		cobrautil.NewCompletionCommand(root, "ocloud"),
 	)
 	markTextOnly(root)

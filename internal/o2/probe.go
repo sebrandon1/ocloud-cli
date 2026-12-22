@@ -27,16 +27,22 @@ type RawResponse struct {
 
 // GetRaw fetches path and returns its status, headers and body.
 func (c *Client) GetRaw(ctx context.Context, path string) (*RawResponse, error) {
-	resp, err := c.send(ctx, http.MethodGet, path, nil, "")
+	return c.DoRaw(ctx, http.MethodGet, path, nil, "")
+}
+
+// DoRaw sends a request and returns its status, headers and body, including
+// for non-2xx responses. HTTP statuses are data, not transport errors.
+func (c *Client) DoRaw(ctx context.Context, method, path string, body []byte, contentType string) (*RawResponse, error) {
+	resp, err := c.send(ctx, method, path, body, contentType)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
-	return &RawResponse{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
+	return &RawResponse{Status: resp.StatusCode, Header: resp.Header, Body: data}, nil
 }
 
 // APIVersions is the api_versions document a service serves.
@@ -72,6 +78,8 @@ func (c *Client) ProbeAPIVersions(ctx context.Context, root string) APIVersionsR
 	if !report.OK() {
 		report.Error = routerError(root+"/api_versions", resp.Status, resp.Header.Get("Content-Type"), resp.Body)
 		if report.Error == "" {
+			// A 401/403 is still an answer from the service; keep the status
+			// for callers that distinguish authentication from absence.
 			report.Error = fmt.Sprintf("HTTP %d: %s", resp.Status, strings.TrimSpace(string(resp.Body)))
 		}
 	}

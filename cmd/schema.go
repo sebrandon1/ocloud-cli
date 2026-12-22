@@ -108,6 +108,7 @@ var destructiveCommands = map[string]bool{
 	"teardown plan": true, "gitops import": true, "import": true,
 	"provision rollback": true, "provision drift": true,
 	"rollout upgrade": true, "rollout resume": true,
+	"test run": true, "o2 conformance": true,
 	"test cleanup": true, "qe teardown": true, "lab extra-ips": true,
 }
 
@@ -139,8 +140,9 @@ var mcpExcludedFlags = map[string]bool{
 	"out": true, "bundle": true, "save": true, "compare": true,
 	"dir": true, "checkpoint-dir": true,
 	"targets-file": true, "rollout-dir": true,
-	"evidence": true, "state-dir": true, "resume": true, "run-id": true,
-	"audit-file": true, "policy": true, "allow-write": true,
+	"evidence": true, "junit": true, "state-dir": true, "resume": true, "run-id": true,
+	"allow-mutate": true,
+	"audit-file":   true, "policy": true, "allow-write": true,
 	"token": true, "o2-token": true, "password": true, "username": true,
 	"client-secret": true,
 }
