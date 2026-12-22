@@ -408,6 +408,42 @@ Findings include the hub, logical path, baseline value, live value and
 severity (`info`, `warn` or `error`). Exit status is 0 when no drift is found,
 2 when drift is found, and 1 when a hub cannot be collected.
 
+## rollout
+
+`rollout upgrade` expands selected hubs into deterministic waves, previews a
+Day 2 plan per target, and applies the change in controlled waves:
+
+```sh
+ocloud rollout upgrade --fleet prod --template-version v5-0-3 --waves 3,20%,100% --max-failures 1 --dry-run
+ocloud rollout upgrade --selector tier=prod -f params.yaml --waves 2,100% --confirm
+```
+
+`--fleet` adds a `fleet=<value>` label requirement to `--selector`.
+`--targets-file` supplies an explicit ordered target list instead of the
+name-sorted fleet order. `--waves` takes comma-separated counts or percentages;
+percentages round up and a wave never schedules more targets than remain.
+`--max-failures` stops scheduling new targets once the failure budget is
+exceeded; in-flight targets finish and the rest are marked aborted. A rollout
+does not roll back changes it already applied.
+
+`--dry-run` renders every target's wave and Day 2 plan without writing state
+or changing a cluster. A real run requires `--confirm` and stores mode-0600
+state under `.ocloud/rollouts/<id>/` (override with `--rollout-dir`).
+`--id` sets the ID; otherwise one is generated. `--max-parallel` and
+`--hub-timeout` bound fan-out.
+
+```
+ocloud rollout status <id> -o json
+ocloud rollout abort <id>
+ocloud rollout resume <id> --confirm
+```
+
+`status` reads the durable per-target state. `abort` is durable: a running
+controller stops before the next wave, and in-flight targets finish. `resume`
+continues only pending or aborted targets, re-plans each one, and refuses when
+the live plan hash differs from the reviewed plan. A per-rollout process lock
+prevents two controllers from mutating the same state.
+
 ## infra
 
 Manages the O-Cloud hierarchy from one `lab.yaml` (see

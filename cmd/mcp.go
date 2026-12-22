@@ -196,6 +196,14 @@ func idempotentCommand(path string, mutation Mutation) bool {
 	if mutation == MutationRead {
 		return true
 	}
+	if mutation == MutationDestructive {
+		for _, verb := range []string{"restore", "delete", "remove", "power-off", "teardown", "cleanup"} {
+			if strings.Contains(path, verb) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, verb := range []string{"apply", "update", "upgrade", "bump", "set", "restore", "delete", "remove", "power-off", "teardown", "cleanup"} {
 		if strings.Contains(path, verb) {
 			return true

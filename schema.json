@@ -10471,6 +10471,7 @@
         "o2",
         "provision",
         "qe",
+        "rollout",
         "schema",
         "server",
         "spoke",
@@ -13649,6 +13650,673 @@
           "default": "false",
           "usage": "trace the API requests ocloud makes on stderr",
           "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "rollout",
+      "use": "rollout",
+      "short": "Run canary rollouts across a fleet",
+      "group": true,
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud rollout upgrade --fleet prod --template-version v5-0-3 --waves 3,20%,100% --max-failures 1 --dry-run"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "subcommands": [
+        "rollout abort",
+        "rollout resume",
+        "rollout status",
+        "rollout upgrade"
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "rollout abort",
+      "use": "abort ID",
+      "args": "ID",
+      "short": "Durably stop a rollout before its next wave",
+      "mutation": "write",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud rollout abort \u003cid\u003e"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "rollout-dir",
+          "type": "string",
+          "usage": "rollout state directory (default .ocloud/rollouts)"
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "rollout resume",
+      "use": "resume ID",
+      "args": "ID",
+      "short": "Resume pending or aborted targets after an interruption",
+      "mutation": "destructive",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud rollout resume \u003cid\u003e --confirm"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "confirm",
+          "type": "bool",
+          "default": "false",
+          "usage": "confirm resuming the rollout"
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "rollout-dir",
+          "type": "string",
+          "usage": "rollout state directory (default .ocloud/rollouts)"
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "rollout status",
+      "use": "status ID",
+      "args": "ID",
+      "short": "Show a rollout's durable state",
+      "mutation": "read",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud rollout status \u003cid\u003e -o json"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "rollout-dir",
+          "type": "string",
+          "usage": "rollout state directory (default .ocloud/rollouts)"
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        }
+      ],
+      "exitCodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errorCodes": [
+        "OCM_USAGE",
+        "OCM_CHECK_FAILED",
+        "OCM_NOT_A_HUB",
+        "OCM_AUTH",
+        "OCM_FORBIDDEN",
+        "OCM_KUBECONFIG",
+        "OCM_NOT_FOUND",
+        "OCM_CONFLICT",
+        "OCM_REMOTE",
+        "OCM_TIMEOUT",
+        "OCM_UNSUPPORTED_OUTPUT",
+        "OCM_INVALID_INPUT",
+        "OCM_POLICY_DENIED",
+        "OCM_INTERNAL",
+        "OCM_UNAVAILABLE",
+        "OCM_PLAN_CHANGES"
+      ]
+    },
+    {
+      "path": "rollout upgrade",
+      "use": "upgrade",
+      "short": "Roll a template-version or values change across a fleet",
+      "mutation": "destructive",
+      "outputModes": [
+        "text",
+        "json",
+        "yaml"
+      ],
+      "examples": [
+        "ocloud rollout upgrade --fleet prod --template-version v5-0-3 --waves 3,20%,100% --max-failures 1 --dry-run",
+        "ocloud rollout upgrade --selector tier=prod -f params.yaml --waves 2,100% --confirm"
+      ],
+      "flags": [
+        {
+          "name": "all-hubs",
+          "type": "bool",
+          "default": "false",
+          "usage": "run supported read-only commands on all registered hubs",
+          "global": true
+        },
+        {
+          "name": "ca-file",
+          "type": "string",
+          "usage": "PEM CA bundle to use instead of the kubeconfig's certificate authority",
+          "global": true
+        },
+        {
+          "name": "confirm",
+          "type": "bool",
+          "default": "false",
+          "usage": "confirm applying the rollout"
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "usage": "kubeconfig context to use",
+          "global": true
+        },
+        {
+          "name": "dry-run",
+          "type": "bool",
+          "default": "false",
+          "usage": "render every target's wave and plan without writing"
+        },
+        {
+          "name": "file",
+          "shorthand": "f",
+          "type": "string",
+          "usage": "values file with templateParameters for an update rollout"
+        },
+        {
+          "name": "fleet",
+          "type": "string",
+          "usage": "hub label value for fleet=\u003cvalue\u003e selection"
+        },
+        {
+          "name": "fleet-file",
+          "type": "string",
+          "usage": "hub registry file (default ~/.config/ocloud/fleet.yaml)",
+          "global": true
+        },
+        {
+          "name": "hub",
+          "type": "stringArray",
+          "default": "[]",
+          "usage": "registered hub to target (repeatable)",
+          "global": true
+        },
+        {
+          "name": "hub-timeout",
+          "type": "duration",
+          "default": "2m0s",
+          "usage": "per-hub timeout for fan-out commands",
+          "global": true
+        },
+        {
+          "name": "id",
+          "type": "string",
+          "usage": "rollout ID (default: generated)"
+        },
+        {
+          "name": "kubeconfig",
+          "type": "string",
+          "usage": "path to the kubeconfig (default: $KUBECONFIG, then ~/.kube/config)",
+          "global": true
+        },
+        {
+          "name": "max-failures",
+          "type": "int",
+          "default": "0",
+          "usage": "stop scheduling after this many failures"
+        },
+        {
+          "name": "max-parallel",
+          "type": "int",
+          "default": "4",
+          "usage": "maximum hubs to contact concurrently",
+          "global": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "output format: yaml or json (omit for the human-readable report)",
+          "global": true
+        },
+        {
+          "name": "rollout-dir",
+          "type": "string",
+          "usage": "rollout state directory (default .ocloud/rollouts)"
+        },
+        {
+          "name": "selector",
+          "type": "string",
+          "usage": "label selector for registered hubs",
+          "global": true
+        },
+        {
+          "name": "targets-file",
+          "type": "string",
+          "usage": "ordered file of hub names, one per line"
+        },
+        {
+          "name": "template-version",
+          "type": "string",
+          "usage": "ClusterTemplate version for an upgrade rollout"
+        },
+        {
+          "name": "verbose",
+          "shorthand": "v",
+          "type": "bool",
+          "default": "false",
+          "usage": "trace the API requests ocloud makes on stderr",
+          "global": true
+        },
+        {
+          "name": "waves",
+          "type": "string",
+          "default": "100%",
+          "usage": "wave sizes as counts or percentages, such as 3,20%,100%"
         }
       ],
       "exitCodes": [
