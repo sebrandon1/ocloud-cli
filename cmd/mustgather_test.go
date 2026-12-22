@@ -126,3 +126,39 @@ func TestMustGatherWithO2(t *testing.T) {
 		t.Errorf("o2 collector = %+v", manifest.Collectors)
 	}
 }
+
+func TestMustGatherProfileFound(t *testing.T) {
+	csv := kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v5.1.0", map[string]any{
+		"spec": map[string]any{"version": "5.1.0"}, "status": map[string]any{"phase": "Succeeded"},
+	})
+	clients := kubetest.Clients(nil, csv)
+	useClients(t, clients)
+	cmd := NewRootCommand("test")
+	if got := mustGatherProfile(cmd, clients); got.Release != "5.1" {
+		t.Errorf("profile = %q", got.Release)
+	}
+}
+
+func TestMustGatherIncompleteWarning(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "no", http.StatusInternalServerError)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client, err := o2.New(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := o2ClientForMustGather
+	o2ClientForMustGather = func(*cobra.Command, *kube.Clients) (*o2.Client, error) { return client, nil }
+	t.Cleanup(func() { o2ClientForMustGather = prev })
+	useClients(t, day2Hub())
+	_, errOut, err := runStreams(t, "must-gather", "--dest", t.TempDir(), "--no-logs")
+	if err != nil {
+		t.Fatalf("must-gather: %v", err)
+	}
+	if !strings.Contains(errOut, "warning:") {
+		t.Errorf("stderr = %s", errOut)
+	}
+}

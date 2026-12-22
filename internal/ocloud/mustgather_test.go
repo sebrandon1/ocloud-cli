@@ -466,3 +466,46 @@ func TestBudgetWriterError(t *testing.T) {
 		t.Error("writer error not propagated")
 	}
 }
+
+func TestMustGatherDuplicateConfigMapRefs(t *testing.T) {
+	ctx := context.Background()
+	ct := provisionTemplate("True")
+	ct.Object["spec"].(map[string]any)["templateDefaults"] = map[string]any{
+		"clusterInstanceDefaults": "shared",
+		"policyTemplateDefaults":  "shared",
+	}
+	shared := kubetest.Obj("v1", "ConfigMap", ctNS, "shared", map[string]any{
+		"data": map[string]any{"clusterinstance-defaults": "x: y\n"},
+	})
+	clients := kubetest.Clients(nil, ct, shared)
+	count, err := collectMustGatherObjects(ctx, clients, "", func(string, []byte) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 { // ClusterTemplate + one ConfigMap
+		t.Errorf("count = %d", count)
+	}
+}
+
+func TestMustGatherLogsWithStatus(t *testing.T) {
+	ctx := context.Background()
+	clients := mustGatherHub(t)
+	clients.Kube = kfake.NewClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "oran-o2ims-controller-manager-abc", Namespace: "oran-o2ims"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "manager"}}},
+	})
+	status := collectMustGatherLogs(ctx, clients, MustGatherOptions{}, prUUID, func(string, []byte) error { return nil })
+	if status.Status == CollectorFailed {
+		t.Errorf("logs = %+v", status)
+	}
+}
+
+func TestBudgetWriterExhausted(t *testing.T) {
+	writer := &budgetWriter{}
+	if _, err := writer.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if !writer.truncated {
+		t.Error("exhausted writer not marked truncated")
+	}
+}
