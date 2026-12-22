@@ -127,23 +127,23 @@ func mergePatch(current, patch map[string]any) map[string]any {
 // UpdateProvision merges params into a request's templateParameters. The diff
 // and the action describe the merged result, which must match the template's
 // schema. It renders through the same plan engine as `provision plan`.
-func UpdateProvision(ctx context.Context, dyn dynamic.Interface, id string, params map[string]any, dryRun bool) ([]string, []string, string, error) {
-	return buildUpdatePlan(ctx, dyn, id, params, "update").apply(ctx, dyn, id, dryRun)
+func UpdateProvision(ctx context.Context, dyn dynamic.Interface, id string, params map[string]any, dryRun bool, checkpoint ...CheckpointOptions) ([]string, []string, string, error) {
+	return buildUpdatePlan(ctx, dyn, id, params, "update").apply(ctx, dyn, id, dryRun, checkpoint...)
 }
 
 // UpgradeProvision moves a request to another ClusterTemplate version. It
 // refuses a target that asks for an upgrade the operator cannot run, and warns
 // when moving to it upgrades nothing. It renders through the plan engine.
-func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, profile version.Profile, id, target string, dryRun bool) (diff, warnings []string, action string, err error) {
-	return buildUpgradePlan(ctx, dyn, profile, id, target).apply(ctx, dyn, id, dryRun)
+func UpgradeProvision(ctx context.Context, dyn dynamic.Interface, profile version.Profile, id, target string, dryRun bool, checkpoint ...CheckpointOptions) (diff, warnings []string, action string, err error) {
+	return buildUpgradePlan(ctx, dyn, profile, id, target).apply(ctx, dyn, id, dryRun, checkpoint...)
 }
 
 // ChangeHardwareProfile sets a node group's hardware profile on the request,
 // in templateParameters.hwMgmtParameters, which is where O-Cloud Manager reads
 // it: an AllocatedNode changed by hand is reverted or ignored. Other node
 // groups and settings are kept. It renders through the plan engine.
-func ChangeHardwareProfile(ctx context.Context, dyn dynamic.Interface, id, group, profile string, dryRun bool) ([]string, []string, string, error) {
-	return buildHardwareProfilePlan(ctx, dyn, id, group, profile).apply(ctx, dyn, id, dryRun)
+func ChangeHardwareProfile(ctx context.Context, dyn dynamic.Interface, id, group, profile string, dryRun bool, checkpoint ...CheckpointOptions) ([]string, []string, string, error) {
+	return buildHardwareProfilePlan(ctx, dyn, id, group, profile).apply(ctx, dyn, id, dryRun, checkpoint...)
 }
 
 // nodeGroup returns the entry of a nodeGroupData list with this name.

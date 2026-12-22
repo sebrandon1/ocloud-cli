@@ -1126,7 +1126,44 @@ With `--watch`, they wait until O-Cloud Manager has seen the change
 (`hwprofile-change` also waits for `HardwareConfigured`), and exit non-zero if
 it reports `failed`.
 
-## diagnose
+Before its first write, each of these commands captures a checkpoint. A
+checkpoint failure aborts the mutation. `--checkpoint-dir` overrides the
+`.ocloud/checkpoints` location and `--checkpoint-note` records a note in the
+automatic checkpoint.
+
+### Checkpoints and rollback
+
+```
+ocloud provision checkpoint <uuid> --note before-upgrade
+ocloud provision checkpoint list <uuid>
+ocloud provision checkpoint show <uuid> --to last
+ocloud provision checkpoint show <uuid> --to 20261221T120000.000000000Z
+```
+
+`checkpoint` captures the ProvisioningRequest spec, its ClusterTemplate and
+the ConfigMaps that template references. Secret payloads and status are not
+stored. Files are written atomically at mode 0600 in
+`.ocloud/checkpoints/<uuid>/<timestamp>.yaml`; `--dir` overrides the root.
+`list` prints newest first, and `show` prints the checkpoint with sensitive
+values redacted. `--to` selects a timestamp and defaults to `last`.
+
+```
+ocloud provision rollback <uuid> --dry-run
+ocloud provision rollback <uuid> --to last --confirm
+ocloud provision rollback <uuid> --to 20261221T120000.000000000Z --dry-run
+```
+
+`rollback` renders the captured declarative state through the Day 2 plan
+engine and prints the restoration plan. It refuses to run while the request
+is pending, progressing, deleting or has an unobserved generation. It also
+refuses when live state has diverged from both the checkpoint and the expected
+post-mutation state, so a later out-of-band edit is not silently overwritten.
+`--dry-run` writes nothing; the write path requires `--confirm`.
+
+Rollback restores only the captured spec/data. It never restores status,
+resourceVersion, UID or other server-managed metadata. It restores hub
+declarative state; it does not undo actions O-Cloud Manager already performed
+on a spoke. Checkpoints are retained until the operator removes them.
 
 ### `ocloud diagnose`
 

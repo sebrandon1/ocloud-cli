@@ -32,6 +32,7 @@ func run(t *testing.T, args ...string) (string, error) {
 // runStreams executes the CLI and returns stdout, stderr and the error.
 func runStreams(t *testing.T, args ...string) (string, string, error) {
 	t.Helper()
+	t.Setenv("OCLOUD_CHECKPOINT_DIR", t.TempDir())
 	root := NewRootCommand("test")
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)

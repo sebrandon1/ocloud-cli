@@ -309,9 +309,11 @@ func PlanChangeHardwareProfile(ctx context.Context, dyn dynamic.Interface, id, g
 // hardware-profile mutations. patch is the complete merge-patch body; plan is
 // the full rendered result used for review.
 type mutationPlan struct {
-	plan  *Plan
-	patch map[string]any
-	err   error
+	plan                *Plan
+	patch               map[string]any
+	expectedSpec        map[string]any
+	baseResourceVersion string
+	err                 error
 }
 
 func buildUpdatePlan(ctx context.Context, dyn dynamic.Interface, id string, params map[string]any, operation string) *mutationPlan {
@@ -332,9 +334,12 @@ func buildUpdatePlan(ctx context.Context, dyn dynamic.Interface, id string, para
 	}
 	spec["templateParameters"] = merged
 	plan := BuildPlan(operation, id, pr, desired)
-	up := &mutationPlan{plan: plan, patch: map[string]any{
-		"spec": map[string]any{"templateParameters": params},
-	}}
+	up := &mutationPlan{
+		plan:                plan,
+		patch:               map[string]any{"spec": map[string]any{"templateParameters": params}},
+		expectedSpec:        nestedMap(desired.Object, "spec"),
+		baseResourceVersion: pr.GetResourceVersion(),
+	}
 	if !plan.HasChanges() {
 		return up
 	}
@@ -350,7 +355,22 @@ func buildUpdatePlan(ctx context.Context, dyn dynamic.Interface, id string, para
 	return up
 }
 
-func (u *mutationPlan) apply(ctx context.Context, dyn dynamic.Interface, id string, dryRun bool) ([]string, []string, string, error) {
+// nestedMap reads a map without unstructured.NestedMap's JSON deep copy, which
+// rejects Go ints supplied by library callers and tests.
+func nestedMap(obj map[string]any, fields ...string) map[string]any {
+	var current any = obj
+	for _, field := range fields {
+		m, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		current = m[field]
+	}
+	m, _ := current.(map[string]any)
+	return m
+}
+
+func (u *mutationPlan) apply(ctx context.Context, dyn dynamic.Interface, id string, dryRun bool, checkpoint ...CheckpointOptions) ([]string, []string, string, error) {
 	if u == nil || u.plan == nil {
 		if u == nil {
 			return nil, nil, "", fmt.Errorf("planning ProvisioningRequest %s", id)
@@ -367,6 +387,24 @@ func (u *mutationPlan) apply(ctx context.Context, dyn dynamic.Interface, id stri
 	}
 	if dryRun {
 		return diff, warnings, "would update", nil
+	}
+	if len(checkpoint) > 0 && checkpoint[0].Enabled {
+		opts := checkpoint[0]
+		if opts.Operation == "" {
+			opts.Operation = u.plan.Operation
+		}
+		if u.baseResourceVersion != "" {
+			live, err := dyn.Resource(kube.GVRProvisioningRequest).Get(ctx, id, metav1.GetOptions{})
+			if err != nil {
+				return diff, warnings, "", fmt.Errorf("re-reading ProvisioningRequest %s before checkpoint: %w", id, err)
+			}
+			if live.GetResourceVersion() != u.baseResourceVersion {
+				return diff, warnings, "", fmt.Errorf("ProvisioningRequest %s changed after planning; re-run the command", id)
+			}
+		}
+		if _, _, err := CreateCheckpoint(ctx, dyn, id, opts, u.expectedSpec); err != nil {
+			return diff, warnings, "", fmt.Errorf("checkpoint before %s: %w", u.plan.Operation, err)
+		}
 	}
 	patch, err := json.Marshal(u.patch)
 	if err != nil {
@@ -408,9 +446,11 @@ func buildUpgradePlan(ctx context.Context, dyn dynamic.Interface, profile versio
 	}
 	plan.UpgradeMechanism = upgradeMechanism(ct, pr)
 	return &mutationPlan{
-		plan:  plan,
-		patch: map[string]any{"spec": map[string]any{"templateVersion": target}},
-		err:   checkErr,
+		plan:                plan,
+		patch:               map[string]any{"spec": map[string]any{"templateVersion": target}},
+		expectedSpec:        nestedMap(desired.Object, "spec"),
+		baseResourceVersion: pr.GetResourceVersion(),
+		err:                 checkErr,
 	}
 }
 

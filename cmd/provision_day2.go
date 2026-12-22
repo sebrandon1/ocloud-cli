@@ -28,12 +28,14 @@ func loadTemplateParameters(path string) (map[string]any, error) {
 	return v.TemplateParameters, nil
 }
 
-func newProvisionUpdateCommand(opts *options) *cobra.Command {
+func newProvisionUpdateCommand(opts *options, cliVersion string) *cobra.Command {
 	var (
-		file    string
-		dryRun  bool
-		watch   bool
-		timeout time.Duration
+		file           string
+		dryRun         bool
+		watch          bool
+		timeout        time.Duration
+		checkpointDir  string
+		checkpointNote string
 	)
 	cmd := &cobra.Command{
 		Use:   "update UUID -f FILE",
@@ -58,7 +60,18 @@ request fulfilled, and fails if it reports it failed.`,
 			if err != nil {
 				return err
 			}
-			diff, warnings, action, err := ocloud.UpdateProvision(cmd.Context(), clients.Dyn, args[0], params, dryRun)
+			ocmVersion := ""
+			if !dryRun {
+				ocmVersion = detectedOCMVersion(cmd.Context(), clients.Dyn)
+			}
+			diff, warnings, action, err := ocloud.UpdateProvision(cmd.Context(), clients.Dyn, args[0], params, dryRun, ocloud.CheckpointOptions{
+				Enabled:    true,
+				Dir:        checkpointDir,
+				Operation:  "update",
+				Note:       checkpointNote,
+				CLIVersion: cliVersion,
+				OCMVersion: ocmVersion,
+			})
 			printDiff(cmd, diff)
 			printWarnings(cmd, warnings)
 			if err != nil {
@@ -72,16 +85,20 @@ request fulfilled, and fails if it reports it failed.`,
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
 	cmd.Flags().BoolVar(&watch, "watch", false, "wait until the request is fulfilled or failed")
 	cmd.Flags().DurationVar(&timeout, "timeout", 30*time.Minute, "how long --watch waits")
+	cmd.Flags().StringVar(&checkpointDir, "checkpoint-dir", "", "checkpoint directory (default .ocloud/checkpoints)")
+	cmd.Flags().StringVar(&checkpointNote, "checkpoint-note", "", "note recorded in the automatic checkpoint")
 	_ = cmd.MarkFlagRequired("file")
 	return cmd
 }
 
-func newProvisionUpgradeCommand(opts *options) *cobra.Command {
+func newProvisionUpgradeCommand(opts *options, cliVersion string) *cobra.Command {
 	var (
-		version string
-		dryRun  bool
-		watch   bool
-		timeout time.Duration
+		version        string
+		dryRun         bool
+		watch          bool
+		timeout        time.Duration
+		checkpointDir  string
+		checkpointNote string
 	)
 	cmd := &cobra.Command{
 		Use:   "upgrade UUID --template-version VERSION",
@@ -104,8 +121,16 @@ reports it failed, such as on a precondition check.`,
 			if err != nil {
 				return err
 			}
+			profile := hubProfile(cmd.Context(), cmd, clients.Dyn)
 			diff, warnings, action, err := ocloud.UpgradeProvision(cmd.Context(), clients.Dyn,
-				hubProfile(cmd.Context(), cmd, clients.Dyn), args[0], version, dryRun)
+				profile, args[0], version, dryRun, ocloud.CheckpointOptions{
+					Enabled:    true,
+					Dir:        checkpointDir,
+					Operation:  "upgrade",
+					Note:       checkpointNote,
+					CLIVersion: cliVersion,
+					OCMVersion: profile.Release,
+				})
 			printDiff(cmd, diff)
 			printWarnings(cmd, warnings)
 			if err != nil {
@@ -119,17 +144,21 @@ reports it failed, such as on a precondition check.`,
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
 	cmd.Flags().BoolVar(&watch, "watch", false, "wait until the request is fulfilled or failed")
 	cmd.Flags().DurationVar(&timeout, "timeout", 2*time.Hour, "how long --watch waits")
+	cmd.Flags().StringVar(&checkpointDir, "checkpoint-dir", "", "checkpoint directory (default .ocloud/checkpoints)")
+	cmd.Flags().StringVar(&checkpointNote, "checkpoint-note", "", "note recorded in the automatic checkpoint")
 	_ = cmd.MarkFlagRequired("template-version")
 	return cmd
 }
 
-func newProvisionHardwareProfileCommand(opts *options) *cobra.Command {
+func newProvisionHardwareProfileCommand(opts *options, cliVersion string) *cobra.Command {
 	var (
-		group   string
-		profile string
-		dryRun  bool
-		watch   bool
-		timeout time.Duration
+		group          string
+		profile        string
+		dryRun         bool
+		watch          bool
+		timeout        time.Duration
+		checkpointDir  string
+		checkpointNote string
 	)
 	cmd := &cobra.Command{
 		Use:   "hwprofile-change UUID --node-group GROUP --hwprofile PROFILE",
@@ -149,7 +178,18 @@ configured and the request fulfilled, and fails if it reports it failed.`,
 			if err != nil {
 				return err
 			}
-			diff, warnings, action, err := ocloud.ChangeHardwareProfile(cmd.Context(), clients.Dyn, args[0], group, profile, dryRun)
+			ocmVersion := ""
+			if !dryRun {
+				ocmVersion = detectedOCMVersion(cmd.Context(), clients.Dyn)
+			}
+			diff, warnings, action, err := ocloud.ChangeHardwareProfile(cmd.Context(), clients.Dyn, args[0], group, profile, dryRun, ocloud.CheckpointOptions{
+				Enabled:    true,
+				Dir:        checkpointDir,
+				Operation:  "hwprofile-change",
+				Note:       checkpointNote,
+				CLIVersion: cliVersion,
+				OCMVersion: ocmVersion,
+			})
 			printDiff(cmd, diff)
 			printWarnings(cmd, warnings)
 			if err != nil {
@@ -165,6 +205,8 @@ configured and the request fulfilled, and fails if it reports it failed.`,
 	f.BoolVar(&dryRun, "dry-run", false, "print the diff without changing anything")
 	f.BoolVar(&watch, "watch", false, "wait until the hardware is configured and the request fulfilled")
 	f.DurationVar(&timeout, "timeout", time.Hour, "how long --watch waits")
+	f.StringVar(&checkpointDir, "checkpoint-dir", "", "checkpoint directory (default .ocloud/checkpoints)")
+	f.StringVar(&checkpointNote, "checkpoint-note", "", "note recorded in the automatic checkpoint")
 	_ = cmd.MarkFlagRequired("node-group")
 	_ = cmd.MarkFlagRequired("hwprofile")
 	return cmd
