@@ -423,3 +423,50 @@ func TestRolloutStateDirDefault(t *testing.T) {
 		t.Errorf("explicit rolloutStateDir = %q", got)
 	}
 }
+
+func TestRolloutResumeLock(t *testing.T) {
+	useClients(t, day2Hub())
+	fleet := rolloutFleet(t)
+	dir := t.TempDir()
+	rollout := &ocloud.Rollout{
+		Schema:    ocloud.RolloutSchema,
+		ID:        "locked-resume",
+		Operation: "upgrade",
+		Status:    ocloud.RolloutStatusAborted,
+		Targets:   map[string]*ocloud.RolloutTarget{},
+	}
+	if err := ocloud.SaveRollout(dir, rollout); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := ocloud.LockRollout(dir, "locked-resume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	_, err = run(t, "rollout", "resume", "locked-resume", "--confirm", "--rollout-dir", dir, "--fleet-file", fleet)
+	if !errors.Is(err, ocloud.ErrRolloutLocked) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestPrintRolloutDryRunWithoutPlan(t *testing.T) {
+	cmd := NewRootCommand("test")
+	rollout := &ocloud.Rollout{
+		Schema:    ocloud.RolloutSchema,
+		ID:        "dry",
+		Operation: "upgrade",
+		Status:    ocloud.RolloutStatusPending,
+		Targets: map[string]*ocloud.RolloutTarget{
+			"hub-a": {Hub: "hub-a", Wave: 1, State: ocloud.RolloutPending},
+		},
+	}
+	if err := printRollout(cmd, &ocloud.RolloutResult{Rollout: rollout, DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRolloutAbortMissing(t *testing.T) {
+	if _, err := run(t, "rollout", "abort", "missing", "--rollout-dir", t.TempDir()); err == nil {
+		t.Error("missing rollout aborted")
+	}
+}

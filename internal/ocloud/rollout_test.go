@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime"
+	dynfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
 	"github.com/sebrandon1/ocloud-cli/internal/kube/kubetest"
 )
 
@@ -333,5 +337,72 @@ func TestRolloutInvalidIDs(t *testing.T) {
 	}
 	if _, err := LockRollout(dir, "../escape"); err == nil {
 		t.Error("path traversal lock id accepted")
+	}
+}
+
+func TestRolloutProfileAndOperationErrors(t *testing.T) {
+	ctx := context.Background()
+	csv := kubetest.Obj("operators.coreos.com/v1alpha1", "ClusterServiceVersion", "oran-o2ims", "o-cloud-manager.v5.1.0", map[string]any{
+		"spec":   map[string]any{"version": "5.1.0"},
+		"status": map[string]any{"phase": "Succeeded"},
+	})
+	clients := kubetest.Clients(nil, csv)
+	if got := rolloutProfile(ctx, clients.Dyn); got.Release != "5.1" {
+		t.Errorf("profile = %q", got.Release)
+	}
+	if _, err := applyRolloutOperation(ctx, clients.Dyn, prUUID, RolloutOptions{Operation: "bogus"}); err == nil {
+		t.Error("unknown operation accepted")
+	}
+	if _, err := applyRolloutOperation(ctx, clients.Dyn, prUUID, RolloutOptions{
+		Operation: "update", ValuesFile: filepath.Join(t.TempDir(), "missing"),
+	}); err == nil {
+		t.Error("missing update values accepted")
+	}
+	if _, err := PlanRolloutTarget(ctx, clients.Dyn, "hub-a", RolloutOptions{
+		Operation: "update", ValuesFile: filepath.Join(t.TempDir(), "missing"),
+	}); err == nil {
+		t.Error("missing plan values accepted")
+	}
+}
+
+func TestParsePositiveAndLockErrors(t *testing.T) {
+	for _, text := range []string{"", "abc", "0", "-1"} {
+		if _, err := parsePositive(text); err == nil {
+			t.Errorf("parsePositive(%q) accepted", text)
+		}
+	}
+	if got, err := parsePositive("12"); err != nil || got != 12 {
+		t.Errorf("parsePositive(12) = %d, %v", got, err)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LockRollout(file, "id"); err == nil {
+		t.Error("lock under a file accepted")
+	}
+}
+
+func TestSingleProvisionIDListError(t *testing.T) {
+	ctx := context.Background()
+	clients := kubetest.Clients(nil)
+	fake := clients.Dyn.(*dynfake.FakeDynamicClient)
+	fake.PrependReactor("list", "provisioningrequests", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("list failed")
+	})
+	if _, err := singleProvisionID(ctx, clients.Dyn); err == nil {
+		t.Error("list error accepted")
+	}
+}
+
+func TestLockRolloutOpenError(t *testing.T) {
+	dir := t.TempDir()
+	idDir := filepath.Join(dir, "id")
+	if err := os.MkdirAll(filepath.Join(idDir, ".lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LockRollout(dir, "id"); err == nil {
+		t.Error("lock path that is a directory accepted")
 	}
 }
