@@ -175,6 +175,11 @@ HardwareProfiles, AllocatedNodes and NodeAllocationRequests. `--fix` also
 needs patch on ProvisioningRequests. `drift hubs` needs the same read access
 as `fleet status` on each selected hub.
 
+`rollout` needs get/list on ProvisioningRequests, ClusterTemplates and
+HardwareProfiles on every target hub, plus patch on ProvisioningRequests for
+`upgrade`, `resume` and `update`. Rollout state is local and contains no
+credentials.
+
 `server onboard` needs the same BareMetalHost, Secret and namespace
 permissions as `server add`, plus get/list on HardwareProfiles when the
 firmware stage validates one. Its boot/firmware stages also make outbound

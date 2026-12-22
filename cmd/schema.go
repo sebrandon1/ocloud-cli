@@ -80,7 +80,8 @@ var readOnlyCommands = map[string]bool{
 	"provision plan": true, "provision timeline": true, "diagnose": true,
 	"provision checkpoint list": true, "provision checkpoint show": true,
 	"drift": true, "drift hubs": true,
-	"fleet": true, "fleet list": true, "fleet show": true, "fleet status": true,
+	"rollout status": true,
+	"fleet":          true, "fleet list": true, "fleet show": true, "fleet status": true,
 	"fleet doctor": true, "fleet acm-health": true,
 	"nar": true, "nar list": true, "nar show": true,
 	"node": true, "node list": true, "node show": true,
@@ -106,6 +107,7 @@ var destructiveCommands = map[string]bool{
 	"o2 subscriptions delete": true, "ztp power-off": true, "ztp teardown": true, "ztp restore": true,
 	"teardown plan": true, "gitops import": true, "import": true,
 	"provision rollback": true, "provision drift": true,
+	"rollout upgrade": true, "rollout resume": true,
 	"test cleanup": true, "qe teardown": true, "lab extra-ips": true,
 }
 
@@ -135,6 +137,7 @@ var mcpExcludedFlags = map[string]bool{
 	"ssh-public-key-file": true, "pull-secret-file": true,
 	"out": true, "bundle": true, "save": true, "compare": true,
 	"dir": true, "checkpoint-dir": true,
+	"targets-file": true, "rollout-dir": true,
 	"evidence": true, "state-dir": true, "resume": true, "run-id": true,
 	"audit-file": true, "policy": true, "allow-write": true,
 	"token": true, "o2-token": true, "password": true, "username": true,
