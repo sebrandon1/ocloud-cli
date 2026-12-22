@@ -180,6 +180,12 @@ HardwareProfiles on every target hub, plus patch on ProvisioningRequests for
 `upgrade`, `resume` and `update`. Rollout state is local and contains no
 credentials.
 
+`must-gather` needs get/list on ProvisioningRequests,
+NodeAllocationRequests, AllocatedNodes, ClusterTemplates, HardwareProfiles,
+ClusterInstances, ManagedClusters, BareMetalHosts, ConfigMaps, pods and
+pods/log. It never reads Secrets. O2 collection uses the cached O2 token when
+one is available and is skipped otherwise.
+
 `server onboard` needs the same BareMetalHost, Secret and namespace
 permissions as `server add`, plus get/list on HardwareProfiles when the
 firmware stage validates one. Its boot/firmware stages also make outbound

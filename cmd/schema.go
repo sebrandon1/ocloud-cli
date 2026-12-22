@@ -123,7 +123,7 @@ var mcpHiddenCommands = map[string]bool{
 	"mcp": true, "mcp serve": true, "completion": true,
 	// These commands need a local file or kubeconfig path that an MCP client
 	// must not choose.
-	"server onboard": true, "fleet add": true,
+	"server onboard": true, "fleet add": true, "must-gather": true,
 	"gitops import": true, "import": true,
 }
 
@@ -133,6 +133,7 @@ var mcpExcludedFlags = map[string]bool{
 	"kubeconfig": true, "context": true, "ca-file": true, "output": true, "verbose": true,
 	"confirm": true, "allow-reboot": true, "force": true,
 	"file": true, "filename": true, "values": true, "pr-values": true, "hosts-file": true,
+	"dest":             true,
 	"credentials-file": true, "credentials-dir": true, "key": true,
 	"ssh-public-key-file": true, "pull-secret-file": true,
 	"out": true, "bundle": true, "save": true, "compare": true,
