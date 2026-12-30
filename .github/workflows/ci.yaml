@@ -16,7 +16,8 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    # ARM runners ran this job 20-35% faster in a 3x3 cold-cache benchmark.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - name: Checkout code
@@ -26,6 +27,22 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # setup-go's cache key depends only on go.sum, every job shares it,
+          # and the first job to finish (usually golangci-lint) saves it; nothing
+          # updates it after that. This job's -race and cross-compile builds
+          # were never in it, so each platform compiled from scratch (~60s).
+          cache: false
+
+      - name: Restore the Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-build-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-build-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-build-test-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Check go.mod is tidy
         run: make tidy-check
@@ -55,6 +72,17 @@ jobs:
           make dist VERSION=ci
           test -s dist/SHA256SUMS
           for f in dist/ocloud_ci_*.tar.gz; do test -s "$f"; done
+
+      # Saved from main only, so pull requests reuse main's cache without
+      # each one storing its own copy.
+      - name: Save the Go build cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-build-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
   smoke-kind:
     runs-on: ubuntu-24.04
