@@ -27,6 +27,21 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # Reuses the build cache the CI test job saves from main (see
+          # ci.yaml): setup-go's shared cache has none of the -race or
+          # cross-compile builds, so each platform compiled from scratch.
+          cache: false
+
+      - name: Restore the Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-build-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-build-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-build-test-${{ runner.os }}-${{ runner.arch }}-
 
       # -shuffle=on finds order dependence and -count=1 ignores the test cache,
       # which the PR job reuses between runs. The coverage gates stay in the
